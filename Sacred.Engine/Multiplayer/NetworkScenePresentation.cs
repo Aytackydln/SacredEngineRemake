@@ -13,6 +13,7 @@ using Sacred.Engine.Scene.InGame;
 using Sacred.GameplayHost.World;
 using Sacred.Network.Gameplay;
 using Sacred.Particles;
+using Sacred.World;
 using Sacred.World.Networking;
 using Sacred.World.Particles;
 
@@ -81,7 +82,6 @@ internal sealed class NetworkScenePresentation : IDisposable
     private bool _disposed;
     public NetworkScenePresentation(SacredNetworkWorldBinding world, AssetManager assets, SceneState scene)
     {
-        if (world.LocalHero.BaseState.Surface != 0) throw new NotSupportedException("Network indoor actor binding is pending; surface metadata is retained.");
         (World, _assets, _scene) = (world, assets, scene);
         _projectiles = new(assets);
         _characterUi = new(assets, scene);
@@ -94,6 +94,9 @@ internal sealed class NetworkScenePresentation : IDisposable
     public int ModelCount => _actors.Count;
     public int AnimatedCount => _actors.Values.Count(entry => entry.Actor.Animated);
     public bool LocalModelReady => _actors.ContainsKey(World.PlayerSlot);
+    public (uint Offhand, uint MainHand)? StoredHands(int slot) => _characterUi.StoredHands(World.Replicas, slot);
+    public void SelectWeapon(int slot, int previousSlot, (uint Offhand, uint MainHand) previousHands) =>
+        _characterUi.SelectWeapon(World.Replicas, slot, previousSlot, previousHands);
     public float LocalLocomotionScale { get; set; } = 1;
     public WorldObjectFxAttachment? FxActor(GoldReplicatedObject snapshot)
     {
@@ -138,7 +141,7 @@ internal sealed class NetworkScenePresentation : IDisposable
         _creatureAnimations.Update(World.Replicas, _actors, deltaSeconds);
         _hitReactions.Update(World.Replicas, _actors, type => _assets.GetItem(type) is { } item
             ? _assets.CreatureTemplates?.ResolveTemplate(item)?.Class ?? 0 : 0, deltaSeconds);
-        GameplayObjects.Update(World.VisibleWorld, null);
+        GameplayObjects.Update(World.VisibleWorld, _scene.Indoor.ActiveGroup);
         if (GameplayObjects.CombatArtEffects is { } effects)
             effects.CastSpeedResolver ??= (actor, code) => NetworkCastSpeed.ResolveForArt(_assets, World.Replicas, actor, code);
         GameplayObjects.Advance(deltaSeconds);
@@ -191,7 +194,7 @@ internal sealed class NetworkScenePresentation : IDisposable
                     var asset = await _assets.LoadNetworkActorAsync(item, loadout, cancellation).ConfigureAwait(false);
                     var animations = await _assets.LoadNetworkAnimationsAsync(asset, template, cancellation).ConfigureAwait(false);
                     return new NetworkActorPresentation(reference, asset, animations, item, position)
-                        { IsLocal = reference == World.PlayerSlot, TerrainHeight = World.OutdoorHeightAt,
+                        { IsLocal = reference == World.PlayerSlot, TerrainHeight = point => ActorHeightAt(reference, point),
                             LocomotionSpeedResolver = (current, action, pathSpeed) => reference == World.PlayerSlot && _scene.Portraits.Player is { } player
                                 ? player.LocomotionPlaybackSpeed * LocalLocomotionScale
                                 : NetworkLocomotionSpeed.Resolve(_assets.MovementCalculator, current.Values?.MovementSpeedPercent,
@@ -208,7 +211,7 @@ internal sealed class NetworkScenePresentation : IDisposable
             }
             if (entry.Actor is { } presentation)
             {
-                presentation.Update(creature, World.OutdoorHeight(creature.BaseState), deltaSeconds);
+                presentation.Update(creature, ActorHeightAt(creature.BaseState.ObjectReference, SacredNetworkPosition.ToTiles(creature.BaseState)), deltaSeconds);
                 presentation.QueueAnimation(_animationBatch);
             }
         }
@@ -256,8 +259,7 @@ internal sealed class NetworkScenePresentation : IDisposable
         }
     }
 
-    /// <summary>Creatures to present this frame: first occurrence per reference, creatures on surface 0 only,
-    /// local player first, otherwise in replica order.</summary>
+    /// <summary>Present outdoor creatures and creatures on the visible building floor.</summary>
     private List<GoldReplicatedObject> GatherCreatures()
     {
         var creatures = _creatures;
@@ -289,11 +291,24 @@ internal sealed class NetworkScenePresentation : IDisposable
         return creatures;
     }
 
-    private static void AddCreature(List<GoldReplicatedObject> creatures, HashSet<uint> seen, GoldReplicatedObject candidate)
+    private void AddCreature(List<GoldReplicatedObject> creatures, HashSet<uint> seen, GoldReplicatedObject candidate)
     {
         // The reference is claimed even when the candidate is filtered out, as DistinctBy before Where did.
-        if (!seen.Add(candidate.BaseState.ObjectReference)) return;
-        if (candidate.Creature is not null && candidate.BaseState.Surface == 0) creatures.Add(candidate);
+        if (!seen.Add(candidate.BaseState.ObjectReference) || candidate.Creature is null) return;
+        var state = candidate.BaseState;
+        if (state.Surface == 0 || _scene.Indoor.ActiveGroup is { } floor && floor.SurfaceLevel == state.Surface &&
+            floor.TryGetAuthoredLocalTile(Sacred.Core.World.SacredWorldCoordinates.WorldToTile(state.X),
+                Sacred.Core.World.SacredWorldCoordinates.WorldToTile(state.Y), out _, out _))
+            creatures.Add(candidate);
+    }
+
+    private float ActorHeightAt(uint reference, Vector2 point)
+    {
+        var floor = _scene.Indoor.ActiveGroup;
+        return floor is not null && World.Replicas.Objects.TryGetValue(reference, out var actor) &&
+            actor.BaseState.Surface == floor.SurfaceLevel
+            ? WorldElevationSampler.HeightAt(World.Sectors.Values, point, floor)
+            : World.OutdoorHeightAt(point);
     }
 
     private void PruneActors(HashSet<uint> visible)

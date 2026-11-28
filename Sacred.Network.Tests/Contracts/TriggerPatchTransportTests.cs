@@ -48,6 +48,8 @@ public sealed class TriggerPatchTransportTests
         world.Apply(GoldGameEventDecoder.Decode(TriggerPatchChecks.MapBank((99,4),(99,5))));
         Assert.AreEqual(1,state.Mappings.Count); Assert.AreEqual(4u,state.Mappings[99]); Assert.AreEqual(2,state.MappingEntries.Count); Assert.AreEqual(1,state.Positions.Count);
         var bytes = new byte[16]; bytes[0]=7; bytes[2]=0xfe; BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(4),20);
+        world.Apply(GoldGameEventDecoder.Decode(ScriptResourceChecks.Bank(0x1b1, 2, [bytes])));
+        Assert.AreEqual(10, state.Positions.Single().X);
         world.Apply(GoldGameEventDecoder.Decode(TriggerPatchChecks.PositionBank(bytes)));
         Assert.AreEqual((ushort)7,state.Positions.Single().Sector); Assert.AreEqual(0,state.IncrementalPositions.Count);
         Assert.AreEqual(1,state.PendingTileCount,"Earlier live tile marks still need application after a later bank.");
@@ -120,7 +122,7 @@ public sealed class TriggerPatchTransportTests
         var service=Service(world,_=>null);var sector=SectorPatchChecks.Sector();var sectors=new Dictionary<ushort,Sector>{[1]=sector};
         Apply(service,sectors);Assert.AreEqual((WorldPathFlags)0,sector.Pathing[10,11].Flags);
         var bank3=GoldWorldBankSnapshot.FromServerPayload(0x1b3,new byte[40]);
-        var bank1=GoldWorldBankSnapshot.FromServerPayload(0x1b1,ScriptResourceChecks.Bank(0x1b1,2,[]).Payload);
+        var bank1=GoldWorldBankSnapshot.FromServerPayload(0x1b1,TriggerPatchChecks.PositionBank([]).Payload);
         Assert.IsTrue((bool)typeof(SacredNetworkSectorPatches).GetMethod("Apply",Hidden)!.Invoke(service,[sector,sectors,bank3,bank1])!);
         Assert.AreEqual(WorldPathFlags.Trigger,sector.Pathing[10,11].Flags);
     }

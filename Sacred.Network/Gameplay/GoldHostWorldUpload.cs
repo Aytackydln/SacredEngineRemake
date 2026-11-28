@@ -18,7 +18,7 @@ public sealed class GoldHostWorldUpload
     public long PayloadBytes => _messages.Sum(message => (long)message.Payload.Length);
 
     /// <summary>Retain executed world-effect order around the contiguous native bank order
-    /// 1B2, 1B4, 1B3, 1B1, including sector objects/callbacks after banks. Controls are added by the session.
+    /// 1B2, 1B4, 1B3, 1B1. Sector effects can follow interest before or after the banks. Controls are added by the session.
     /// allocatedReferences must come from the shared hero/world reservation allocator.</summary>
     public static GoldHostWorldUpload Create(GoldParticipantCharacterUpload character,
         IReadOnlyList<GoldMessage> worldBeforeBanks, IReadOnlyList<GoldWorldBankSnapshot> banks,
@@ -44,8 +44,8 @@ public sealed class GoldHostWorldUpload
             .Concat(worldAfterBanks).Select(message => Copy(message, slot)).ToArray();
         var graph = GoldHostUploadReferenceGraph.Validate(slot, messages, allocatedReferences);
         var interests = worldBeforeBanks.Where(message => message.Opcode == GoldSectorInterestLayout.Opcode).ToArray();
-        if (interests.Length != 1 || worldBeforeBanks.Count == 0 || worldBeforeBanks[^1].Opcode != GoldSectorInterestLayout.Opcode)
-            throw new InvalidDataException("The prepared first-host prefix must end with its initial sector interest request.");
+        if (interests.Length != 1)
+            throw new InvalidDataException("The prepared first-host prefix must contain a single initial sector interest request.");
         if (worldAfterBanks.Any(message => message.Opcode == GoldSectorInterestLayout.Opcode))
             throw new InvalidDataException("Initial host sector interest precedes world banks.");
         var interest = GoldSectorInterestRequest.FromPayload(interests[0].Payload);
@@ -56,6 +56,15 @@ public sealed class GoldHostWorldUpload
 
     public IReadOnlyList<GoldMessage> CreateMessages() => Array.AsReadOnly(_messages.Select(message =>
         message with { Payload = message.Payload.ToArray() }).ToArray());
+
+    internal static GoldMessage[] PrepareStartupObjects(GoldParticipantCharacterUpload character,
+        IReadOnlyList<GoldMessage> objects, IReadOnlyCollection<uint> allocatedReferences)
+    {
+        var messages = objects.Select(message => Copy(message, character.PlayerSlot)).ToArray();
+        GoldHostUploadReferenceGraph.Validate(character.PlayerSlot, character.CreateMessages().Concat(messages).ToArray(),
+            allocatedReferences);
+        return messages;
+    }
 
     private static GoldMessage Copy(GoldMessage message, byte slot)
     {

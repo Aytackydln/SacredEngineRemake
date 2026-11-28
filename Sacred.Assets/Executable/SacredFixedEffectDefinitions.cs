@@ -96,7 +96,16 @@ public sealed record SacredFixedEffectDefinitions(uint Resource, uint EventCode,
         if (first < 0 || body[first + 6] != 0x83 || body[first + 13] != 0x8A)
             throw new InvalidDataException("Unsupported fixed Effect ownership predicate.");
         var index = unchecked(resource + Word(body[(first + 2)..]));
-        if (index > body[first + 8]) throw new InvalidDataException("Fixed Effect ownership range is uncompared.");
+        if (index > body[first + 8])
+        {
+            // The small-fire family reaches Gold's second indexed ownership table.
+            const int secondTableOffset = 0x46;
+            first = secondTableOffset;
+            if (!body[first..].StartsWith<byte>([0x8D, 0x88]) || body[first + 6] != 0x83 || body[first + 13] != 0x8A)
+                throw new InvalidDataException("Unsupported second Effect ownership table.");
+            index = unchecked(resource + Word(body[(first + 2)..]));
+            if (index > body[first + 8]) throw new InvalidDataException("Fixed Effect ownership range is uncompared.");
+        }
         var selector = code.At(Word(body[(first + 15)..]) + index, 1)[0];
         var target = Word(code.At(Word(body[(first + 22)..]) + (uint)selector * 4, 4));
         var selected = code.At(target, 9);

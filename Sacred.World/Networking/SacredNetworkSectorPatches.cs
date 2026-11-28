@@ -54,7 +54,7 @@ public sealed class SacredNetworkSectorPatches
             // Registration's second mark uses the same zero-extended coordinates
             // and full surface word, so it is idempotent with the first mark.
         }
-        var positions = positionBank.Sections[2].Records.Select(record => GoldSectorTriggerPosition.FromPayload(record.Data))
+        var positions = positionBank.Sections[GoldSectorTriggerPosition.BankSection].Records.Select(record => GoldSectorTriggerPosition.FromPayload(record.Data))
             .Concat(_triggerPatches?.IncrementalPositions ?? []);
         foreach (var position in positions)
         {
@@ -92,6 +92,15 @@ public sealed class SacredNetworkSectorPatches
             _registrations.CompleteTile(work);
         }
         return changed;
+    }
+
+    internal bool TryInspectIndoorTile(IReadOnlyDictionary<ushort, Sector> sectors, int x, int y, ushort surface,
+        out WldxTileBehavior? behavior, out bool hasIndoorParent)
+    {
+        _terrain.Begin(sectors);
+        behavior = _tiles.ResolveFloor(_terrain, x, y, surface, out hasIndoorParent) is { } tile
+            ? tile.Plane[tile.X, tile.Y].Properties.Behavior : null;
+        return _terrain.IsReady;
     }
     internal void NotifyEntered(ushort sector)
     {

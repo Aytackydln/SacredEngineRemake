@@ -24,6 +24,7 @@ public sealed partial class WorldHostInitializationSession : IAsyncDisposable
     private bool _requested;
     private bool _admissionObserved;
     private bool _startupAttempted;
+    private bool _initialInventoryModeSent;
     private bool _characterPublicationStarted;
     private bool _characterPublicationSent;
     private Task? _dispose;
@@ -33,6 +34,29 @@ public sealed partial class WorldHostInitializationSession : IAsyncDisposable
     public WorldAdmissionReceipt? AdmissionReceipt => WorldSession.Admission.Current;
     public GoldObjectReferencePool References { get; } = new();
     public GoldAdmissionStatus Admission => _connection.Admission;
+    // Called under the host operation gate after the callback has committed its
+    // local effects. An interrupted send leaves the delivery prefix ambiguous.
+    internal async Task SendCallbackPublicationsAsync(IReadOnlyList<Sacred.Network.Protocol.GoldMessage> messages,
+        int start, CancellationToken token)
+    {
+        try
+        {
+            if (_stagedWorldPublications is { } retained)
+            {
+                token.ThrowIfCancellationRequested();
+                for (var index = start; index < messages.Count; index++) retained.Add(messages[index]);
+                return;
+            }
+            for (var index = start; index < messages.Count; index++)
+                await _connection.SendAsync(messages[index], token).ConfigureAwait(false);
+        }
+        catch
+        {
+            Startup!.Execution.IsInvalidated = true;
+            _connection.Stop();
+            throw;
+        }
+    }
     public byte NetworkSpeedSettings { get; private init; }
     public WorldHostInitializationPhase Phase { get; private set; } = WorldHostInitializationPhase.Connecting;
     public WorldHostStartupState? Startup { get; private set; }
@@ -55,13 +79,18 @@ public sealed partial class WorldHostInitializationSession : IAsyncDisposable
         _stop = CancellationTokenSource.CreateLinkedTokenSource(token);
     }
     public static WorldHostInitializationSession OpenSavedCharacter(string installation, SacredCampaignFiles campaign,
-        int selection, string host, int port, Action<string> log, CancellationToken cancellationToken = default)
+        int selection, string host, int port, Action<string> log, CancellationToken cancellationToken = default) =>
+        OpenSavedCharacter(installation, campaign, selection, host, port, GoldConnectionMode.LowBandwidth, log, cancellationToken);
+
+    public static WorldHostInitializationSession OpenSavedCharacter(string installation, SacredCampaignFiles campaign,
+        int selection, string host, int port, GoldConnectionMode mode, Action<string> log, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(campaign);
         cancellationToken.ThrowIfCancellationRequested();
         var source = WorldHostSavedCharacterSource.ReadSelected(installation, selection);
         var hero = source.Profile;
-        var parameters = GoldFirstContactParameters.ForLanGameServer(hero.Name, checked((byte)selection), GoldConnectionMode.LowBandwidth);
+        _ = GoldConnectionModes.Label(mode);
+        var parameters = GoldFirstContactParameters.ForLanGameServer(hero.Name, checked((byte)selection), mode);
         var contact = GoldFirstContact.Create(hero.Profile, parameters, GoldLanCompatibility.Read(installation));
         var bound = SacredWorldTriggerArchive.Load(Path.Combine(installation, "World", "Triggers.PAK")).Header.TriggerCount;
         return StartSavedCharacter(source, new(), host, port, contact, bound,
@@ -82,7 +111,7 @@ public sealed partial class WorldHostInitializationSession : IAsyncDisposable
     }
 
     /// <summary>Prepare original source data before native actor restoration and
-    /// script execution. Idempotent on this receipt; never sends character data.</summary>
+    /// script execution. The native inventory-mode notification precedes actor publication.</summary>
     public async Task<WorldHostCharacterPreparation> PrepareCharacterAsync(CancellationToken cancellationToken = default)
     {
         await WaitForReservationsAsync(cancellationToken).ConfigureAwait(false);
@@ -110,6 +139,25 @@ public sealed partial class WorldHostInitializationSession : IAsyncDisposable
                 Character.HeroConstruction.RestoreSavedItems(source.Installation, Character.ReferencePlan);
                 Character.HeroConstruction.CompleteSavedItemPostLoad();
                 Character.HeroConstruction.BindSavedEquipmentAndInventories(Character.ReferencePlan);
+                if (!_initialInventoryModeSent && Character.HeroConstruction is
+                    { PrimaryInventoryModeCleared: true, InventoryBinding.Primary.Inventory: { InventoryId: <= 17 } primary })
+                {
+                    RequireCurrent();
+                    try
+                    {
+                        await _connection.SendAsync(GoldInventoryCodec.CreateFlags(Admission.PlayerSlot, primary.InventoryId, primary.Flags),
+                            linked.Token).ConfigureAwait(false);
+                        _initialInventoryModeSent = true;
+                        _log($"Host primary inventory mode: sent 0x123 for inventory {primary.InventoryId}, flags 0x{primary.Flags:X4}.");
+                    }
+                    catch
+                    {
+                        // A retry cannot determine whether a failed send already reached the server.
+                        _stop.Cancel();
+                        _connection.Stop();
+                        throw;
+                    }
+                }
                 Character.HeroConstruction.CompleteSavedWorldPrelude(source.Installation);
                 Character.HeroConstruction.ReactivateBodyModel();
                 Character.HeroConstruction.PrepareSavedLoaderTail();
@@ -270,7 +318,15 @@ public sealed partial class WorldHostInitializationSession : IAsyncDisposable
         {
             RequireCurrent();
             var startup = Startup ?? throw new InvalidOperationException("No generated host startup state.");
-            var sources = WorldHostBankSourcePreparation.Prepare(startup);
+            var work = Replicas.SectorWork;
+            var completedRegions = startup.Execution.PostStartup.IsCompleted && Replicas.SectorInterest.IsConfirmed &&
+                work.IsComplete && RegionInitialization is
+                {
+                    InitialSector.Completion.IsCompleted: true,
+                    Lifecycle.HasPendingCallback: false,
+                    Entry: { IsPending: false, IsEntering: false }
+                } region ? region.Regions : null;
+            var sources = WorldHostBankSourcePreparation.Prepare(startup, completedRegions);
             RequireCurrent();
             return sources;
         }

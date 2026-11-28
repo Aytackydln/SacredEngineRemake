@@ -448,6 +448,8 @@ public sealed partial class AssetManager : IDisposable, IGameplayResourceCatalog
             await resetAnimationTask.ConfigureAwait(false));
     }
 
+    internal bool HasWorldModel(ItemsPakEntry item) => _modelsPak.ContainsResource(Path.GetFileName(item.ModelName));
+
     public bool TryGetStaticSpriteOrRequest(uint typeId, out StaticSpriteAsset? sprite)
     {
         sprite = null;

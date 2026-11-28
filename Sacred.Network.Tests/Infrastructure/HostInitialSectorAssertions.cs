@@ -46,8 +46,21 @@ internal static class HostInitialSectorAssertions
         CollectionAssert.AreEqual(HostSectorInitializationChecks.Bytes(native,"environment_after_hex"),work.Environment.ToPayload());
         Assert.AreEqual(before+7,context.ExecutedCommands);
         Assert.AreEqual(grants-3,session.Replicas.TriggerReferences.Available);
+        var received = new List<Sacred.Network.Protocol.GoldMessage>();
+        while (received.Count < 6)
+            received.AddRange((await peer.ReadClientBatchAsync()).Where(message => message.Opcode is 0x1ae or 0x1ce));
+        // Select the Region1Enter bit-clear branch from the native replay matrix.
+        context.Variables.Set("DQ_AktivRgn", 2);
+        context.Variables.Set("DQ1_Quests", 0);
+        context.Variables.Set("TrgDQ", 0);
+        context.Variables.Set("befriedet_rg1", 0);
         var beforeEntry=context.ExecutedCommands;
         Assert.AreEqual(true,await work.ContinueRegionEntryAsync(token));
+        var updates = new List<Sacred.Network.Protocol.GoldMessage>();
+        while (updates.Count == 0)
+            updates.AddRange((await peer.ReadClientBatchAsync()).Where(message => message.Opcode == 0x1c7));
+        CollectionAssert.AreEqual(context.Variables.Publications.Single().Payload, updates.Single().Payload);
+        Assert.AreEqual(0, context.Variables.Find("DQ_AktivRgn"));
         var entry=session.RegionInitialization.Entry!;
         Assert.IsFalse(entry.IsPending);Assert.IsFalse(entry.IsEntering);
         Assert.AreEqual(0,entry.PendingFunctions.Count);
@@ -63,10 +76,15 @@ internal static class HostInitialSectorAssertions
         Assert.AreEqual(objects,session.References.Available);
         var publications=startup.Triggers.Publications;
         Assert.AreEqual(6,publications.Count);
+        Assert.AreEqual(publications.Count, received.Count);
         for(var index=0;index<publications.Count;index++)
         {
             // Compare each native creation/patch, rather than repeating the first pair.
             var nativeMessage=native.GetProperty("publications")[index];
+            Assert.AreEqual(nativeMessage.GetProperty("opcode").GetUInt16(), received[index].Opcode);
+            Assert.AreEqual(session.Admission.PlayerSlot, received[index].Sender);
+            Assert.AreEqual(session.Admission.PlayerSlot, received[index].Origin);
+            CollectionAssert.AreEqual(publications[index].Payload, received[index].Payload);
             var bytes=HostSectorInitializationChecks.Bytes(nativeMessage,"payload_hex");
             var used=publications[index].Opcode==0x1ae ? bytes.Length : 20;
             CollectionAssert.AreEqual(bytes.AsSpan(0,used).ToArray(),publications[index].Payload.AsSpan(0,used).ToArray());
@@ -79,17 +97,24 @@ internal static class HostInitialSectorAssertions
         Assert.AreSame(actor,hero.Actor);
         Assert.IsFalse(context.IsInitializingSector);Assert.IsNull(context.CurrentSector);
         Assert.IsFalse(session.AdmissionReceipt!.DeliveryComplete);
+        Assert.IsTrue(await work.ContinueSectorEntryAsync(token),work.SectorEntry?.Blocker);
+        Assert.IsNull(work.SectorEntry!.Blocker);
+        Assert.AreEqual(32,work.SectorEntry.SentPublications);
+        Assert.AreEqual(objects-26,session.References.Available);
         var entryRng=startup.Objects.Creatures!.Random.State;
-        Assert.IsFalse(await work.ContinueSectorEntryAsync(token),"The center-first fixture's unfiltered ordinary NPCs must remain pending.");
-        Assert.IsNotNull(work.SectorEntry!.Blocker);
-        Assert.IsFalse(await work.ContinueSectorEntryAsync(token));
-        Assert.AreEqual(entryRng,startup.Objects.Creatures.Random.State,"Whole-body preflight cannot consume facing draws.");
-        Assert.AreEqual(afterEntry,context.ExecutedCommands);
+        var afterSectorEntry=context.ExecutedCommands;
+        Assert.IsTrue(await work.ContinueSectorEntryAsync(token));
+        Assert.AreEqual(32,work.SectorEntry.SentPublications);
+        Assert.AreEqual(entryRng,startup.Objects.Creatures.Random.State,"A completed Enter callback cannot consume more facing draws.");
+        Assert.AreEqual(afterSectorEntry,context.ExecutedCommands);
+        Assert.IsFalse(session.Replicas.SectorWork.IsComplete);
         Assert.AreEqual(0,startup.Objects.Creatures.SkippedEntryCreatures);
         session.RegionInitialization.Lifecycle.CurrentRegion=0xaabbccddu;
         Assert.AreEqual(true,await session.InitializeSectorAsync(installation,actor.Base.Sector,token));
         Assert.AreEqual(0xaabbccddu,session.RegionInitialization.Lifecycle.CurrentRegion,"Completed Init inspection cannot mutate the region temporary.");
-        Assert.AreEqual(afterEntry,context.ExecutedCommands);Assert.AreEqual(6,publications.Count);
+        Assert.AreEqual(afterSectorEntry,context.ExecutedCommands);Assert.AreEqual(6,publications.Count);
+        Assert.AreEqual(6, peer.Connection.Diagnostics.Recent.Count(row => row.Outgoing && row.Opcode is 0x1ae or 0x1ce));
+        Assert.AreEqual(1, peer.Connection.Diagnostics.Recent.Count(row => row.Outgoing && row.Opcode == 0x1c7));
         Assert.AreEqual(grants-3,session.Replicas.TriggerReferences.Available);
     }
 }

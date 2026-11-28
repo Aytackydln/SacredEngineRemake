@@ -46,7 +46,8 @@ internal static class SectorPatchChecks
             var sectors = new Dictionary<ushort, Sector> { [1] = sector };
             var patches = (SacredNetworkSectorPatches)Activator.CreateInstance(typeof(SacredNetworkSectorPatches), Hidden, null, [read, null], null)!;
             var bank3 = Bank(0x1B3, 5, Convert.FromHexString(sample.GetProperty("patches_hex").GetString()!), 88);
-            var bank1 = Bank(0x1B1, 2, Convert.FromHexString(sample.GetProperty("positions_hex").GetString()!), 16);
+            var bank1 = Bank(0x1B1, GoldSectorTriggerPosition.BankSection,
+                Convert.FromHexString(sample.GetProperty("positions_hex").GetString()!), GoldSectorTriggerPosition.Size);
             var notified = 0; patches.SectorEntered += id => { Check(id == 1, "local event sector"); notified++; };
             var before = planes.Select(Hash).ToArray();
             for (var repeat = 0; repeat < 2; repeat++)

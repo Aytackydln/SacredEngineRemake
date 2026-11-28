@@ -14,6 +14,7 @@ public sealed class SacredOfflineObjectWorld : IGameplayObjectWorld
 {
     private readonly IGameplayResourceCatalog _resources;
     private readonly WorldDoorStateLayer _doorStates;
+    private SacredWorldArchive? Archive { get; init; }
     private readonly Dictionary<uint, GameplayWorldObject> _objects = [];
     private readonly Dictionary<uint, bool> _activated = [];
     private VisibleWorld? _visible;
@@ -29,7 +30,7 @@ public sealed class SacredOfflineObjectWorld : IGameplayObjectWorld
         Objects = new ReadOnlyDictionary<uint, GameplayWorldObject>(_objects);
     }
     public static IGameplayObjectWorld Create(IGameplayResourceCatalog resources, SacredWorldArchive archive) =>
-        new SacredOfflineObjectWorld(resources, new WorldDoorStateLayer(archive.ObjectScript.Doors.Values));
+        new SacredOfflineObjectWorld(resources, new WorldDoorStateLayer(archive.ObjectScript.InitialDoors)) { Archive = archive };
     public IReadOnlyDictionary<uint, GameplayWorldObject> Objects { get; }
     public IReadOnlyDictionary<uint, GoldWorldTriggerState> Triggers =>
         FrozenDictionary<uint, GoldWorldTriggerState>.Empty;
@@ -42,23 +43,32 @@ public sealed class SacredOfflineObjectWorld : IGameplayObjectWorld
         _visible = visibleWorld; _indoor = indoorGroup?.Id; _doorsRevision = _doorStates.Revision;
         _sectors = visibleWorld.Sectors.ToArray();
         _objects.Clear();
-        var keys = new HashSet<(uint, int, int)>();
+        var keys = new HashSet<(uint Type, int X, int Y, byte Surface)>();
         var groups = visibleWorld.Sectors.SelectMany(sector => sector.IndoorTileGroups.Groups).DistinctBy(group => group.Id).ToArray();
-        foreach (var placement in visibleWorld.Sectors.SelectMany(sector => sector.WorldObjects.Objects).OrderByDescending(obj => obj.PreciseWorldPosition.HasValue)
+        foreach (var placement in visibleWorld.Sectors.SelectMany(sector => Archive?.GetAuthoredObjectPresentations(sector) ?? sector.WorldObjects.Objects)
+                     .OrderByDescending(obj => obj.PreciseWorldPosition.HasValue)
                      .Concat(visibleWorld.Sectors.SelectMany(sector => sector.StaticObjects.Objects)))
         {
-            if (_resources.GetItem(placement.TypeId) is not { } item || !GameplayObjectPlacement.IsModelProp(item) ||
+            var scripted = placement.ScriptSurfaceLevel.HasValue;
+            if (_resources.GetItem(placement.TypeId) is not { } item || string.IsNullOrWhiteSpace(item.ModelName)) continue;
+            var prop = GameplayObjectPlacement.IsModelProp(item);
+            if ((!scripted && !prop) || (placement.ScriptSurfaceLevel is > 0 && indoorGroup is null) ||
                 !WorldObjectSurfaceVisibility.IsModelVisible(placement, groups, indoorGroup, item.ModelDesc.Category) ||
-                !keys.Add((placement.TypeId, placement.TileWorldX, placement.TileWorldY))) continue;
+                !item.ModelDesc.IsCreature && !keys.Add((placement.TypeId, placement.TileWorldX, placement.TileWorldY, placement.ScriptSurfaceLevel ?? 0))) continue;
             var activated = placement.DoorTriggerId is { } trigger ? _doorStates.IsOpen(trigger) : _activated.GetValueOrDefault(placement.StaticId);
-            _objects[placement.StaticId] = GameplayObjectPlacement.FromAuthored(placement, item, activated);
+            _objects.TryAdd(placement.StaticId, scripted
+                ? GameplayObjectPlacement.FromInitialScript(placement, item, activated,
+                    pivot => WorldElevationSampler.HeightAt(_sectors, pivot,
+                        placement.ScriptSurfaceLevel == 0 && item.ModelDesc.Category == SacredItemCategory.Door ? null : indoorGroup),
+                    presentationOnly: !prop)
+                : GameplayObjectPlacement.FromAuthored(placement, item, activated));
         }
         Revision++;
     }
 
     public bool RequestInteraction(uint reference, GameplayInteractionContext context)
     {
-        if (!_objects.TryGetValue(reference, out var obj) || !obj.Definition.ModelDesc.IsSelectable || !context.InReach) return false;
+        if (!_objects.TryGetValue(reference, out var obj) || !obj.CanInteract || !context.InReach) return false;
         if (obj.IsActivated ? !context.CanReset : !context.CanActivate)
         { InteractionStatus = "original motion is unavailable"; return true; }
         if (obj.Definition.ModelDesc.Category == SacredItemCategory.Door && obj.Placement.DoorTriggerId is null)

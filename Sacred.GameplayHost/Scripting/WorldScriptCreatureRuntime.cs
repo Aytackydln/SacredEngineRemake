@@ -25,4 +25,5 @@ public sealed record WorldScriptCreatureRuntime(
     public Func<ushort,WorldCreatureAutomaticLevelInputs>? AutomaticLevelInputs { get; init; }
     internal Func<WorldScriptSectorEnvironment, WorldCreatureAutomaticLevelInputs>? EnteredAutomaticLevelInputs { get; init; }
     internal Func<uint?>? EnteredPlayerCount { get; init; }
+    internal Action<WorldScriptSectorEnvironment>? RequireParticipantInitialization { get; init; }
 }

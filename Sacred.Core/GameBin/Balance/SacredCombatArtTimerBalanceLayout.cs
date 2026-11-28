@@ -7,6 +7,7 @@ namespace Sacred.Core.GameBin.Balance;
 [StructLayout(LayoutKind.Explicit, Pack = 1, Size = 0x1288)]
 public readonly struct SacredCombatArtTimerBalanceLayout
 {
+    [FieldOffset(0x160)] public readonly SacredSkillCurveLayout Skill20Regeneration;
     [FieldOffset(0x160)] public readonly SacredSkillCurveLayout Skill25Regeneration;
     [FieldOffset(0x127C)] public readonly SacredSkillCurveLayout Skill32Regeneration;
 }

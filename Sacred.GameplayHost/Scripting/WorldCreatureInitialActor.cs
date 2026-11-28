@@ -19,6 +19,7 @@ public sealed record WorldCreatureInitialActor(GoldObjectBaseState Base,
     public WorldObjectNode Node { get; } = new();
     public WorldCreatureRestoredPhysical? RestoredPhysical { get; init; }
     public WorldCreatureRestoredState? RestoredCreature { get; init; }
+    internal uint ConstructorHelmetReference { get; init; }
     public bool HeroPostLoadCompleted { get; init; }
     public bool SavedEquipmentReferencesBound { get; init; }
     public bool ModelReactivated { get; init; }

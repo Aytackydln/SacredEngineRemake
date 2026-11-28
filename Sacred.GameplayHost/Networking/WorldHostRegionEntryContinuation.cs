@@ -37,7 +37,9 @@ internal static class WorldHostRegionEntryContinuation
             init.EnterRegionBlocker=null;
             try
             {
-                return region.Entry.TryEnter(selected,true,region.FindSectorFunction,region.FindEntryFunction,index=>
+                var publications = context.Variables.Publications;
+                var firstPublication = publications.Count;
+                var result = region.Entry.TryEnter(selected,true,region.FindSectorFunction,region.FindEntryFunction,index=>
                 {
                     linked.Token.ThrowIfCancellationRequested();
                     if(index==0 || index>=context.Functions.Count)return true;
@@ -58,6 +60,8 @@ internal static class WorldHostRegionEntryContinuation
                     catch{context.IsInvalidated=true;throw;}
                     finally{context.IsEnteringRegion=false;}
                 });
+                await session.SendCallbackPublicationsAsync(publications, firstPublication, linked.Token).ConfigureAwait(false);
+                return result;
             }
             finally
             {

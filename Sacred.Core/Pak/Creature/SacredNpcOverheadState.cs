@@ -28,3 +28,9 @@ public readonly record struct SacredNpcOverheadState(uint ObjectFlags, uint Beha
         return icon is > 0 and <= 0x5A ? (uint)icon : null;
     }
 }
+
+/// <summary>One authored NPC's initial overhead state and its original dialog selector.</summary>
+public readonly record struct SacredAuthoredNpcOverhead(SacredNpcOverheadState State, uint? DialogIcon);
+
+/// <summary>MultiCampaign may update a dialog after the ordinary startup bindings.</summary>
+public sealed record SacredAuthoredNpcOverheads(SacredAuthoredNpcOverhead Offline, SacredAuthoredNpcOverhead Hosted);

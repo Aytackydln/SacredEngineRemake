@@ -1,9 +1,11 @@
 using System.Collections.ObjectModel;
 using Sacred.Assets.Executable;
+using Sacred.Assets.Paks.Weapon;
 using Sacred.Core.Pak.Creature;
 using Sacred.Core.Pak.Items;
 using Sacred.Core.Runtime;
 using Sacred.GameplayHost.Runtime;
+using Sacred.GameplayHost.Equipment;
 using Sacred.Network.Gameplay;
 
 namespace Sacred.GameplayHost.Scripting;
@@ -41,6 +43,7 @@ public sealed class WorldCreatureInitialFactory
 
     public IReadOnlyDictionary<uint, WorldCreatureInitialActor> Actors { get; }
     internal SacredRandomSequence Random => _random;
+    internal SacredCreatureConstructionDefinitions ConstructionDefinitions => _definitions;
     internal uint Difficulty => _difficulty;
     public WorldObjectActivationQueue Activation { get; } = new();
     public IReadOnlyList<uint> GraphicObjects => _registration.GraphicObjects;
@@ -49,29 +52,70 @@ public sealed class WorldCreatureInitialFactory
     /// 600F80 before receiving ordinary object grants. This slot is not a 153 ID.
     /// Registration/activation precede identity. Saved import/placement still follow.</summary>
     public WorldCreatureInitialActor CreateHero(SacredCreatureTemplate template, ItemsPakEntry descriptor,
-        uint clock, double schedulerClock, SacredEquipmentDefaultDefinitions defaults)
+        uint clock, double schedulerClock, SacredEquipmentDefaultDefinitions defaults) =>
+        CreateHeroCore(template, descriptor, clock, schedulerClock, defaults, null, null);
+
+    internal WorldCreatureInitialActor CreateHeroWithDefaults(SacredCreatureTemplate template, ItemsPakEntry descriptor,
+        uint clock, double schedulerClock, SacredEquipmentDefaultDefinitions defaults,
+        SacredObjectTemplateArchive templates, WorldEquipmentInitialFactory equipment) =>
+        CreateHeroCore(template, descriptor, clock, schedulerClock, defaults,
+            type => (templates.GetItem(type), templates.GetInstance(type)), equipment);
+
+    internal WorldCreatureInitialActor CreateHeroCore(SacredCreatureTemplate template, ItemsPakEntry descriptor,
+        uint clock, double schedulerClock, SacredEquipmentDefaultDefinitions defaults,
+        Func<uint, (ItemsPakEntry Descriptor, byte[] Values)>? resolveDefault, WorldEquipmentInitialFactory? equipment)
     {
         if (template.Class != SacredCreatureClass.Hero || descriptor.ItemIndex != template.ItemType ||
             descriptor.ModelDesc.Category != SacredItemCategory.Creature || _actors.ContainsKey(_owner))
             throw new InvalidOperationException("Admitted hero factory requires a matching original hero and an unused local slot.");
-        // The native constructor detaches all initial slots. Some classes create
-        // original default items during that operation, before hero registration.
-        // Do not accept the empty-descriptor failure profile as real equipment.
+        var defaultsToCreate = new List<(ushort Slot, ItemsPakEntry Descriptor, byte[] Values)>();
         for (ushort slot = 0; slot < 19; slot++)
-            if (defaults.Resource(template.ItemType, slot) != 0)
+        {
+            var resource = defaults.Resource(template.ItemType, slot);
+            if (resource == 0) continue;
+            if (resolveDefault is null || equipment is null || !ReferenceEquals(equipment.Activation, Activation))
                 throw new NotSupportedException("Hero construction requires its original default-item factory before registration.");
+            var item = resolveDefault(resource);
+            if (item.Descriptor.ItemIndex != resource || item.Descriptor.ModelDesc.Category != SacredItemCategory.Helmet)
+                throw new NotSupportedException("Hero constructor default requires its compared unpublished helmet factory.");
+            _ = SacredStartupHeading.ToDirection(item.Descriptor.ModelDesc.Angle3D);
+            if (item.Values.Length != Sacred.Core.Pak.Weapon.SacredEquipmentInstanceLayout.Size)
+                throw new InvalidDataException("Hero constructor default needs its original complete item instance.");
+            // The reached unloaded helmets contribute no damage, armor or bonus inputs.
+            // Defaults with scalar effects need the native equipped constructor calculation.
+            if (item.Values.AsSpan(28, 122 - 28).ContainsAnyExcept((byte)0))
+                throw new NotSupportedException("Hero constructor default requires its equipment-aware scalar results.");
+            defaultsToCreate.Add((slot, item.Descriptor, item.Values));
+        }
+        _ = _references.PeekAvailable(defaultsToCreate.Count);
         var scriptBase = _definitions.HeroScriptResourceBase ?? throw new InvalidDataException("Original hero factory identity operand unavailable.");
         _ = SacredStartupHeading.ToDirection(descriptor.ModelDesc.Angle3D);
         if (!double.IsFinite(schedulerClock) || schedulerClock < 0) throw new ArgumentOutOfRangeException(nameof(schedulerClock));
         _counter.BeginAllocation();
         var actor = WorldCreatureConstructor.Create(template, _results, _definitions, _random,
             new(_owner, clock, _difficulty, _owner));
+        // Nested defaults enter the scheduler before the hero. The hero's
+        // activation callback retires their nodes while retaining the items.
+        var initialEquipment = actor.EquipmentReferences.ToArray();
+        foreach (var row in defaultsToCreate)
+        {
+            var item = equipment!.Create(row.Descriptor, row.Values, schedulerClock, networking: true);
+            initialEquipment[row.Slot] = item.Physical.Base.ObjectReference;
+        }
         actor = actor with { Base = actor.Base with { Byte38 = _counter.Value } };
         _actors.Add(_owner, actor);
-        Activation.ActivateInitial(actor, schedulerClock);
+        if (defaultsToCreate.Count == 0)
+            Activation.ActivateInitial(actor, schedulerClock);
+        else
+            Activation.ActivateExisting(actor.Node, schedulerClock, () =>
+            {
+                foreach (var row in defaultsToCreate)
+                    Activation.DeactivateInitial(equipment!.Items[initialEquipment[row.Slot]].Node);
+            });
         actor = WorldCreatureFactoryIdentity.Assign(actor, descriptor, _owner, _owner, actor.Base.Byte38, owned: false);
         actor = actor with { Base = actor.Base with { Word3C = checked(scriptBase + _owner) } };
-        actor = _registration.CompleteUnpublished(actor, descriptor, networking: true, newReference: true);
+        actor = _registration.CompleteUnpublished(actor, descriptor, networking: true, newReference: true)
+            with { EquipmentReferences = initialEquipment };
         Update(actor);
         return actor;
     }

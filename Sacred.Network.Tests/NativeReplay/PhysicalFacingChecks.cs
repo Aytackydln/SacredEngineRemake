@@ -1,6 +1,8 @@
 using System.Buffers.Binary;
+using System.Numerics;
 using System.Text.Json;
 using Sacred.Network.Gameplay;
+using Sacred.World.Geometry;
 
 internal static class PhysicalFacingChecks
 {
@@ -15,6 +17,15 @@ internal static class PhysicalFacingChecks
             var expected = sample.GetProperty("degrees").GetSingle();
             if (MathF.Abs(BitConverter.UInt32BitsToSingle(bits) - expected) > 0.00003f)
                 throw new Exception("Physical heading differs from complete native projection/atan2.");
+            var direction = new Vector2(vector[0], vector[1]);
+            if (direction != Vector2.Zero)
+            {
+                var creatureRotation = CreatureModelPose.RotationRadians(direction);
+                var wireRotation = CreatureModelPose.RotationFromProjectedHeading(expected);
+                if (MathF.Abs(MathF.IEEERemainder(creatureRotation - wireRotation, MathF.Tau)) > 0.000002f)
+                    throw new Exception("Creature-facing projection disagrees with native replicated heading.");
+                checks++;
+            }
             checks++;
         }
         // A full state must replace stale end-facing metadata with its physical vector, not cached base +0x28.

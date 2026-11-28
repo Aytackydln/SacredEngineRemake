@@ -18,20 +18,24 @@ internal sealed class NetworkMovementInput
     private readonly PostStairsMovementInputGate _gate = new();
     private readonly NetworkMovementPublisher _publisher;
     private readonly NetworkWorldObjectInput _objects;
+    private readonly NetworkTraversal _traversal;
     private Vector2 _lastReported;
     private uint? _lastFacingBits;
     public string Status => _publisher.Error is { } error ? "movement failed: " + error : $"interactive movement ready; {_publisher.SentCount} owned movement messages sent";
 
     public NetworkMovementInput(SacredCamera camera, SacredNetworkWorldBinding world, WorldStreamer streamer,
-        GameServerClientController client, InputState input, DoorSceneController doors)
+        GameServerClientController client, InputState input, DoorSceneController doors, SacredWorldArchive archive, IndoorSceneState indoors)
     {
         (_camera, _world) = (camera, world);
-        _collision = new(streamer, () => null, world.DoorStates.States)
-            { VisibleWorldProvider = () => world.VisibleWorld, SectorReadyProvider = world.CanNavigateSector };
-        _elevation = new(streamer) { VisibleWorldProvider = () => world.VisibleWorld };
+        _traversal = new(world, streamer, archive, indoors);
+        _collision = new(streamer, () => _traversal.ActiveFloor, world.DoorStates.States)
+            { VisibleWorldProvider = () => world.VisibleWorld, SectorReadyProvider = world.CanNavigateSector,
+                SurfaceLevelProvider = () => _traversal.Surface };
+        _elevation = new(streamer) { VisibleWorldProvider = () => world.VisibleWorld, ActiveIndoorGroup = () => _traversal.ActiveFloor };
         _publisher = new(client, world);
         _objects = new(doors, camera, _click, _collision);
         _lastReported = world.LocalPosition;
+        _traversal.Reset(_lastReported);
         _gate.BlockUntilNewInput(input);
     }
 
@@ -47,6 +51,11 @@ internal sealed class NetworkMovementInput
     public bool HasObjectHover => _objects.HasHover;
     public Func<bool>? ControllerInteractionPressed { get; init; }
     public string InteractionStatus => _objects.Status;
+    public float SynchronizeFloor(Vector2 position)
+    {
+        _traversal.SynchronizeFloor(position);
+        return _elevation.SampleHeightOrZero(position);
+    }
     public bool Interact(uint reference) => !_world.LocalHero.IsDead && _objects.Request(reference);
 
     public void Update(InputState input, int width, int height, Func<Vector2, Vector2> outputToViewport,
@@ -56,11 +65,13 @@ internal sealed class NetworkMovementInput
         var reportedFacing = _world.LocalHero.FacingBits ?? _world.LocalHero.BaseState.Word28;
         if (reportedFacing != _lastFacingBits)
             _camera.RotateToward(SacredNetworkFacing.ToTileDirection(reportedFacing));
-        if (_world.LocalPosition != _lastReported)
+        if (_world.LocalPosition != _lastReported || _traversal.ActiveFloor?.SurfaceLevel !=
+            (_world.LocalHero.BaseState.Surface == 0 ? (byte?)null : _world.LocalHero.BaseState.Surface))
         {
             var reported = _world.LocalPosition;
             _camera.CenterOnTile(reported.X, reported.Y);
             _click.StopMoving();
+            _traversal.Reset(reported);
         }
         if (_world.LocalHero.IsDead)
         {
@@ -94,6 +105,14 @@ internal sealed class NetworkMovementInput
         {
             _camera.CenterOnTile(start.X, start.Y);
             Stop();
+        }
+        if (allowInput && _traversal.Update(_camera, start, _publisher))
+        {
+            if (_traversal.StopsRoute) Stop();
+            _lastReported = _world.LocalPosition;
+            _lastFacingBits = _world.LocalHero.FacingBits ?? _world.LocalHero.BaseState.Word28;
+            _camera.SetSurfaceHeight(_elevation.SampleHeightOrZero(_camera.WorldCenter));
+            return;
         }
         var moved = Vector2.DistanceSquared(start, _camera.WorldCenter) > 0.0000001f;
         var target = _camera.NavigationTarget ?? _camera.WorldCenter + _camera.CharacterFacingUnitVector * 2;

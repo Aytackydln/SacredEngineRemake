@@ -113,6 +113,7 @@ internal sealed class GameResourceLoader : IDisposable
                 CastingCalculator = new SacredCastingCalculator(CastingBalanceBinReader.Load(Path.Combine(_gameDirectory, "bin", "Balance.bin"))),
                 AttackSpeedCalculator = new SacredAttackSpeedCalculator(CastingBalanceBinReader.Load(Path.Combine(_gameDirectory, "bin", "Balance.bin"))),
                 NpcConversations = LoadNpcConversations(),
+                AuthoredNpcEquipmentSlots = new Lazy<SacredEquipmentSlotDefinitions?>(LoadAuthoredNpcEquipmentSlots),
                 CreatureMarkerBalance = CreatureMarkerBalanceBinReader.Load(Path.Combine(_gameDirectory, "bin", "Balance.bin")),
                 CreatureBalance = CreatureBalanceBinReader.Load(Path.Combine(_gameDirectory, "bin", "Balance.bin"))
             };
@@ -129,6 +130,16 @@ internal sealed class GameResourceLoader : IDisposable
             assets?.Dispose();
             world?.Dispose();
             throw;
+        }
+    }
+
+    private SacredEquipmentSlotDefinitions? LoadAuthoredNpcEquipmentSlots()
+    {
+        try { return SacredEquipmentSlotDefinitions.Load(_gameDirectory); }
+        catch (InvalidDataException error)
+        {
+            EngineLog.WriteLine($"Authored NPC equipment slots unavailable: {error.Message}");
+            return null;
         }
     }
 

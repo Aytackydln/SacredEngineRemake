@@ -11,7 +11,8 @@ public static class WorldEquipmentSavedSerialization
 {
     public static GoldItemState Write(WorldEquipmentInitialItem item, ItemsPakEntry descriptor)
     {
-        if (!item.Node.Active || !item.SavedPostLoadCompleted || item.SavedState is not { } saved || saved.Source.Count != 0 ||
+        if (!item.Node.Active || !item.SavedPostLoadCompleted || item.SavedState is not { } saved ||
+            item.EmbeddedValues.Count != saved.Source.Count ||
             item.Generated || descriptor.ItemIndex != item.Physical.Base.ObjectType ||
             saved.Source.HasWeaponExtension != (descriptor.ModelDesc.Category == SacredItemCategory.Weapon) ||
             (item.Physical.Base.Flags & (2 | GoldPhysicalStateLayout.ModelLoadedFlag | GoldPhysicalStateLayout.VectorCCFlag)) != 2 ||
@@ -24,6 +25,7 @@ public static class WorldEquipmentSavedSerialization
         BinaryPrimitives.WriteSingleLittleEndian(bytes.AsSpan(GoldPhysicalStateLayout.Vector70Offset), direction.X);
         BinaryPrimitives.WriteSingleLittleEndian(bytes.AsSpan(GoldPhysicalStateLayout.Vector70Offset + 4), direction.Y);
         BinaryPrimitives.WriteSingleLittleEndian(bytes.AsSpan(GoldPhysicalStateLayout.Vector70Offset + 8), direction.Z);
-        return GoldItemState.Create(GoldPhysicalState.FromPayload(bytes), [], item.Values, item.InventoryId, saved.Source.WeaponExtension);
+        var records = item.EmbeddedValues.SelectMany(record => record).ToArray();
+        return GoldItemState.Create(GoldPhysicalState.FromPayload(bytes), records, item.Values, item.InventoryId, saved.Source.WeaponExtension);
     }
 }

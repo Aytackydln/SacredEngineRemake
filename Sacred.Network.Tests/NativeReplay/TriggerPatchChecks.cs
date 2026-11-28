@@ -54,8 +54,13 @@ internal static class TriggerPatchChecks
         }
         return checks;
     }
-    internal static GoldMessage PositionBank(byte[] data) => ScriptResourceChecks.Bank(0x1b1, 2,
+    internal static GoldMessage PositionBank(byte[] data) => ScriptResourceChecks.Bank(0x1b1, GoldSectorTriggerPosition.BankSection,
         Enumerable.Range(0, data.Length/16).Select(i => data.AsSpan(i*16, 16).ToArray()).ToArray());
+    internal static byte[] NativePositionBankExample(string root)
+    {
+        using var proof = HostSectorInitializationChecks.Read(root, "native-host-bank1-sources");
+        return PositionBank(HostSectorInitializationChecks.Bytes(proof.RootElement.GetProperty("captures")[0], "position_hex")).Payload;
+    }
     internal static GoldMessage MapBank(params (uint Key, uint Value)[] rows) => ScriptResourceChecks.Bank(0x1b3, 2,
         rows.Select(row => ScriptResourceChecks.Pair(row.Key, row.Value)).ToArray());
     internal static GoldMessage Message(int count, params GoldTriggerPatchCell[] cells)

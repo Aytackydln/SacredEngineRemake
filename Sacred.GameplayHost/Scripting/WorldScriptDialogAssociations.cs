@@ -18,8 +18,8 @@ public sealed class WorldScriptDialogAssociations
         .FirstOrDefault(row => row.TypeReference == typeReference &&
             (row.Qualifier == 0 || row.Qualifier == qualifier))?.RegistrationSlot;
 
-    /// <summary>Only bank 3 section 5, in native row order. Its count belongs in
-    /// header word 5. Explicitly normalizes the audited 74 nonsemantic caller bytes
+    /// <summary>Only bank 3 section 3, in native row order. Its count belongs in
+    /// header word 3. Explicitly normalizes the audited 74 nonsemantic caller bytes
     /// per row; raw ToPayload remains guarded and imported raw bytes stay intact.</summary>
     public byte[] WriteNormalizedBankSection()
     {
@@ -54,10 +54,11 @@ public sealed class WorldScriptDialogAssociations
                     slot = -1;
                     for (var index = 0; index < context.Registrations.Count; index++)
                     {
-                        var bytes = context.Registrations.GetRecord(index).AsSpan(4, 64);
+                        var bytes = context.Registrations.ReadRecord(index)
+                            .Slice(SacredScriptDialogLayout.NameOffset, SacredScriptDialogLayout.NameLength);
                         var end = bytes.IndexOf((byte)0);
-                        var name = Encoding.Latin1.GetString(end < 0 ? bytes : bytes[..end]);
-                        if (!WorldScriptNameComparer.Instance.Equals(name, operand.Text!)) continue;
+                        if (operand.Text is not { } name ||
+                            !WorldScriptNameComparer.Instance.EqualsLatin1(end < 0 ? bytes : bytes[..end], name)) continue;
                         slot = index;
                         break;
                     }
@@ -68,7 +69,7 @@ public sealed class WorldScriptDialogAssociations
                     if (number == 0) break;
                     for (var index = 0; index < context.Registrations.Count; index++)
                     {
-                        if (BinaryPrimitives.ReadUInt32LittleEndian(context.Registrations.GetRecord(index)) != (uint)number) continue;
+                        if (BinaryPrimitives.ReadUInt32LittleEndian(context.Registrations.ReadRecord(index)) != (uint)number) continue;
                         slot = index;
                         break;
                     }

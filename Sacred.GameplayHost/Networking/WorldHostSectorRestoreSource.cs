@@ -1,32 +1,47 @@
 using Sacred.Core.GameBin.Scripts;
+using Sacred.GameplayHost.Scripting;
 
 namespace Sacred.GameplayHost.Networking;
 
 /// <summary>The interpreter +364 source for one explicit fresh-world operation.
-/// Engine 60C2DC -> 46FA09 -> 470E47 -> 461146 erases these rows before
-/// StartCode. Supported startup/entry/ambient producers do not append rows;
-/// 469D30 is the separate saved-interpreter importer. No restored-world source
-/// or world-bank completion is inferred from this reset.</summary>
+/// Engine clears it before StartCode. The ordinary deferred CreateObj branch
+/// appends descriptors in script order and retains them after sector entry.</summary>
 public sealed class WorldHostSectorRestoreSource
 {
     private readonly WorldHostStartupRequest _request;
-    private readonly ReadOnlyMemory<byte> _records;
-    public int Count => _records.Length / SacredScriptSectorRestoreSaveLayout.RecordSize;
+    internal IReadOnlyList<SacredScriptSectorRestoreRecord> Records { get; private set; } = [];
+    public int Count => Records.Count;
 
     private WorldHostSectorRestoreSource(WorldHostStartupRequest request)
     {
         request.RequireFreshWorld();
         _request = request;
-        _records = ReadOnlyMemory<byte>.Empty;
     }
 
     internal static WorldHostSectorRestoreSource FromFreshWorld(WorldHostStartupRequest request) => new(request);
 
-    internal void RequireEmptyFreshSource(WorldHostStartupRequest? request)
+    internal void CaptureDeferredContainers(WorldScriptObjectWorld objects, WorldScriptTriggerRegistry triggers)
+    {
+        var records = new List<SacredScriptSectorRestoreRecord>();
+        foreach (var container in objects.Objects)
+        {
+            var creation = container.Creation;
+            if (creation.TakeScript is not { Length: > 0 } take || creation.TriggerReference is not { Length: > 0 } suffix ||
+                creation.TilePosition is not { } tile) continue;
+            var name = SacredScriptTriggerOpcodes.NamePrefix + suffix;
+            if (triggers.Find(name) is null) continue;
+            records.Add(new(creation.TypeId, tile.X, tile.Y, tile.Z, container.BaseState.Sector,
+                creation.FacingDegrees is { } angle ? angle : -1, SacredScriptObjectCallbackLayout.TakePrefix + take, name));
+        }
+        Records = records.AsReadOnly();
+    }
+
+    internal byte[] WriteBankSection() => Records.SelectMany(row => row.ToPayload()).ToArray();
+
+    internal void RequireFreshSource(WorldHostStartupRequest? request)
     {
         if (!ReferenceEquals(_request, request))
             throw new InvalidOperationException("Sector restoration requires the same explicit startup operation that reset its source.");
         _request.RequireFreshWorld();
-        if (Count != 0) throw new NotSupportedException("Nonempty interpreter sector restoration requires its actual object restore services.");
     }
 }

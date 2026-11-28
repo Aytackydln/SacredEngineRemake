@@ -21,6 +21,9 @@ public sealed class WorldScriptSectorEnvironment
     public SectorCoord Coordinate { get; }
     public SectorEnvironmentLayout Value => MemoryMarshal.Read<SectorEnvironmentLayout>(_bytes);
     public byte[] ToPayload() => _bytes.ToArray();
+    private WorldScriptSectorEnvironment(ushort sector, SectorCoord coordinate, byte[] bytes) =>
+        (Sector, Coordinate, _bytes) = (sector, coordinate, bytes);
+    internal WorldScriptSectorEnvironment Snapshot() => new(Sector, Coordinate, ToPayload());
     internal void SetPopulationTimestamp(uint milliseconds) => BinaryPrimitives.WriteUInt32LittleEndian(_bytes.AsSpan(0x9A), milliseconds);
     internal void SetMonsterParameters(int count, int minimumLevel, int maximumLevel)
     {

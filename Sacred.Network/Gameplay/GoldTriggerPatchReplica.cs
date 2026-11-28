@@ -57,10 +57,7 @@ public sealed class GoldTriggerPatchReplica
                 _tree.Insert(cell.Key, update.TriggerReference);
                 var surface = unchecked((byte)cell.Surface);
                 if (!_knownPositions.Add((cell.X, cell.Y, surface))) return;
-                var bytes = new byte[GoldSectorTriggerPosition.Size];
-                BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(4), cell.X);
-                BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(8), cell.Y); bytes[12] = surface;
-                var position = GoldSectorTriggerPosition.FromPayload(bytes);
+                var position = GoldSectorTriggerPosition.Create(0, cell.X, cell.Y, surface);
                 if (_grid is null) _unrouted.Add(position);
                 else position = position.WithSector(unchecked((ushort)_grid.GetSector(cell.X, cell.Y)));
                 _positions.Add(position); _incremental.Add(position); _tiles.Enqueue(cell);
@@ -76,16 +73,16 @@ public sealed class GoldTriggerPatchReplica
     }
     internal void Apply(GoldWorldBankSnapshot bank)
     {
-        if (bank.Opcode == GoldWorldBankLayout.Bank3Opcode && bank.Sections[2].Count != 0)
+        if (bank.Opcode == GoldWorldBankLayout.Bank3Opcode && bank.Sections[GoldWorldBankLayout.TriggerPatchMapBankSection].Count != 0)
         {
             _tree.Clear();
-            foreach (var row in bank.Sections[2].Records)
+            foreach (var row in bank.Sections[GoldWorldBankLayout.TriggerPatchMapBankSection].Records)
                 _tree.Insert(BinaryPrimitives.ReadUInt32LittleEndian(row.Data), BinaryPrimitives.ReadUInt32LittleEndian(row.Data[4..]));
             RefreshMappings();
         }
-        if (bank.Opcode != GoldWorldBankLayout.Bank1Opcode || bank.Sections[2].Count == 0) return;
+        if (bank.Opcode != GoldWorldBankLayout.Bank1Opcode || bank.Sections[GoldSectorTriggerPosition.BankSection].Count == 0) return;
         _positions.Clear(); _incremental.Clear(); _knownPositions.Clear(); _unrouted.Clear();
-        foreach (var row in bank.Sections[2].Records)
+        foreach (var row in bank.Sections[GoldSectorTriggerPosition.BankSection].Records)
         {
             var position = GoldSectorTriggerPosition.FromPayload(row.Data); _positions.Add(position);
             _knownPositions.Add((position.X, position.Y, position.Surface));

@@ -22,7 +22,7 @@ public static class GoldWorldTriggerCodec
         BinaryPrimitives.WriteUInt32LittleEndian(bytes.AsSpan(4),flags);
         BinaryPrimitives.WriteUInt32LittleEndian(bytes.AsSpan(8),state);
         encoded.CopyTo(bytes,12);
-        return new(CreateOpcode,0,owner,0,bytes);
+        return new(CreateOpcode,owner,owner,0,bytes);
     }
 
     public static GoldWorldTriggerEvent Decode(GoldMessage message)

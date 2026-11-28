@@ -1,5 +1,6 @@
 using System.Collections.Frozen;
 using System.Numerics;
+using Sacred.Core.World;
 using Sacred.Core.World.Sector;
 using Sacred.Network.Gameplay;
 
@@ -27,6 +28,12 @@ public sealed class SacredNetworkWorldBinding : IDisposable
     public long SessionVersion { get; }
     public VisibleWorld VisibleWorld => _terrain?.World ?? _initialWorld;
     public bool TerrainSettled => _terrain?.IsSettled == true;
+
+    public bool TryInspectIndoorTile(int x, int y, ushort surface, out WldxTileBehavior? behavior, out bool hasIndoorParent)
+    {
+        if (!IsCurrentSession) throw new InvalidOperationException("Indoor placement belongs to a retired world.");
+        return SectorPatches.TryInspectIndoorTile(Sectors, x, y, surface, out behavior, out hasIndoorParent);
+    }
     /// <summary>Gold's ambient scan queries a two-tile border and lazily loads
     /// neighboring terrain through 0x634340. Current session copies take precedence.</summary>
     public async Task<IReadOnlyDictionary<SectorCoord,Sector>> LoadPopulationTerrainAsync(ushort sector)
@@ -95,19 +102,25 @@ public sealed class SacredNetworkWorldBinding : IDisposable
     /// <summary>Resolve the rounded wire anchor against loaded, server-confirmed terrain.</summary>
     public bool TryGetPosition(Vector2 tiles, out GoldObjectPosition position)
     {
+        if (TryGetTraversalPosition(tiles, IsCurrentSession ? LocalHero.BaseState.Surface : (byte)0, out position) &&
+            IsConfirmedAndLoaded((ushort)position.Sector)) return true;
+        position = default;
+        return false;
+    }
+
+    /// <summary>Resolve authored destination coordinates even if local interest must follow a teleport.</summary>
+    public bool TryGetTraversalPosition(Vector2 tiles, byte surface, out GoldObjectPosition position)
+    {
         position = default;
         if (!IsCurrentSession || !float.IsFinite(tiles.X) || !float.IsFinite(tiles.Y)) return false;
         var x = checked((int)MathF.Round(tiles.X * SacredNetworkPosition.NativeUnitsPerTile));
         var y = checked((int)MathF.Round(tiles.Y * SacredNetworkPosition.NativeUnitsPerTile));
         var sectorX = (int)MathF.Floor((float)x / (SacredNetworkPosition.NativeUnitsPerTile * Sector.TileCount));
         var sectorY = (int)MathF.Floor((float)y / (SacredNetworkPosition.NativeUnitsPerTile * Sector.TileCount));
-        foreach (var entry in Sectors)
-            if (Replicas.Sectors.ContainsKey(entry.Key) && entry.Value.Coord.X == sectorX && entry.Value.Coord.Y == sectorY)
-            {
-                position = new(x, y, LocalHero.BaseState.Surface, entry.Key);
-                return true;
-            }
-        return false;
+        if (_archive is null || !_archive.TryGetSectorId(new(sectorX, sectorY), out var sector) || sector is 0 or > ushort.MaxValue)
+            return false;
+        position = new(x, y, surface, sector);
+        return true;
     }
     public float OutdoorHeight(GoldObjectBaseState state)
     {
@@ -120,23 +133,14 @@ public sealed class SacredNetworkWorldBinding : IDisposable
     }
 
     /// <summary>Sample the presentation position while a received path advances between anchors.</summary>
-    public float OutdoorHeightAt(Vector2 position)
-    {
-        var tileX = (int)MathF.Floor(position.X);
-        var tileY = (int)MathF.Floor(position.Y);
-        foreach (var sector in Sectors.Values)
-        {
-            var x = tileX - sector.Coord.X * Sector.TileCount;
-            var y = tileY - sector.Coord.Y * Sector.TileCount;
-            if ((uint)x < Sector.TileCount && (uint)y < Sector.TileCount)
-                return WorldElevationSampler.SampleTile(sector.Elevation[x,y], position.X-tileX, position.Y-tileY) * WorldElevationSampler.WorldHeightPerSample;
-        }
-        return 0;
-    }
+    public float OutdoorHeightAt(Vector2 position) => WorldElevationSampler.HeightAt(Sectors.Values, position);
 
     public IEnumerable<GoldReplicatedObject> WorldObjects => IsCurrentSession
         ? Replicas.Objects.Values.Where(obj => Sectors.ContainsKey(obj.BaseState.Sector) && Replicas.Sectors.ContainsKey(obj.BaseState.Sector) && (obj.BaseState.Flags & 0x10) == 0 && obj.Item?.InventoryId is null or 0)
         : [];
+
+    public IEnumerable<StaticWorldObject> GetAuthoredObjectPresentations(Sector sector) =>
+        _archive?.GetAuthoredObjectPresentations(sector) ?? sector.WorldObjects.Objects;
 
     public static async Task<SacredNetworkWorldBinding> LoadAsync(SacredWorldArchive archive, GoldWorldReplica replicas,
         CancellationToken cancellationToken = default)
@@ -163,7 +167,7 @@ public sealed class SacredNetworkWorldBinding : IDisposable
         // A caller checks session identity again when committing this result on its update thread.
         var binding = new SacredNetworkWorldBinding(replicas, loaded.ToDictionary(row => row.Sector, row => row.Data), slot, sessionVersion, hero.BaseState.Sector);
         binding._archive=archive;
-        binding.DoorStates = new(replicas, archive.ObjectScript.Placements.Where(placement => placement.Door is not null).Select(placement => placement.Door!));
+        binding.DoorStates = new(replicas, archive.ObjectScript.InitialDoors);
         binding._patchTerrain = new(archive, binding._copies);
         binding.SectorPatches = new(archive.ReadStaticRecord, binding._patchTerrain, replicas.WorldBanks.Registrations);
         binding.SectorPatches.BindTriggerPatches(replicas.WorldBanks.TriggerPatches);

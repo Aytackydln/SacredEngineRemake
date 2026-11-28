@@ -10,4 +10,13 @@ public static class SacredScriptSectorRestoreSaveLayout
     public const int RecordsOffset = 8;
     public const int RecordSize = 280;
     public const int InterpreterVectorOffset = 0x364;
+    public const int ObjectTypeOffset = 0;
+    public const int XOffset = 4;
+    public const int YOffset = 8;
+    public const int SurfaceOffset = 12;
+    public const int SectorOffset = 16;
+    public const int FacingOffset = 20;
+    public const int CallbackOffset = 24;
+    public const int TriggerNameOffset = 152;
+    public const int NameSize = 128;
 }

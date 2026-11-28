@@ -60,7 +60,8 @@ public sealed class WorldEquipmentInitialFactory
         SacredItemCategory.Weapon or SacredItemCategory.Shield or SacredItemCategory.Helmet or SacredItemCategory.ChestArmor or
         SacredItemCategory.ShoulderArmor or SacredItemCategory.FootArmor or SacredItemCategory.ArmArmor or SacredItemCategory.Wings or
         SacredItemCategory.Belt or SacredItemCategory.QuestItem or SacredItemCategory.Book or SacredItemCategory.HorseEquipment or
-        SacredItemCategory.Ring or SacredItemCategory.Potion or SacredItemCategory.Rune or SacredItemCategory.LegArmor or SacredItemCategory.Gloves;
+        SacredItemCategory.Ring or SacredItemCategory.Amulet or SacredItemCategory.Potion or SacredItemCategory.Rune or
+        SacredItemCategory.LegArmor or SacredItemCategory.Gloves or SacredItemCategory.Instrument;
 
     private static void Validate(ItemsPakEntry descriptor, ReadOnlySpan<byte> originalValues, double schedulerClock)
     {

@@ -1,5 +1,6 @@
 using System.Globalization;
 using Sacred.Core.GameBin.Scripts;
+using Sacred.Network.Admission;
 using Sacred.World.Map;
 
 namespace Sacred.World.Renderer.Terminal;
@@ -19,8 +20,10 @@ internal sealed record RendererOptions(
     public int? ProbeNetworkStartupProfile { get; init; }
     public int? InitializeNetworkHostProfile { get; init; }
     public bool MinimalHost { get; init; }
+    public bool HostStartupDiagnostics { get; init; }
     public string NetworkProbeHost { get; init; } = "127.0.0.1";
     public int NetworkProbePort { get; init; } = 2006;
+    public GoldConnectionMode HostConnectionMode { get; init; } = GoldConnectionMode.LowBandwidth;
     public bool MapNpcs { get; init; } = true;
     public bool OpenDoors { get; init; }
     public string CampaignScriptsDirectory { get; init; } = SacredCampaignFiles.DefaultDirectoryName;
@@ -56,6 +59,8 @@ internal sealed record RendererOptions(
         bool? minimalHost = null;
         var networkProbeHost = "127.0.0.1";
         var networkProbePort = 2006;
+        var hostConnectionMode = GoldConnectionMode.LowBandwidth;
+        var hostConnectionModeSpecified = false;
         var mapNpcs = true;
         var openDoors = false;
         byte? indoorLevel = null;
@@ -102,6 +107,11 @@ internal sealed record RendererOptions(
                 case "--minimal-host": minimalHost = true; break;
                 case "--host-startup-diagnostics": minimalHost = false; break;
                 case "--network-host": networkProbeHost = Read(args, ref index, argument); break;
+                case "--network-bandwidth":
+                    if (!GoldConnectionModes.TryParse(Read(args, ref index, argument), out hostConnectionMode))
+                        throw new ArgumentException("--network-bandwidth requires lan or low.");
+                    hostConnectionModeSpecified = true;
+                    break;
                 case "--network-port":
                     networkProbePort = ParsePositiveInt(Read(args, ref index, argument), argument);
                     if (networkProbePort > 65535) throw new ArgumentException("--network-port must be 1..65535.");
@@ -158,6 +168,8 @@ internal sealed record RendererOptions(
 
         if (minimalHost.HasValue && !initializeNetworkHostProfile.HasValue)
             throw new ArgumentException("Host mode options require --initialize-network-host.");
+        if (hostConnectionModeSpecified && !initializeNetworkHostProfile.HasValue)
+            throw new ArgumentException("--network-bandwidth requires --initialize-network-host.");
         if ((checkNetworkStartup ? 1 : 0) + (probeNetworkProfile.HasValue ? 1 : 0) + (initializeNetworkHostProfile.HasValue ? 1 : 0) > 1)
             throw new ArgumentException("Select one of isolated startup, live startup probe or persistent host initialization.");
         if (sectorX.HasValue != sectorY.HasValue)
@@ -190,7 +202,9 @@ internal sealed record RendererOptions(
             Map = map, MapOnly = mapOnly, MapNpcs = mapNpcs, CheckNetworkStartup = checkNetworkStartup,
             ProbeNetworkStartupProfile = probeNetworkProfile, NetworkProbeHost = networkProbeHost, NetworkProbePort = networkProbePort,
             InitializeNetworkHostProfile = initializeNetworkHostProfile,
-            MinimalHost = initializeNetworkHostProfile.HasValue && (minimalHost ?? true),
+            HostConnectionMode = hostConnectionMode,
+            MinimalHost = initializeNetworkHostProfile.HasValue && minimalHost == true,
+            HostStartupDiagnostics = initializeNetworkHostProfile.HasValue && minimalHost == false,
             OpenDoors = openDoors, IndoorLevel = indoorLevel, AllSectors = allSectors,
             CampaignScriptsDirectory = campaign,
             SectorX = sectorX, SectorY = sectorY, Format = format, ParticleSeconds = particleSeconds,
@@ -204,10 +218,12 @@ internal sealed record RendererOptions(
         "  --campaign <name|path> Script directory under bin, or absolute path (default: NetScriptCamp)\n" +
         "  --check-network-startup Execute isolated multiplayer startup; exit 3 if a required handler is missing\n" +
         "  --probe-network-startup <1..8> Saved profile for live first-host startup inspection; empty server required\n" +
-        "  --initialize-network-host <1..8> Retain host startup; empty server required; status/banks/region <sector>/quit commands\n" +
-        "  --host-startup-diagnostics  Stage character and campaign diagnostics instead of joining as minimal host\n" +
+        "  --initialize-network-host <1..8> Initialize and upload the starting world on an empty GameServer\n" +
+        "  --minimal-host             Upload character-only state for transport diagnostics\n" +
+        "  --host-startup-diagnostics Run the manual startup continuation commands\n" +
         "  --network-host <host> Probe endpoint (default: 127.0.0.1)\n" +
         "  --network-port <port> Probe port (default: 2006)\n" +
+        "  --network-bandwidth <lan|low> First-host connection setting (default: low)\n" +
         "  --output <directory>  Image destination (default: ./world-debug-images)\n" +
         "  --format <tga|bmp>    Output format (default: tga)\n" +
         "  --renderer <software|gpu|auto> Default: software; auto currently selects software\n" +

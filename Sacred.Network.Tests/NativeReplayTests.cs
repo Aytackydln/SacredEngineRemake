@@ -25,6 +25,7 @@ public sealed class NativeReplayTests
         ["HostSectorCompletion"] = HostSectorCompletionChecks.Run,
         ["HostSectorActivation"] = HostSectorActivationChecks.Run,
         ["HostEnteredEffect 0x016F"] = HostEnteredEffectChecks.Run,
+        ["HostEnteredSmoke 0x016F"] = HostEnteredSmokeChecks.Run,
         ["HostEnteredNpcGate"] = HostEnteredNpcGateChecks.Run,
         ["ScriptEquipmentCommandGeneration"] = ScriptEquipmentCommandGenerationChecks.Run,
         ["ObjectAssociation"] = ObjectAssociationChecks.Run,

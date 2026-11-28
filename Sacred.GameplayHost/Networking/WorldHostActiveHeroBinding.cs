@@ -38,7 +38,7 @@ public sealed class WorldHostActiveHeroBinding
     internal SacredRandomSequence Random { get { RequireCurrent(); return Hero.Factory.Random; } }
     internal string Installation => _character.Source.Installation;
     internal void UpdateActor(WorldCreatureInitialActor actor) { RequireCurrent(); Hero.ApplyWorldActor(actor); }
-    private WorldHostHeroConstruction Hero => _character.HeroConstruction;
+    internal WorldHostHeroConstruction Hero => _character.HeroConstruction;
 
     public string StartupBlocker => "Entered local factory hero/model/pose bound; StartCode uses this graph with an explicit fresh-world request. Required native active-hero inputs/callbacks, full world upload, approval and registered network actor/readiness remain guarded.";
 

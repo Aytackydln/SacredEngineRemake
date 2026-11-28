@@ -18,7 +18,7 @@ public sealed partial class WorldHostInitializationSession
         try
         {
             RequireCurrent();
-            if (Phase != WorldHostInitializationPhase.MinimalUploadApproved || !_connection.HostUploadApproved ||
+            if (Phase is not (WorldHostInitializationPhase.MinimalUploadApproved or WorldHostInitializationPhase.InitialWorldUploadApproved) || !_connection.HostUploadApproved ||
                 !Replicas.SectorInterest.IsConfirmed)
                 throw new InvalidOperationException("Host sector interest requires an approved upload and a confirmed previous neighborhood.");
             Replicas.BeginSectorInterest(request);

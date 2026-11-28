@@ -87,23 +87,29 @@ internal sealed partial class SacredGameRuntime
         return true;
     }
 
-    private void UpdateServerJoin() => _serverJoin?.Update(replicas =>
+    private void UpdateServerJoin()
     {
-        if(_inGameScene is null) return false;
-        if (_scenes.ActiveSceneId != GameSceneId.InGame)
+        if (_serverJoin is not { } join) return;
+        if (_inGameScene is { } scene) join.ParticleQuality = scene.ParticleQuality;
+        join.Update(replicas =>
         {
-            _scenes.RequestSwitch(GameSceneId.InGame);
-            return false;
-        }
-        _inGameScene.ConfigureNetworkConnection(_gameServer);
-        _inGameScene.BindNetworkWorld(replicas);
-        return true;
-    }, () =>
-    {
-        if (_inGameScene?.NetworkBindingError is { } error) throw new InvalidOperationException(error);
-        if (_inGameScene?.NetworkWorldReady == true) _serverJoin!.SetSectorPatchWorld(_inGameScene.NetworkWorld);
-        return _inGameScene?.NetworkWorldReady == true;
-    });
+            if (_inGameScene is null) return false;
+            if (_scenes.ActiveSceneId != GameSceneId.InGame)
+            {
+                _scenes.RequestSwitch(GameSceneId.InGame);
+                return false;
+            }
+            _inGameScene.ConfigureNetworkConnection(_gameServer);
+            _inGameScene.BindNetworkWorld(replicas);
+            return true;
+        }, () =>
+        {
+            if (_inGameScene?.NetworkBindingError is { } error) throw new InvalidOperationException(error);
+            if (_inGameScene?.NetworkWorldReady != true) return false;
+            join.SetSectorPatchWorld(_inGameScene.NetworkWorld);
+            return true;
+        });
+    }
 
     internal void RequestServerConnection(string endpoint) => _cheats.Submit("set server " + endpoint);
     internal void RequestServerJoin(string endpoint, int selection) => _cheats.Submit($"set server-join {endpoint} {selection}");

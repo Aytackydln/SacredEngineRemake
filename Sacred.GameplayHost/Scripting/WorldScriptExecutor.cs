@@ -12,6 +12,7 @@ public sealed class WorldScriptExecutor
     private readonly List<string> _calls = [];
     private WorldScriptFunctionFrame? _functionFrame;
     private int _remaining;
+    internal Action? AfterCommand { get; init; }
     public WorldScriptExecutor(WorldScriptExecutionContext context,
         Func<WorldScriptExecutionContext, SacredScriptCommand, bool>? worldHandler = null, int instructionBudget = 1_000_000)
     {
@@ -228,6 +229,7 @@ public sealed class WorldScriptExecutor
                         break;
                 }
                 _context.Record(current.Opcode);
+                AfterCommand?.Invoke();
             }
         }
         catch (OperationCanceledException) { _context.IsInvalidated = true; throw; }

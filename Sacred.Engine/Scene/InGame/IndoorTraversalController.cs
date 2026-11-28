@@ -12,6 +12,8 @@ namespace Sacred.Engine.Scene.InGame;
 internal sealed class IndoorTraversalController(WorldStreamer worldStreamer, IndoorSceneState state)
 {
     private (WorldTile Tile, byte? SurfaceLevel)? _pendingReset;
+    public Func<VisibleWorld>? VisibleWorldProvider { get; init; }
+    private VisibleWorld VisibleWorld => VisibleWorldProvider?.Invoke() ?? worldStreamer.VisibleWorld;
 
     public byte SurfaceLevel => state.ActiveGroup?.SurfaceLevel ?? _pendingReset?.SurfaceLevel ?? 0;
 
@@ -22,7 +24,7 @@ internal sealed class IndoorTraversalController(WorldStreamer worldStreamer, Ind
         if (_pendingReset is { } pending)
         {
             state.ActiveGroup = FindInteriorGroup(tile, pending.SurfaceLevel);
-            var sectorLoaded = worldStreamer.VisibleWorld.Sectors.Any(sector =>
+            var sectorLoaded = VisibleWorld.Sectors.Any(sector =>
                 sector.Coord.X == tile.X / WorldStreamer.SectorTileCount &&
                 sector.Coord.Y == tile.Y / WorldStreamer.SectorTileCount);
             if (state.ActiveGroup is { } restored)
@@ -68,7 +70,7 @@ internal sealed class IndoorTraversalController(WorldStreamer worldStreamer, Ind
             surfaceLevel = 1;
         var anchor = GroundAnchor(tile);
         var visited = new HashSet<IndoorTileGroupId>();
-        foreach (var sector in worldStreamer.VisibleWorld.Sectors)
+        foreach (var sector in VisibleWorld.Sectors)
         foreach (var group in sector.IndoorTileGroups.Groups)
             if (visited.Add(group.Id) &&
                 (!surfaceLevel.HasValue || group.SurfaceLevel == surfaceLevel.Value) &&
@@ -82,7 +84,7 @@ internal sealed class IndoorTraversalController(WorldStreamer worldStreamer, Ind
 
     private (int X, int Y)? GroundAnchor(WorldTile tile)
     {
-        var sector = worldStreamer.VisibleWorld.Sectors.FirstOrDefault(s =>
+        var sector = VisibleWorld.Sectors.FirstOrDefault(s =>
             s.Coord.X == tile.X / WorldStreamer.SectorTileCount &&
             s.Coord.Y == tile.Y / WorldStreamer.SectorTileCount);
         return sector?.IndoorAnchors?[tile.X % WorldStreamer.SectorTileCount, tile.Y % WorldStreamer.SectorTileCount];
@@ -93,7 +95,7 @@ internal sealed class IndoorTraversalController(WorldStreamer worldStreamer, Ind
         if (group.SurfaceLevel > 1 || !group.TryGetLocalTile(tile.X, tile.Y, out var x, out var y) ||
             group.Presence[x, y])
             return false;
-        var sector = worldStreamer.VisibleWorld.Sectors.FirstOrDefault(s =>
+        var sector = VisibleWorld.Sectors.FirstOrDefault(s =>
             s.Coord.X == tile.X / WorldStreamer.SectorTileCount &&
             s.Coord.Y == tile.Y / WorldStreamer.SectorTileCount);
         // The building anchor also covers exterior approaches inside its bounding
@@ -103,6 +105,9 @@ internal sealed class IndoorTraversalController(WorldStreamer worldStreamer, Ind
             sector.Pathing[tile.X % WorldStreamer.SectorTileCount, tile.Y % WorldStreamer.SectorTileCount].Properties.Behavior !=
                 WldxTileBehavior.MovementBlockerA;
     }
+
+    public IndoorTileGroup? ResolveFloor(Vector2 position, byte surfaceLevel) =>
+        surfaceLevel == 0 ? null : FindInteriorGroup(WorldTile.From(position), surfaceLevel);
 
     private static bool IsInteriorZone(IndoorTileGroup group, WorldTile tile, (int X, int Y)? anchor)
     {

@@ -1,6 +1,9 @@
 using System.Collections.ObjectModel;
+using System.Text;
 using Sacred.Assets.GameBin;
 using Sacred.Core.GameBin.Scripts;
+using Sacred.Core.GameRes;
+using Sacred.Network.Gameplay;
 
 namespace Sacred.GameplayHost.Scripting;
 
@@ -94,6 +97,7 @@ public sealed class WorldScriptExecutionContext
     /// <summary>Creates/stores the native trigger and registers its name using world-trigger grants.
     /// An absent factory is required world work, not a successful declaration.</summary>
     public IWorldScriptTriggerRegistry? WorldTriggers { get; init; }
+    internal Action<WorldScriptExecutionContext, SacredScriptTriggerPatch>? QueueSectorTriggerPatch { get; init; }
     public IWorldScriptObjectWorld? ObjectWorld { get; init; }
     public IWorldScriptCreatureWorld? CreatureWorld { get; init; }
     public WorldScriptRegions? ScriptRegions { get; init; }
@@ -142,6 +146,29 @@ public sealed class WorldScriptExecutionContext
 
     public IReadOnlyList<int> MovementCallbacks(string name) =>
         _movementCallbacks.TryGetValue(name, out var callbacks) ? callbacks.AsReadOnly() : Array.Empty<int>();
+
+    /// <summary>Bank 2 section 0 traverses the native name tree in order and writes function hashes.</summary>
+    internal (uint Count, byte[] Bytes) WriteMovementCallbackBankSection()
+    {
+        using var output = new MemoryStream();
+        using var writer = new BinaryWriter(output);
+        foreach (var (name, callbacks) in _movementCallbacks.OrderBy(pair => pair.Key, WorldScriptNameComparer.Instance))
+        {
+            var storage = new byte[GoldWorldBankLayout.NameSize];
+            if (name.Length >= storage.Length || name.Contains('\0') || name.Any(character => character > byte.MaxValue))
+                throw new InvalidDataException("Movement callback name must fit the native 128-byte field.");
+            Encoding.Latin1.GetBytes(name, storage);
+            writer.Write(storage);
+            writer.Write(checked((uint)callbacks.Count));
+            foreach (var index in callbacks)
+            {
+                var function = RequireFunction(index);
+                writer.Write(SacredResourceHash.ComputeDefaultCLocale(Encoding.Latin1.GetBytes(function.Name)));
+            }
+        }
+        return ((uint)_movementCallbacks.Count, output.ToArray());
+    }
+
     /// <summary>Native received registration accepts the complete word; invocation validates the eventual function.</summary>
     public void AppendReceivedMovementCallback(string name, uint function)
     {

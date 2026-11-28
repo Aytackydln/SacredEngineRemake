@@ -15,6 +15,9 @@ internal sealed class WorldParticipantSectorEntry(WorldScriptExecutionContext co
     public WorldParticipantRegionRequirement? PendingRegion { get; private set; }
     public WorldParticipantSectorPopulation? PendingPopulation { get; private set; }
     public Func<WorldParticipantSectorPopulation, bool>? PopulateSector { get; set; }
+    public Func<bool>? HasCallbackEffects { get; set; }
+    public Func<WorldScriptSectorEnvironment, bool>? CanRunCallback { get; set; }
+    public Func<bool>? CallbackPublicationsComplete { get; set; }
 
     public bool TryExecute(GoldSectorWork work, WorldScriptSectorEnvironment sector,
         GoldWorldBankSnapshot bank, CancellationToken cancellationToken)
@@ -41,11 +44,14 @@ internal sealed class WorldParticipantSectorEntry(WorldScriptExecutionContext co
                 return false;
             }
             PendingRegion = null;
+            if (CanRunCallback?.Invoke(sector) == false) return false;
             var invoked = callbacks.Enter(sector, cancellationToken);
             _callbackCompleted = true;
             log($"Network sector enter callback: {sector.Sector}, {(invoked ? "executed" : "absent")}; {context.SpawnEquipment.Count} spawn-equipment rules.");
-            PendingPopulation = WorldParticipantSectorPopulation.Read(sector, bank, context.SpawnEquipment);
+            PendingPopulation = WorldParticipantSectorPopulation.Read(sector, bank, context.SpawnEquipment)
+                with { RequiresEnteredEffects = HasCallbackEffects?.Invoke() == true };
         }
+        if (CallbackPublicationsComplete?.Invoke() == false) return false;
         if (!_populationCompleted)
         {
             cancellationToken.ThrowIfCancellationRequested();

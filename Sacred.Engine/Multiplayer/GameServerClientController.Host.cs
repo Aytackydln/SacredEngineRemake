@@ -37,7 +37,7 @@ internal sealed partial class GameServerClientController
         EndHostAdmissionTracking();
         LocalMovementControl = source.Records.Hero.Creature.MovementControl;
         _startupStatistics = GoldPlayerStatisticsState.FromSavedCharacter(source.Records);
-        return _hostJoin = _hostSession.JoinMinimalAsync();
+        return _hostJoin = _hostSession.JoinInitialWorldAsync();
     }
 
     private void UpdateFirstHost()
@@ -49,21 +49,21 @@ internal sealed partial class GameServerClientController
             _hostReplicaSeeded = false;
             return;
         }
-        if (_hostJoin?.IsCompletedSuccessfully != true || host.MinimalCharacterReferences is not { } plan) return;
+        if (_hostJoin?.IsCompletedSuccessfully != true || host.InitialWorldInterest is not { } interest) return;
         if (!_hostReplicaSeeded)
         {
-            if (host.MinimalCharacterPublication is not { } publication) return;
-            WorldReplicas.BeginSectorInterest(host.MinimalInitialInterest!);
+            if (host.Character?.HeroConstruction.RuntimePublication is not { } publication) return;
+            WorldReplicas.BeginSectorInterest(interest);
             _gameplay.SeedCharacter(publication);
-            if (!host.TrySeedApprovedMinimalBanks(WorldReplicas)) return;
+            if (!host.TrySeedApprovedInitialWorld(WorldReplicas)) return;
             _hostReplicaSeeded = true;
         }
         for (var i = 0; i < 16 && _hostBatches.TryDequeue(out var batch); i++)
             GoldGameDispatcher.Dispatch(batch, Receive);
         if (!_hostReferencesConsumed)
         {
-            var references = plan.References.Values.Where(reference => reference != plan.PlayerSlot).ToArray();
-            ObjectReferences.Consume(references);
+            if (ObjectReferences.Available < host.InitialWorldConsumedObjectReferences) return;
+            ObjectReferences.Consume(ObjectReferences.PeekAvailable(host.InitialWorldConsumedObjectReferences));
             _hostReferencesConsumed = true;
         }
         _sectorInterest?.Update();

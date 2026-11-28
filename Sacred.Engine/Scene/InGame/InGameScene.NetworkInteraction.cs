@@ -1,13 +1,73 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
+using System.Threading.Tasks;
+using Sacred.Engine.Multiplayer;
+using Sacred.Network.Gameplay;
+using Sacred.Network.Protocol;
 
 namespace Sacred.Engine.Scene.InGame;
 
 internal sealed partial class InGameScene
 {
+    private sealed record WeaponSwitch(int Slot, int PreviousSlot, (uint Offhand, uint MainHand) PreviousHands,
+        long HeroVersion, IReadOnlyList<GoldMessage> Messages,
+        Task<(int Sent, string? Error)> Completion);
+
+    private WeaponSwitch? _weaponSwitch;
+
+    private void SelectNetworkWeapon(int slot)
+    {
+        try { RequestNetworkWeapon(slot); }
+        catch (Exception error) { EngineLog.WriteLine("Network weapon switch: " + error.Message); }
+    }
+
+    private void RequestNetworkWeapon(int slot)
+    {
+        if (!NetworkWorldReady || _networkPresentation is not { } view || _networkClient is null || _scene.Hud?.Layout is not { } layout)
+            throw new InvalidOperationException("Wait for the approved character and weapon slots.");
+        if ((uint)slot >= layout.QuickSlots.HandSlots.Count)
+            throw new ArgumentOutOfRangeException(nameof(slot), "That weapon slot is still locked.");
+        if (_weaponSwitch is not null)
+            throw new InvalidOperationException("A weapon switch is already in progress.");
+        var previousSlot = _scene.Hud.SelectedWeaponSlot;
+        if (previousSlot == slot) return;
+        var hero = view.World.LocalHero;
+        var hands = hero.Creature!.EquipmentReferences;
+        var previousHands = (hands[GoldCreatureStateLayout.LeftHandEquipmentIndex], hands[GoldCreatureStateLayout.RightHandEquipmentIndex]);
+        var request = _networkClient.SendWeaponSet(slot, view.StoredHands(slot));
+        _weaponSwitch = new(slot, previousSlot, previousHands, hero.InstanceVersion, request.Messages, request.Completion);
+        EngineLog.WriteLine($"Network input: weapon set {slot + 1}; sending {request.Messages.Count} equipment changes.");
+    }
+
+    private void UpdateNetworkWeaponSwitch(NetworkScenePresentation view)
+    {
+        if (_weaponSwitch is not { Completion.IsCompleted: true } pending) return;
+        _weaponSwitch = null;
+        if (!view.World.IsCurrentSession || !view.World.Replicas.Objects.TryGetValue(view.World.PlayerSlot, out var hero) ||
+            hero.BaseState.Owner != view.World.PlayerSlot || hero.InstanceVersion != pending.HeroVersion) return;
+        var (sent, error) = pending.Completion.GetAwaiter().GetResult();
+        for (var index = 0; index < sent; index++)
+            view.World.Replicas.Apply(GoldGameEventDecoder.Decode(pending.Messages[index]));
+        if (error is null) view.SelectWeapon(pending.Slot, pending.PreviousSlot, pending.PreviousHands);
+        EngineLog.WriteLine(error is null ? $"Network weapon set {pending.Slot + 1} selected." : $"Network weapon switch failed after {sent} changes. {error}");
+    }
+
     private bool TrySetNetworkInteraction(string option, string value, out string message)
     {
         message = string.Empty;
+        if (option.Equals("server-weapon-set", StringComparison.OrdinalIgnoreCase))
+        {
+            try
+            {
+                if (!int.TryParse(value, out var slot) || slot is < 1 or > 5)
+                { message = "Use set server-weapon-set <1..5>."; return true; }
+                RequestNetworkWeapon(slot - 1);
+                message = $"Requested weapon set {slot}.";
+            }
+            catch (Exception error) { message = error.Message; }
+            return true;
+        }
         if (option.Equals("server-fx", StringComparison.OrdinalIgnoreCase))
         {
             foreach (var (fxReference, reason) in _particles.ObjectEffects.Pending)

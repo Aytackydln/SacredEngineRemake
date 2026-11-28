@@ -22,9 +22,10 @@ internal static class WorldHostAmbientContinuation
                 .FirstOrDefault(work => work.State is GoldSectorWorkState.Queued or GoldSectorWorkState.Executing);
             if (!init.IsCompleted || init.SectorEntry?.IsCompleted != true || !ReferenceEquals(first, init.Instruction) || first?.State != GoldSectorWorkState.Executing || !first.ExecuteScripts)
                 throw new NotSupportedException("Ambient work requires the same executing instruction and completed Enter callback.");
-            var context = session.Startup!.Execution;
+            var startup = session.Startup ?? throw new InvalidOperationException("Ambient work requires completed startup.");
+            var context = startup.Execution;
             if (context.IsInvalidated || !context.PostStartup.IsCompleted) throw new InvalidOperationException("Ambient work requires valid completed campaign state.");
-            init.AmbientPopulation ??= new(hero.Installation, context, session.Startup.Objects.Creatures!);
+            init.AmbientPopulation ??= new(context, startup.Objects.Creatures!, startup);
             var result = await init.AmbientPopulation.RunAsync(session, connection, context, init.Environment, linked.Token).ConfigureAwait(false);
             hero.RequireCurrent();
             if (!session.IsCurrent) throw new InvalidOperationException("Host receipt ended during ambient generation.");

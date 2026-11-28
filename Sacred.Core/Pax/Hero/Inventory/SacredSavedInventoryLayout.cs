@@ -5,6 +5,10 @@ public static class SacredSavedInventoryLayout
 {
     public const int InventoryIdOffset = 0;
     public const int FlagsOffset = 2;
+    // Gold 0x5D8FD0 prevents native quickbar hand changes while this bit is set.
+    public const ushort WeaponSwitchBlockedFlag = 0x0001;
+    // Gold 0x5D9240 uses this flag for the alternate Vampiress inventory mode.
+    public const ushort VampireModeFlag = 0x0002;
     public const int Word04Offset = 4;
     public const int Word06Offset = 6;
     public const int WidthOffset = 8;

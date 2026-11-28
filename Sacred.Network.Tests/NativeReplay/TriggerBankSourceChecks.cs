@@ -33,6 +33,19 @@ internal static class TriggerBankSourceChecks
             {
                 try { registry.WriteBankSection(); throw new Exception("Unknown trigger slots were silently serialized."); }
                 catch (InvalidDataException) { checks++; }
+                if (reference - (uint)initialCount == 1)
+                {
+                    var host = registry.WriteInitialHostBankSection();
+                    var pending = new GoldWorldTriggerState(0, 0, 0, 0, 0).ToPayload();
+                    pending.CopyTo(expected, initialCount * pending.Length);
+                    Check(host.SequenceEqual(expected), "first host serializes only its single unallocated initial grant gap as empty");
+                    Check(!registry.Records.ContainsKey((uint)initialCount), "empty upload slot is never registered as a trigger");
+                }
+                else
+                {
+                    try { registry.WriteInitialHostBankSection(); throw new Exception("A wider grant gap was silently serialized."); }
+                    catch (InvalidDataException) { checks++; }
+                }
             }
             else Check(registry.WriteBankSection().SequenceEqual(expected), "original records plus actual granted creation");
         }

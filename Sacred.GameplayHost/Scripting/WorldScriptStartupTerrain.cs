@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using Sacred.Core.Pak.Items;
 using Sacred.Core.World;
 using Sacred.Network.Gameplay;
 using Sacred.World;
@@ -92,6 +93,20 @@ public sealed class WorldScriptStartupTerrain
 
     internal void RegisterCreatedContainer(WorldScriptCreatedObject value) =>
         _groundObjects.Add(value.BaseState.ObjectReference, value);
+
+    internal void RegisterEnteredDoor(WorldScriptCreatedObject value) =>
+        _groundObjects.Add(value.BaseState.ObjectReference, value);
+
+    internal WldxTileRecord? GetEnteredDoorTile(WorldScriptExecutionContext context, int x, int y)
+    {
+        _context = context;
+        return Tiles.GetTile(x, y);
+    }
+
+    internal IEnumerable<WorldScriptCreatedObject> PlacedContainers(uint sector) => _groundObjects.Values
+        .Where(value => value.BaseState.Sector == sector &&
+            _assets.Objects.GetItem(value.BaseState.ObjectType).ModelDesc.Category == SacredItemCategory.Container)
+        .OrderBy(value => value.BaseState.ObjectReference);
 
     internal WorldCreatureLoadedPlacementPlan PrepareContainerPlacement(WorldScriptExecutionContext context, GoldObjectPosition position)
     {
@@ -198,7 +213,10 @@ public sealed class WorldScriptStartupTerrain
             _assets.Objects.GetItem(item.Physical.Base.ObjectType).ModelDesc.Category==Sacred.Core.Pak.Items.SacredItemCategory.QuestItem)
             .ToDictionary(item=>item.Physical.Base.ObjectReference);
         var containers = ((context.ObjectWorld as WorldScriptObjectWorld)?.Objects ?? [])
-            .Where(value=>value.BaseState.Sector==sector && (value.BaseState.Flags & ~0x10000u)==0x201)
+            .Where(value => value.BaseState.Sector == sector &&
+                _assets.Objects.GetItem(value.BaseState.ObjectType).ModelDesc.Category == SacredItemCategory.Container &&
+                (WorldScriptGroundObjectSectorReload.Supports(value.BaseState) ||
+                 (value.BaseState.Flags & ~0x10000u) == 0x201))
             .ToDictionary(value=>value.BaseState.ObjectReference);
         var others = (context.ObjectWorld as WorldScriptObjectWorld)?.Objects.Select(value => value.BaseState)
             ?? Enumerable.Empty<Sacred.Network.Gameplay.GoldObjectBaseState>();

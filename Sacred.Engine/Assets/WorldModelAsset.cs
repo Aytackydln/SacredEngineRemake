@@ -16,4 +16,5 @@ public sealed record WorldModelAsset(
     GrnAnimationClip? CloseAnimation)
 {
     public EquipmentEffectScene? Effects { get; init; }
+    public GrnAnimationClip? InitialPose { get; init; }
 }

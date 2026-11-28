@@ -23,10 +23,12 @@ public sealed class WorldHostAmbientPopulation
     public IReadOnlyList<GoldMessage> Publications => _factory.Publications;
     public int Planned { get; private set; }
 
-    internal WorldHostAmbientPopulation(string installation, WorldScriptExecutionContext context, WorldScriptCreatureWorld world)
+    internal WorldHostAmbientPopulation(WorldScriptExecutionContext context,
+        WorldScriptCreatureWorld world, WorldHostStartupState startup)
     {
-        _definitions = SacredAmbientPopulationDefinitions.Load(installation);
-        _index = SacredSectorIndex.Read(Path.Combine(installation, "World", "sectors.keyx")); _grid = _index.CreateGrid();
+        _definitions = startup.AmbientPopulation.Value;
+        _index = startup.SectorIndex;
+        _grid = startup.SectorGrid;
         _factory = world.AmbientFactory(context);
     }
 
@@ -62,7 +64,7 @@ public sealed class WorldHostAmbientPopulation
         {
             Scan(world.Random, _factory.Create);
             if (world.Random.State != preview.State || Created != planned) throw new InvalidOperationException("Ambient generation diverged from its validated reservation/RNG plan.");
-            foreach (var message in Publications) await connection.SendAsync(message, token).ConfigureAwait(false);
+            await session.SendCallbackPublicationsAsync(Publications, 0, token).ConfigureAwait(false);
             IsCompleted = true;
             return true;
         }

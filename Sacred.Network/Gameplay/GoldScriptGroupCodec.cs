@@ -11,6 +11,14 @@ public static class GoldScriptGroupCodec
 {
     public const ushort Opcode = 0x18F;
 
+    public static GoldMessage CreateInsert(byte owner, uint group, uint member)
+    {
+        var payload = new byte[20];
+        BinaryPrimitives.WriteUInt32LittleEndian(payload.AsSpan(12), group);
+        BinaryPrimitives.WriteUInt32LittleEndian(payload.AsSpan(16), member);
+        return new(Opcode, owner, owner, 0, payload);
+    }
+
     public static GoldScriptGroupEvent Decode(GoldMessage message)
     {
         ArgumentNullException.ThrowIfNull(message);

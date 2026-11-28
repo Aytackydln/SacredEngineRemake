@@ -6,6 +6,7 @@ using Sacred.Assets.Paks.Creature;
 using Sacred.Core.Pak.Creature;
 using Sacred.Core.Pak.Items;
 using Sacred.Core.Runtime;
+using Sacred.GameplayHost.Equipment;
 using Sacred.GameplayHost.Scripting;
 using Sacred.Network.Gameplay;
 
@@ -15,6 +16,7 @@ internal static class HostHeroFactoryChecks
     {
         JsonDocument Read(string name) => JsonDocument.Parse(File.ReadAllText(Path.Combine(root, "docs/game-server/evidence/" + name + ".json")));
         using var proof = Read("native-host-hero-factory");
+        using var withDefaults = Read("native-host-hero-defaults");
         using var basis = Read("native-creature-base-results");
         using var initialization = Read("native-creature-result-initialization");
         using var finalization = Read("native-creature-result-finalization");
@@ -28,7 +30,8 @@ internal static class HostHeroFactoryChecks
         var definitions = SacredCreatureConstructionDefinitions.Read(image);
         var defaults = SacredEquipmentDefaultDefinitions.Read(image);
         var checks = 0;
-        foreach (var row in proof.RootElement.GetProperty("cases").EnumerateArray())
+        foreach (var row in proof.RootElement.GetProperty("cases").EnumerateArray()
+                     .Concat(withDefaults.RootElement.GetProperty("cases").EnumerateArray()))
         {
             var archive = new byte[CreaturePakHeaderLayout.Size + 2 * CreatureGoldRecordLayout.Size];
             BinaryPrimitives.WriteUInt32LittleEndian(archive, 0x00464943);
@@ -38,19 +41,37 @@ internal static class HostHeroFactoryChecks
             var descriptor = new ItemsPakEntry(new((ushort)template.ItemType, 0, 128, 0),
                 MemoryMarshal.Read<ItemsPakEntryModelDescLayout>(Bytes(row, "descriptor_hex")), "");
             var grants = new GoldObjectReferencePool();
-            grants.Apply(GoldReferenceBatch.FromPayload(BitConverter.GetBytes(17u)));
+            var hasDefault = row.TryGetProperty("default_ref", out var defaultReference);
+            grants.Apply(GoldReferenceBatch.FromPayload(BitConverter.GetBytes(hasDefault ? defaultReference.GetUInt32() : 17u)));
             var counter = new WorldObjectAllocationCounter();
             var random = new SacredRandomSequence(U(row, "rng_seed"));
             var owner = row.GetProperty("owner").GetByte();
             var factory = new WorldCreatureInitialFactory(results, definitions, grants, counter, random, owner, 1);
-            if (Enumerable.Range(0, 19).Any(slot => defaults.Resource(template.ItemType, (ushort)slot) != 0))
+            if (!hasDefault && Enumerable.Range(0, 19).Any(slot => defaults.Resource(template.ItemType, (ushort)slot) != 0))
             {
                 Check(row.GetProperty("factory_attempts").GetArrayLength() > 1, "native requires a default-item construction attempt");
                 try { factory.CreateHero(template, descriptor, 0, 0, defaults); throw new Exception("Missing default-item factory accepted"); }
                 catch (NotSupportedException) { Check(counter.Value == 0 && grants.Available == 1 && factory.Actors.Count == 0, "unsupported default-item path rejects atomically"); }
                 continue;
             }
-            var actor = factory.CreateHero(template, descriptor, U(row, "clock"), row.GetProperty("scheduler_clock").GetDouble(), defaults);
+            var equipment = new WorldEquipmentInitialFactory(grants, counter, factory.Activation, owner);
+            (ItemsPakEntry Descriptor, byte[] Values) Resolve(uint resource) =>
+                (new(new((ushort)resource, 0, 128, 0),
+                    MemoryMarshal.Read<ItemsPakEntryModelDescLayout>(Bytes(row, "default_descriptor_hex")), ""),
+                    Bytes(row, "default_values_hex"));
+            if (hasDefault)
+            {
+                var item = Resolve(U(row, "default_type"));
+                if (item.Descriptor.ModelDesc.Category != SacredItemCategory.Helmet ||
+                    item.Values.AsSpan(28, 122 - 28).ContainsAnyExcept((byte)0))
+                {
+                    try { factory.CreateHeroCore(template, descriptor, 0, 0, defaults, Resolve, equipment); throw new Exception("Uncompared default accepted"); }
+                    catch (NotSupportedException) { Check(counter.Value == 0 && equipment.Items.Count == 0 && grants.Available == 1, "uncompared default rejects before mutation"); }
+                    continue;
+                }
+            }
+            var actor = factory.CreateHeroCore(template, descriptor, U(row, "clock"), row.GetProperty("scheduler_clock").GetDouble(),
+                defaults, hasDefault ? Resolve : null, equipment);
             var native = Bytes(row, "actor_hex");
             uint Word(int at) => BinaryPrimitives.ReadUInt32LittleEndian(native.AsSpan(at));
             ushort Short(int at) => BinaryPrimitives.ReadUInt16LittleEndian(native.AsSpan(at));
@@ -70,10 +91,26 @@ internal static class HostHeroFactoryChecks
             Check(actor.Node.Active && actor.Node.Flags == native[8] && actor.Node.PeriodMilliseconds == Word(4), "actual initial node activation");
             Check(counter.Value == row.GetProperty("counter").GetByte() && random.State == U(row, "rng_after"), "shared counter and RNG");
             Check(factory.Actors.Count == 1 && ReferenceEquals(factory.Actors[owner], actor), "existing factory registry owns hero");
-            Check(grants.Available == 1, "local identity does not consume an ordinary 153 grant");
-            Check(factory.Activation.Records.Count == 1, "single shared scheduler record");
+            Check(grants.Available == (hasDefault ? 0 : 1), "only a nested default consumes an ordinary 153 grant");
+            Check(factory.Activation.Records.Count == (hasDefault ? 2 : 1), "shared scheduler records");
+            for (var slot = 0; slot < actor.EquipmentReferences.Length; slot++)
+                Check(actor.EquipmentReferences[slot] == Word(0x1a4 + slot * 4), "initial native equipment slot");
+            if (hasDefault)
+            {
+                var item = equipment.Items[defaultReference.GetUInt32()];
+                var itemBase = item.Physical.Base;
+                var itemBytes = Bytes(row, "default_base_hex");
+                uint ItemWord(int offset) => BinaryPrimitives.ReadUInt32LittleEndian(itemBytes.AsSpan(offset));
+                Check(itemBase.ObjectReference == ItemWord(12) && itemBase.ObjectType == ItemWord(16) &&
+                    itemBase.Flags == ItemWord(20) && itemBase.Byte38 == itemBytes[56] && itemBase.Owner == itemBytes[57],
+                    "nested armor identity, flags and counter");
+                Check(!item.Node.Active && item.Node.Flags == itemBytes[8] && item.Node.PeriodMilliseconds == ItemWord(4) &&
+                    factory.Activation.Records[0].Node is null &&
+                    ReferenceEquals(factory.Activation.Nodes.Single(), actor.Node), "default node scheduled then retired before hero");
+            }
             try { factory.CreateHero(template, descriptor, 0, 0, defaults); throw new Exception("Repeated hero creation accepted"); }
-            catch (InvalidOperationException) { Check(counter.Value == 1 && grants.Available == 1, "repeat rejects before allocator mutation"); }
+            catch (InvalidOperationException) { Check(counter.Value == (hasDefault ? 2 : 1) &&
+                grants.Available == (hasDefault ? 0 : 1), "repeat rejects before allocator mutation"); }
         }
         return checks;
         void Check(bool pass, string reason) { if (!pass) throw new InvalidDataException("HostHeroFactory: " + reason); checks++; }

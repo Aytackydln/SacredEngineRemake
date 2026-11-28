@@ -1,3 +1,4 @@
+using Sacred.Core.GameBin.Scripts;
 using Sacred.Network.Gameplay;
 using Sacred.World.Objects;
 
@@ -28,7 +29,8 @@ public sealed class SacredNetworkDoorStates
             _namesRevision = _world.ScriptResources.Revision;
             _triggers.Clear();
             foreach (var door in _definitions)
-                if (door.TriggerName is { } name && _world.ScriptResources.FindName(name) is { } named)
+                if (door.TriggerName is { } suffix &&
+                    _world.ScriptResources.FindName(SacredScriptTriggerOpcodes.NamePrefix + suffix) is { } named)
                     _triggers[door.Id] = named.TriggerReference;
         }
         foreach (var pair in _triggers)

@@ -7,8 +7,7 @@ using Sacred.Network.Protocol;
 
 namespace Sacred.GameplayHost.Scripting;
 
-/// <summary>File-derived trigger state and SetTrigger registrations. Sparse unwritten IDs remain unknown;
-/// they must receive proven native initialization before a complete bank can be produced.</summary>
+/// <summary>File-derived trigger state and granted SetTrigger registrations.</summary>
 public sealed class WorldScriptTriggerRegistry : IWorldScriptTriggerRegistry
 {
     private readonly Dictionary<uint, GoldWorldTriggerState> _records = [];
@@ -18,7 +17,9 @@ public sealed class WorldScriptTriggerRegistry : IWorldScriptTriggerRegistry
     private readonly Dictionary<uint, uint> _patches = [];
     private readonly List<(ushort Sector, SacredScriptPosition Position)> _pendingPositions = [];
     private readonly List<GoldMessage> _publications = [];
+    private uint? _initialGrantGap;
     public IReadOnlyList<GoldMessage> Publications => _publications.AsReadOnly();
+    internal uint AvailableReferences => _grants.Available;
     public WorldScriptTriggerRegistry(SacredWorldTriggerArchive source, GoldTriggerReferencePool grants, SacredSectorGrid? sectors = null)
     {
         ArgumentNullException.ThrowIfNull(source);
@@ -46,15 +47,29 @@ public sealed class WorldScriptTriggerRegistry : IWorldScriptTriggerRegistry
     /// <summary>Only bank 1 section 6, in runtime slot order. Gold 0x63C910
     /// writes every slot, including opaque Reference values from original data.
     /// Missing growth slots cannot be filled from unproven caller scratch.</summary>
-    public byte[] WriteBankSection()
+    public byte[] WriteBankSection() => WriteSection(null);
+
+    internal byte[] WriteInitialHostBankSection()
     {
-        if (UnknownSlotCount != 0)
+        // The first-host grant starts one past the installed table. Original uploads
+        // serialize that unallocated slot as an empty record and keep all grants at their indices.
+        var gap = _initialGrantGap is { } slot && UnknownSlotCount == 1 && !_records.ContainsKey(slot)
+            ? _initialGrantGap : null;
+        return WriteSection(gap);
+    }
+
+    private byte[] WriteSection(uint? emptySlot)
+    {
+        if (UnknownSlotCount != (emptySlot.HasValue ? 1u : 0u))
             throw new InvalidDataException($"Trigger bank section has {UnknownSlotCount} slots without native Reference provenance.");
         if (Count > int.MaxValue / SacredWorldTriggerLayout.SerializedSize)
             throw new InvalidDataException("Trigger bank section exceeds managed storage bounds.");
         var bytes = new byte[checked((int)Count * SacredWorldTriggerLayout.SerializedSize)];
         for (uint slot = 0; slot < Count; slot++)
-            _records[slot].ToPayload().CopyTo(bytes, checked((int)slot * SacredWorldTriggerLayout.SerializedSize));
+        {
+            var row = slot == emptySlot ? new GoldWorldTriggerState(0, 0, 0, 0, 0) : _records[slot];
+            row.ToPayload().CopyTo(bytes, checked((int)slot * SacredWorldTriggerLayout.SerializedSize));
+        }
         return bytes;
     }
 
@@ -82,6 +97,8 @@ public sealed class WorldScriptTriggerRegistry : IWorldScriptTriggerRegistry
         if (!_grants.TryAllocate(out var reference))
             throw new InvalidDataException($"Trigger '{creation.Name}' needs a 0x154 grant using original Triggers.PAK bound {AuthoredTableBound}.");
         if (reference == uint.MaxValue) throw new InvalidDataException("Trigger reference cannot grow the native vector.");
+        if (Count == AuthoredTableBound && reference > Count && reference - Count == 1)
+            _initialGrantGap = Count;
         _records[reference] = new(reference, creation.NativeFlags, creation.State, 0, 0);
         Count = Math.Max(Count, reference + 1);
         // Native 0x464760 keeps an existing nonzero reference even though SetTrigger allocated another trigger.

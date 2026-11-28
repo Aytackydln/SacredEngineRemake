@@ -14,17 +14,22 @@ public sealed class GoldWorldTriggerReplica
     }
     public IReadOnlyDictionary<uint, GoldWorldTriggerState> Records { get; }
     public IReadOnlyList<GoldWorldTriggerEvent> Pending { get; }
+    public uint TableBound { get; private set; }
+    private bool _hasBank;
 
-    /// <summary>Receive-side 0x6387B0. Gapped growth waits for support for native
-    /// partially uninitialized gap records; contiguous append/replacement is exact.</summary>
+    /// <summary>Receive-side 0x6387B0. Growth tracks the native extent while leaving
+    /// gap records sparse because their first word comes from native caller scratch.</summary>
     public bool TryCreate(GoldWorldTriggerEvent update)
     {
         if (update.Message.Opcode != GoldWorldTriggerCodec.CreateOpcode) throw new ArgumentException("Expected trigger creation.", nameof(update));
-        if (_pending.Count != 0 || update.Reference > (uint)_records.Count) { Defer(update); return false; }
-        var slot = update.Reference == 0 ? (uint)_records.Count : update.Reference;
+        if (_pending.Count != 0 || (!_hasBank && update.Reference > TableBound) || update.Reference == uint.MaxValue)
+        { Defer(update); return false; }
+        var slot = update.Reference == 0 ? TableBound : update.Reference;
+        if (slot == uint.MaxValue) { Defer(update); return false; }
         var created = new GoldWorldTriggerState(slot, unchecked((ushort)(update.Value | 0x80)), unchecked((ushort)update.InitialState), 0, 0);
         if (!GoldWorldTriggerTransition.TryApply(created, update.InitialState, true, out var next)) { Defer(update); return false; }
         _records[slot] = next;
+        TableBound = Math.Max(TableBound, slot + 1);
         return true;
     }
 
@@ -52,6 +57,8 @@ public sealed class GoldWorldTriggerReplica
         var records = bank.Sections[6].Records.Select(row => GoldWorldTriggerState.FromPayload(row.Data)).ToArray();
         _records.Clear();
         for (uint slot = 0; slot < records.Length; slot++) _records.Add(slot, records[slot]);
+        TableBound = (uint)records.Length;
+        _hasBank = true;
     }
     public void SetReferent(uint reference, uint resource)
     {
@@ -70,5 +77,5 @@ public sealed class GoldWorldTriggerReplica
         _records[reference] = next;
         return true;
     }
-    public void Clear() { _records.Clear(); _pending.Clear(); }
+    public void Clear() { _records.Clear(); _pending.Clear(); TableBound = 0; _hasBank = false; }
 }

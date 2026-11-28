@@ -14,8 +14,11 @@ public static class WorldScriptElevatedObjectSectorReload
         WldxTileRecord tile, uint currentHead, uint floor)
     {
         if ((basis.Flags & ~0x10000u) != 0x201 || basis.Surface == 0 || floor == 0 ||
-            (previousFloor != 0 && previousFloor != floor) || tile.Properties.Behavior != WldxTileBehavior.None)
-            throw new NotSupportedException("Elevated Container reload requires its original ordinary indoor floor and absent/matching link.");
+            (previousFloor != 0 && previousFloor != floor) ||
+            tile.Properties.Behavior is not (WldxTileBehavior.None or WldxTileBehavior.MovementBlockerB))
+            throw new NotSupportedException($"Elevated Container reload requires its compared indoor floor and absent/matching link. " +
+                $"Ref {basis.ObjectReference}, type {basis.ObjectType}, sector {basis.Sector}, " +
+                $"position {basis.X},{basis.Y},{basis.Surface}, flags 0x{basis.Flags:X}, floor {floor}, previous floor {previousFloor}, tile behavior {tile.Properties.Behavior}.");
         return new(floor,currentHead != basis.ObjectReference ? currentHead : 0,basis.ObjectReference);
     }
 }

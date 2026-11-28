@@ -7,6 +7,17 @@ namespace Sacred.Network.Gameplay;
 public static class GoldInventoryCodec
 {
     public const ushort Opcode = 0x122;
+    public const ushort FlagsOpcode = 0x123;
+
+    public static GoldMessage CreateFlags(byte playerSlot, ushort inventoryId, ushort flags)
+    {
+        if (playerSlot is < 1 or > 16) throw new ArgumentOutOfRangeException(nameof(playerSlot));
+        if (inventoryId > 17) throw new ArgumentOutOfRangeException(nameof(inventoryId));
+        var payload = new byte[8];
+        BinaryPrimitives.WriteUInt32LittleEndian(payload, inventoryId);
+        BinaryPrimitives.WriteUInt32LittleEndian(payload.AsSpan(4), flags);
+        return new(FlagsOpcode, playerSlot, playerSlot, 0, payload);
+    }
 
     /// <summary>Outer ID is supplied separately, as in the native producer. No reference remapping is performed.</summary>
     public static GoldMessage Create(byte playerSlot, uint inventoryId, SacredSavedInventory inventory)

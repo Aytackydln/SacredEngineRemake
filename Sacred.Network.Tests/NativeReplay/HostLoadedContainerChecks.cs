@@ -9,6 +9,24 @@ using Sacred.World;
 
 internal static class HostLoadedContainerChecks
 {
+    // Original first-host capture sequence 1227, before the Bank 2 upload.
+    internal static byte[] StartingChestWireExample() => Convert.FromHexString(
+        "68040000591400000DF0EDFE680400005914000001000090160A0BCD020015170200010000000032090000590100000000CE" +
+        "FA0DF00000000000000000000000000000000000000000126299BD9C8585BF00000000000000000000000000000000000000" +
+        "000000000000000000FFFF000000000000591400009CC6654900000000DEC0ADBA0000591400003F1DC08058020000000000" +
+        "0000000000010000000001000000000000000000000000000000000000000000000000000000000000000000000000000000" +
+        "0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000" +
+        "00000000000000000000000000000000000000DEC0ADBA00000000");
+
+    // Original first-host capture sequence 522, before sector interest.
+    internal static byte[] StartupStorageChestWireExample() => Convert.FromHexString(
+        "AE010000501400000DF0EDFEAE0100005014000000020000600A30D00200F41C02000000000000FE0F00009F0100000000CE" +
+        "FA0DF00000000000000000000000000000000000000000316299BD9C8585BF00000000000000000000000000000000000000" +
+        "000000000000000000FFFF0000000000003DE25B0050140000F0BE1A00DEC0ADBA0000501400003F1DC08058020000000000" +
+        "0000000000010000000001000000000000000000000000000000000000000000000000000000000000000000000000000000" +
+        "0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000" +
+        "00000000000000000000000000000000000000DEC0ADBA00000000");
+
     public static int Run(string root)
     {
         var checks = 0;
@@ -47,7 +65,8 @@ internal static class HostLoadedContainerChecks
             Check(row.GetProperty("members").GetArrayLength() == 0 && activation.Nodes.Count == 1, "Container is not a creature member or inactive-sector NPC");
         }
         }
-        using (var pending = JsonDocument.Parse(File.ReadAllText(Path.Combine(root, "docs/game-server/evidence/native-host-pending-ground-container.json"))))
+        foreach (var name in new[] { "native-host-pending-ground-container", "native-host-linked-container-reload" })
+        using (var pending = HostSectorInitializationChecks.Read(root, name))
         foreach (var row in pending.RootElement.GetProperty("cases").EnumerateArray())
         {
             var actor = row.GetProperty("actors")[0];
@@ -58,6 +77,29 @@ internal static class HostLoadedContainerChecks
             var next = WorldScriptGroundObjectSectorReload.Next(basis, tile, 0);
             var actual = before.ToArray(); BinaryPrimitives.WriteUInt32LittleEndian(actual.AsSpan(48), next);
             Check(actual.AsSpan().SequenceEqual(after), "complete native ground reload preserves pending publication bit and all other object bytes");
+        }
+        using var elevated = HostSectorInitializationChecks.Read(root, "native-host-elevated-container-reload");
+        var reloadedSurfaces = ReadSurfaces(elevated.RootElement);
+        foreach (var row in elevated.RootElement.GetProperty("cases").EnumerateArray())
+        {
+            uint head = 0;
+            foreach (var obj in row.GetProperty("objects").EnumerateArray())
+            {
+                var before = Bytes(obj, "before_hex");
+                var basis = new GoldObjectBaseState(Word(before, 12), Word(before, 16), Word(before, 20), Short(before, 24),
+                    Int(before, 28), Int(before, 32), before[36], Word(before, 40), Word(before, 52), before[56], before[57], Word(before, 60));
+                var x = SacredWorldCoordinates.WorldToTile(basis.X);
+                var y = SacredWorldCoordinates.WorldToTile(basis.Y);
+                var floor = reloadedSurfaces.Child(reloadedSurfaces.FindParent(x, y), basis.Surface);
+                var tile = reloadedSurfaces.GetTile(x, y, floor)!.Value;
+                Check(tile.Properties.Behavior == WldxTileBehavior.MovementBlockerB, "actual elevated blocker tile");
+                var links = WorldScriptElevatedObjectSectorReload.Reinsert(basis, Word(before, 44), tile, head, floor);
+                BinaryPrimitives.WriteUInt32LittleEndian(before.AsSpan(44), links.Floor);
+                BinaryPrimitives.WriteUInt32LittleEndian(before.AsSpan(48), links.NextOnTile);
+                head = links.TileHead;
+                Check(head == basis.ObjectReference && before.AsSpan().SequenceEqual(Bytes(obj, "after_hex")),
+                    "native elevated reload preserves pending publication state on the blocker tile");
+            }
         }
         return checks;
         void Check(bool condition, string reason) { if (!condition) throw new Exception("Host loaded Container: " + reason); checks++; }

@@ -309,6 +309,9 @@ public static class GoldGameEventDecoder
             case GoldInventoryCodec.Opcode:
                 Require(payload, 4 + SacredSavedInventoryLayout.MinimumSize, message.Opcode);
                 return new GoldInventoryEvent(message, Word(payload, 0), SacredSavedInventory.FromPayload(payload[4..]));
+            case GoldInventoryCodec.FlagsOpcode:
+                RequireExact(payload, 8, message.Opcode);
+                return new GoldInventoryFlagsEvent(message with { Payload = payload.ToArray() }, Word(payload, 0), Word(payload, 4));
             case GoldFirstContactLayout.Opcode:
                 return new GoldFirstContactEvent(message, GoldFirstContact.FromPayload(payload));
             case GoldPlayerDataLayout.Opcode:

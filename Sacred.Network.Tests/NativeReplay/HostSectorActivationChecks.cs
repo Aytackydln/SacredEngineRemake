@@ -16,18 +16,22 @@ internal static class HostSectorActivationChecks
             var actor = new WorldCreatureInitialActor(Base(before), new([], [], 0, 0), Word(before, 0x1f0), Word(before, 0x1f4), 0, 0, 0, 0, [])
             { EquipmentReferences = Enumerable.Range(0, 19).Select(index => Word(before, 0x1a4 + index * 4)).ToArray() };
             actor.Node.Flags = before[8];
-            var equipped = row.GetProperty("equipped").GetBoolean();
-            var scheduler = new WorldObjectActivationQueue(equipped ? 18u : 19u);
+            var equipment = row.GetProperty("equipment");
+            var scheduler = new WorldObjectActivationQueue(19u - (uint)equipment.GetArrayLength());
             var items = new Dictionary<uint, WorldEquipmentInitialItem>();
-            GoldObjectBaseState? originalItem = null;
-            if (equipped)
+            var expectedItems = new List<(GoldObjectBaseState Base, byte NodeFlags)>();
+            foreach (var equipmentRow in equipment.EnumerateArray())
             {
-                var data = HostSectorInitializationChecks.Bytes(row, "item_before_hex");
+                var data = HostSectorInitializationChecks.Bytes(equipmentRow, "before_hex");
+                var afterItem = HostSectorInitializationChecks.Bytes(equipmentRow, "after_hex");
+                var category = equipmentRow.GetProperty("category").GetString() == "shield"
+                    ? SacredItemCategory.Shield : SacredItemCategory.Weapon;
                 var physical = new WorldEquipmentObject(Base(data), true, true);
-                physical.SetLink(Word(data, 44), attached: true); originalItem = physical.Base;
+                physical.SetLink(Word(data, 44), attached: true);
                 var item = new WorldEquipmentInitialItem(physical, data.AsSpan(0x118, 130).ToArray())
-                    { Generated = true, ResourceCategory = SacredItemCategory.Weapon };
+                    { Generated = category == SacredItemCategory.Weapon, ResourceCategory = category };
                 items.Add(item.Physical.Base.ObjectReference, item);
+                expectedItems.Add((physical.Base, afterItem[8]));
                 scheduler.ActivateInitial(item.Node, .5);
             }
             var originalActor = actor.Base;
@@ -44,11 +48,11 @@ internal static class HostSectorActivationChecks
                 Check(BitConverter.DoubleToUInt64Bits(record.StartedAt) == BinaryPrimitives.ReadUInt64LittleEndian(records.AsSpan(at + 8)) &&
                     BitConverter.DoubleToUInt64Bits(record.NextDue) == BinaryPrimitives.ReadUInt64LittleEndian(records.AsSpan(at + 16)), "exact original scheduler clock and due time");
             }
-            if (equipped)
+            foreach (var expected in expectedItems)
             {
-                var item = items.Values.Single();
-                Check(item.Physical.Base == originalItem && item.Physical.AttachmentParent == actor.Base.ObjectReference &&
-                    item.Node.Flags == HostSectorInitializationChecks.Bytes(row, "item_after_hex")[8], "native active attached Weapon deactivation preserves physical/attachment state");
+                var item = items[expected.Base.ObjectReference];
+                Check(item.Physical.Base == expected.Base && item.Physical.AttachmentParent == actor.Base.ObjectReference &&
+                    item.Node.Flags == expected.NodeFlags, "native equipped item deactivation preserves physical and attachment state");
             }
             var count = scheduler.ActivationCount;
             Check(!WorldCreatureSectorReactivation.Activate(actor, scheduler, items, double.NaN) && scheduler.ActivationCount == count, "already-active retry has no clock/callback/record effects");

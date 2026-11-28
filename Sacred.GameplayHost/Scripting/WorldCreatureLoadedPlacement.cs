@@ -22,9 +22,16 @@ public static class WorldCreatureLoadedPlacement
     public static WorldCreatureInitialActor Place(WorldCreatureInitialActor actor,WorldCreatureLoadedPlacementPlan plan,
         WorldObjectActivationQueue activation)
     {
+        ArgumentNullException.ThrowIfNull(activation);
+        var placed = PlaceActive(actor, plan);
+        if (!activation.DeactivateInitial(placed)) throw new InvalidOperationException("Positioned initial NPC node is missing.");
+        return placed;
+    }
+
+    internal static WorldCreatureInitialActor PlaceActive(WorldCreatureInitialActor actor, WorldCreatureLoadedPlacementPlan plan)
+    {
         ArgumentNullException.ThrowIfNull(actor);
         ArgumentNullException.ThrowIfNull(plan);
-        ArgumentNullException.ThrowIfNull(activation);
         if ((actor.Base.Flags & 2) == 0 || !actor.Node.Active || actor.EquipmentReferences.Any(value=>value!=0) ||
             (actor.Base.Flags & (0x90000410|GoldPhysicalStateLayout.ModelLoadedFlag)) != 0 ||
             !SupportsTile(plan.Tile,plan.Position,plan.StaticSurfaceReference))
@@ -38,7 +45,6 @@ public static class WorldCreatureLoadedPlacement
             NextOnTile=head!=0 && head!=actor.Base.ObjectReference ? head : actor.NextOnTile
         };
         plan.CommitHead(placed.Base.ObjectReference);
-        if (!activation.DeactivateInitial(placed)) throw new InvalidOperationException("Positioned initial NPC node is missing.");
         return placed;
     }
 }

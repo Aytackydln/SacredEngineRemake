@@ -12,6 +12,7 @@ internal sealed class PortalTraversalController(WorldPortalScriptIndex portals)
     private Vector2? _previousPosition;
     private SacredPortalTrigger? _crossed;
     private SacredPortalTrigger[] _arrivalCells = [];
+    public bool UseNativeTileCenters { get; init; }
     public void Reset(Vector2 position)
     {
         _previousPosition = position;
@@ -47,6 +48,7 @@ internal sealed class PortalTraversalController(WorldPortalScriptIndex portals)
         var targetLevel = (byte)(target.Z is >= 0 and <= 16 ? target.Z : 0);
         destinationLevel = targetLevel;
         var destination = new Vector2(target.X, target.Y);
+        if (UseNativeTileCenters) destination += new Vector2(.5f);
         _arrivalCells = portals.Triggers.Where(t => t.Contains(destination, targetLevel)).ToArray();
         camera.StopMoving();
         camera.CenterOnTile(destination.X, destination.Y);

@@ -1,10 +1,12 @@
 using System.Collections.ObjectModel;
 using System.Numerics;
+using Sacred.Core.Pak.Items;
 using Sacred.Core.World.Sector;
 using Sacred.Network.Gameplay;
 using Sacred.World.Geometry;
 using Sacred.World.Networking;
 using Sacred.World.Objects;
+using Sacred.World.Rendering;
 
 namespace Sacred.GameplayHost.World;
 
@@ -18,6 +20,9 @@ public sealed class SacredNetworkObjectWorld : IGameplayObjectWorld
     private readonly HashSet<SectorCoord> _visibleSectors = [];
     private readonly HashSet<SectorCoord> _currentSectors = []; // Per-frame scratch for the change check below.
     private long _replicaRevision = -1;
+    private long _doorRevision = -1;
+    private bool _showAuthoredModels;
+    private IndoorTileGroupId? _indoor;
     private readonly GameplayDroppedItems _drops = new();
     public SacredNetworkObjectWorld(SacredNetworkWorldBinding world, IGameplayResourceCatalog resources,
         IGameplayNetworkTransport? transport, Action<string> log)
@@ -64,8 +69,14 @@ public sealed class SacredNetworkObjectWorld : IGameplayObjectWorld
         for (var index = 0; index < sectorCount; index++)
             current.Add(visibleSectors[index].Coord);
         var revision = _world.Replicas.Revision;
-        if (_replicaRevision == revision && _visibleSectors.SetEquals(current)) return;
+        var showAuthoredModels = _world.IsMinimalHostApproved?.Invoke() == true;
+        var doorRevision = DoorStates.Revision;
+        if (_replicaRevision == revision && _visibleSectors.SetEquals(current) &&
+            _showAuthoredModels == showAuthoredModels && _doorRevision == doorRevision && _indoor == indoorGroup?.Id) return;
         _replicaRevision = revision;
+        _doorRevision = doorRevision;
+        _showAuthoredModels = showAuthoredModels;
+        _indoor = indoorGroup?.Id;
         _visibleSectors.Clear(); _visibleSectors.UnionWith(current);
         _objects.Clear();
         foreach (var obj in _world.WorldObjects)
@@ -75,9 +86,55 @@ public sealed class SacredNetworkObjectWorld : IGameplayObjectWorld
                 if (GameplayDroppedItems.IsDroppedItem(obj, item)) instance = instance with { Drop = new() };
                 _objects[obj.BaseState.ObjectReference] = instance;
             }
+        if (showAuthoredModels) AddAuthoredModels(indoorGroup);
         _drops.Synchronize(_objects, NativeHeight);
         Revision++;
     }
+
+    private void AddAuthoredModels(IndoorTileGroup? indoorGroup)
+    {
+        var sectors = _world.Sectors.Where(pair => _world.Replicas.Sectors.ContainsKey(pair.Key))
+            .Select(pair => pair.Value).ToArray();
+        var floors = sectors.SelectMany(sector => sector.IndoorTileGroups.Groups).DistinctBy(group => group.Id).ToArray();
+        var occupied = _objects.Values.Where(value => value.Replica?.Creature is null)
+            .Select(value => ModelCell(value.Placement)).ToHashSet();
+        var receivedCreatures = _objects.Values.Select(value => value.Replica)
+            .Where(value => value?.Creature is not null)
+            .GroupBy(value =>
+            {
+                var state = value!.BaseState;
+                var initial = value.Creature!.ScriptInitialPosition;
+                return initial.Sector != 0
+                    ? (state.ObjectType, initial.X, initial.Y, initial.Surface)
+                    : (state.ObjectType, state.X, state.Y, (uint)state.Surface);
+            }).ToDictionary(group => group.Key, group => group.Count());
+        foreach (var placement in sectors.SelectMany(_world.GetAuthoredObjectPresentations))
+        {
+            if (placement.ScriptSurfaceLevel is not { } surface || (surface > 0 && indoorGroup is null) ||
+                _resources.GetItem(placement.TypeId) is not { } item ||
+                string.IsNullOrWhiteSpace(item.ModelName) ||
+                !WorldObjectSurfaceVisibility.IsModelVisible(placement, floors, indoorGroup, item.ModelDesc.Category))
+                continue;
+            if (item.ModelDesc.IsCreature)
+            {
+                var position = WorldModelPose.TilePosition(placement) * SacredNetworkPosition.NativeUnitsPerTile;
+                var key = (placement.TypeId, (int)MathF.Round(position.X), (int)MathF.Round(position.Y), (uint)surface);
+                if (receivedCreatures.TryGetValue(key, out var remaining) && remaining > 0)
+                {
+                    receivedCreatures[key] = remaining - 1;
+                    continue;
+                }
+            }
+            else if (!occupied.Add(ModelCell(placement))) continue;
+            var open = placement.DoorTriggerId is { } trigger && DoorStates.IsOpen(trigger);
+            _objects.TryAdd(placement.StaticId, GameplayObjectPlacement.FromInitialScript(placement, item, open,
+                pivot => Sacred.World.WorldElevationSampler.HeightAt(sectors, pivot, surface == 0 ? null : indoorGroup),
+                presentationOnly: true));
+        }
+    }
+
+    private static (uint Type, int X, int Y, byte Surface) ModelCell(StaticWorldObject placement) =>
+        (placement.TypeId, placement.TileWorldX, placement.TileWorldY, placement.ScriptSurfaceLevel ?? 0);
     private float NativeHeight(Vector2 position) => _world.OutdoorHeightAt(position) /
                                                     (WorldModelPose.Scale * WorldModelPose.CameraProjection.M33);
     public void Advance(float seconds)

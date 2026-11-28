@@ -17,6 +17,51 @@ public sealed class HostCharacterInitializationTests
     private static readonly string Installation = Environment.GetEnvironmentVariable("SACRED_GAME_DIRECTORY") ?? @"E:\SteamLibrary\steamapps\common\Sacred Gold";
     private static readonly Lazy<WorldHostSavedCharacterSource> Source = new(() => WorldHostSavedCharacterSource.ReadSelected(Installation, 1));
 
+    [TestMethod]
+    public async Task OwnedWeaponSwitchUsesRemappedSavedHandsAndPublishesRemovalBeforeAssignment()
+    {
+        _ = ReadSource();
+        var source = WorldHostSavedCharacterSource.ReadSelected(Installation, 6);
+        await using var peer = await GoldLoopbackPeer.StartHostAsync(source, 0, default, null);
+        peer.AllowLongPreparation();
+        await Admit(peer, source.ObjectCount + 4);
+        var owner = peer.HostSession!;
+        var joining = owner.JoinMinimalAsync(peer.Token);
+        while (!(await peer.ReadClientBatchAsync()).Any(message => message.Opcode == GoldWorldEntryCodec.HostStartOpcode)) { }
+        await peer.SendAsync(new GoldMessage(0x18, 0, 1, 0, []));
+        await joining;
+        var world = owner.Replicas;
+        var slot = world.LocalPlayerSlot;
+        var inventory = world.FindInventory(slot)!;
+        const int left = GoldCreatureStateLayout.LeftHandEquipmentIndex;
+        const int right = GoldCreatureStateLayout.RightHandEquipmentIndex;
+        var initialHands = world.Objects[slot].Creature!.EquipmentReferences.ToArray();
+        var messages = WorldNetworkWeaponSets.Prepare(world, 1);
+        CollectionAssert.AreEqual(new ushort[] { 0x11d, 0x11d, 0x11e, 0x11e }, messages.Select(message => message.Opcode).ToArray());
+        foreach (var message in messages) await peer.Connection.SendAsync(message, peer.Token);
+        var received = new List<GoldMessage>();
+        while (received.Count < messages.Count)
+            received.AddRange((await peer.ReadClientBatchAsync()).Where(message => message.Opcode is 0x11d or 0x11e));
+        for (var index = 0; index < messages.Count; index++)
+        {
+            Assert.AreEqual(slot, received[index].Sender);
+            Assert.AreEqual(slot, received[index].Origin);
+            Assert.AreEqual(messages[index].Opcode, received[index].Opcode);
+            CollectionAssert.AreEqual(messages[index].Payload, received[index].Payload);
+            world.Apply(GoldGameEventDecoder.Decode(received[index]));
+        }
+        var hands = world.Objects[slot].Creature!.EquipmentReferences.ToArray();
+        Assert.AreEqual(inventory.GetWeaponSetReference(1, mainHand: false), hands[left]);
+        Assert.AreEqual(inventory.GetWeaponSetReference(1, mainHand: true), hands[right]);
+        foreach (var message in WorldNetworkWeaponSets.Prepare(world, inventory.SelectedWeaponSlot, (initialHands[left], initialHands[right])))
+            world.Apply(GoldGameEventDecoder.Decode(message));
+        CollectionAssert.AreEqual(initialHands, world.Objects[slot].Creature!.EquipmentReferences.ToArray());
+        Assert.ThrowsException<ArgumentOutOfRangeException>(() => WorldNetworkWeaponSets.Prepare(world, 5));
+        var missing = BitConverter.GetBytes(inventory.GetWeaponSetReference(0, mainHand: true));
+        world.Apply(GoldGameEventDecoder.Decode(new GoldMessage(0x166, slot, slot, 0, missing)));
+        Assert.ThrowsException<InvalidOperationException>(() => WorldNetworkWeaponSets.Prepare(world, 0));
+    }
+
     [TestMethod, DataRow(1), DataRow(2)]
     public async Task MinimalHostSendsRestoredCharacterAndEmptyBanksInOneUpload(int selection)
     {
@@ -61,6 +106,51 @@ public sealed class HostCharacterInitializationTests
         Assert.AreEqual(1, peer.Connection.Diagnostics.Recent.Count(entry => entry.Outgoing && entry.Opcode == 0x18));
         Assert.IsFalse(owner.AdmissionReceipt!.DeliveryComplete);
         Assert.IsNull(owner.Startup);
+    }
+
+    [TestMethod]
+    public void SavedHeroDefaultFactoryConsumesGrantBeforeTheSavedObjectPlan()
+    {
+        _ = ReadSource();
+        var source = WorldHostSavedCharacterSource.ReadSelected(Installation, 6);
+        var defaults = Sacred.Assets.Executable.SacredEquipmentDefaultDefinitions.Load(Installation);
+        var resource = source.Records.Hero.Creature.BaseState.Resource;
+        var slots = Enumerable.Range(0, GoldCreatureStateLayout.EquipmentCount)
+            .Where(slot => defaults.Resource(resource, (ushort)slot) != 0).ToArray();
+        Assert.AreEqual(1, slots.Length, "Installed save 6 exercises the default factory.");
+
+        var pool = new GoldObjectReferencePool();
+        var references = Enumerable.Range(17, source.ObjectCount + slots.Length + 1)
+            .Select(reference => (uint)reference).ToArray();
+        pool.Apply(GoldReferenceBatch.FromPayload(Words(0x153, references).Payload));
+        var prepared = new WorldHostCharacterPreparation(source, 1, pool, 0x119, 0, () => true);
+        var construction = prepared.HeroConstruction;
+        var item = construction.EquipmentFactory.Items.Values.Single();
+        Assert.AreEqual(references[0], construction.Actor.EquipmentReferences[slots[0]]);
+        Assert.AreEqual(defaults.Resource(resource, (ushort)slots[0]), item.Physical.Base.ObjectType);
+        Assert.AreEqual(references[0], item.Physical.Base.ObjectReference);
+        Assert.IsFalse(item.Node.Active);
+        Assert.AreEqual((byte)2, construction.Actor.Base.Byte38);
+        Assert.AreEqual((byte)2, item.Physical.Base.Byte38);
+        CollectionAssert.AreEquivalent(references[1..^1], prepared.ReferencePlan.References.Values.Where(value => value != 1).ToArray());
+        Assert.AreEqual(1, pool.Available);
+        Assert.IsNull(construction.RuntimePublication);
+    }
+
+    [TestMethod]
+    public void GrantOrderTracksOnlyConsumedReferencesAcrossBatches()
+    {
+        var pool = new GoldObjectReferencePool();
+        pool.Apply(GoldReferenceBatch.FromPayload(Words(0x153, [300, 200]).Payload));
+        pool.Apply(GoldReferenceBatch.FromPayload(Words(0x153, [500, 100]).Payload));
+        pool.Consume([300, 200]);
+        Assert.IsTrue(pool.TryAllocate(out var third));
+        Assert.AreEqual(500u, third);
+        Assert.AreEqual(0, pool.GetAllocationOrder(300));
+        Assert.AreEqual(1, pool.GetAllocationOrder(200));
+        Assert.AreEqual(2, pool.GetAllocationOrder(third));
+        Assert.ThrowsException<InvalidDataException>(() => pool.GetAllocationOrder(100));
+        Assert.ThrowsException<InvalidDataException>(() => pool.GetAllocationOrder(400));
     }
 
     [TestMethod]

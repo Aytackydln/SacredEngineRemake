@@ -1,13 +1,29 @@
 using System.Buffers.Binary;
 using Sacred.Core.GameBin.Scripts;
 using Sacred.GameplayHost.Networking;
+using Sacred.Network.Gameplay;
 
 internal static class HostRestoreSourceChecks
 {
+    internal static byte[] NativeDeferredContainerRow() =>
+    [
+        ..Convert.FromHexString("4B1400004D120000AC1800000000000054170000FFFFFFFF"),
+        .."Take:super_kiste"u8, ..new byte[128 - "Take:super_kiste"u8.Length],
+        .."TrgchestTrigger"u8, ..new byte[128 - "TrgchestTrigger"u8.Length]
+    ];
+
+    internal static byte[] NativeDeferredContainerBank() => ScriptResourceChecks.Bank(GoldWorldBankLayout.Bank3Opcode,
+        GoldSectorObjectRestoreLayout.BankSection, [NativeDeferredContainerRow()]).Payload;
+
     public static int Run(string root)
     {
         using var proof = HostSectorInitializationChecks.Read(root, "native-host-restore-source");
         var data = proof.RootElement; var checks = 0;
+        var nativeContainer = NativeDeferredContainerRow();
+        var deferred = SacredScriptSectorRestoreRecord.FromPayload(nativeContainer);
+        Check(deferred == new SacredScriptSectorRestoreRecord(5195, 4685, 6316, 0, 5972, -1,
+            "Take:super_kiste", "TrgchestTrigger"), "native deferred CreateObj row fields");
+        Check(deferred.ToPayload().SequenceEqual(nativeContainer), "native zero-padded deferred row");
         Check(data.GetProperty("save_marker").GetUInt32() == SacredScriptSectorRestoreSaveLayout.Marker, "original importer marker");
         foreach (var row in data.GetProperty("cases").EnumerateArray())
         {
@@ -32,12 +48,12 @@ internal static class HostRestoreSourceChecks
         }
         var operation = WorldHostStartupRequest.FreshWorld;
         var source = WorldHostSectorRestoreSource.FromFreshWorld(operation);
-        source.RequireEmptyFreshSource(operation);
+        source.RequireFreshSource(operation);
         Check(source.Count == 0, "production source agrees with native fresh-loader reset");
         foreach (var row in data.GetProperty("visits").EnumerateArray())
             Check((row.GetProperty("count").GetInt32() == source.Count) == (row.GetProperty("next_address").GetUInt32() == 0x495472),
                 "native empty-vector pass reaches final patches; positive controls reach record body");
-        try { source.RequireEmptyFreshSource(WorldHostStartupRequest.FreshWorld); throw new Exception("Unrelated operation accepted."); }
+        try { source.RequireFreshSource(WorldHostStartupRequest.FreshWorld); throw new Exception("Unrelated operation accepted."); }
         catch (InvalidOperationException) { checks++; }
         foreach (var request in new[] { new WorldHostStartupRequest(0, 1), new WorldHostStartupRequest(1, 0), new WorldHostStartupRequest(4, 0) })
         {

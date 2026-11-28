@@ -8,17 +8,15 @@ namespace Sacred.GameplayHost.Scripting;
 public sealed class WorldScriptDefinition
 {
     private readonly byte[] _bytes;
-    private WorldScriptDefinition(byte[] bytes) => _bytes = bytes;
-    public WorldDefinitionKind Kind => (WorldDefinitionKind)BinaryPrimitives.ReadInt32LittleEndian(_bytes);
-    public string Name
+    private WorldScriptDefinition(byte[] bytes)
     {
-        get
-        {
-            var bytes = _bytes.AsSpan(4, 64);
-            var end = bytes.IndexOf((byte)0);
-            return Encoding.Latin1.GetString(end < 0 ? bytes : bytes[..end]);
-        }
+        _bytes = bytes;
+        var name = bytes.AsSpan(4, 64);
+        var end = name.IndexOf((byte)0);
+        Name = Encoding.Latin1.GetString(end < 0 ? name : name[..end]);
     }
+    public WorldDefinitionKind Kind => (WorldDefinitionKind)BinaryPrimitives.ReadInt32LittleEndian(_bytes);
+    public string Name { get; }
     public int Parameter(int index)
     {
         if ((uint)index >= 8) throw new ArgumentOutOfRangeException(nameof(index));

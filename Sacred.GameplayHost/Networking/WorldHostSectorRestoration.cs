@@ -2,16 +2,15 @@ using Sacred.Network.Gameplay;
 
 namespace Sacred.GameplayHost.Networking;
 
-/// <summary>4939F0's +364 pass after ambient generation. The established
-/// fresh-world source has no rows, so 4946C2 goes directly to 495472.
-/// Final patches/notification and completion of this queue item are separate.</summary>
+/// <summary>4939F0's +364 pass after ambient generation. The initial host
+/// publishes the already prepared containers from the actual loaded sector.</summary>
 public sealed class WorldHostSectorRestoration
 {
     public int SourceCount { get; }
     public int RestoredCount { get; }
     public bool IsCompleted => true;
 
-    private WorldHostSectorRestoration(WorldHostSectorRestoreSource source) => SourceCount = source.Count;
+    private WorldHostSectorRestoration(int sourceCount, int restoredCount) => (SourceCount, RestoredCount) = (sourceCount, restoredCount);
 
     internal static async Task<bool> RunOwnedAsync(WorldHostInitializationSession session,
         WorldHostSectorInitialization owner,
@@ -37,8 +36,17 @@ public sealed class WorldHostSectorRestoration
                 context.IsExecutingStartup || context.IsEnteringSector)
                 throw new InvalidOperationException("Sector restoration requires valid completed campaign work outside a running callback.");
             var source = startup.SectorRestoreSource ?? throw new NotSupportedException("Interpreter sector restore-source provenance is absent.");
-            source.RequireEmptyFreshSource(session.StartupRequest);
-            init.Restoration ??= new(source);
+            source.RequireFreshSource(session.StartupRequest);
+            if (init.Restoration is null)
+            {
+                var terrain = startup.Objects.Creatures?.Terrain ?? throw new InvalidOperationException("Sector restoration requires loaded terrain.");
+                var publications = WorldHostSectorContainers.Prepare(startup, terrain, first.Entry.Sector);
+                var count = publications.Count(message => message.Opcode == 0x16E);
+                if (count != source.Records.Count(row => row.Sector == first.Entry.Sector))
+                    throw new NotSupportedException("Initial sector restoration could not match all deferred rows to placed containers.");
+                await session.PublishSectorContainersAsync(publications, linked.Token).ConfigureAwait(false);
+                init.Restoration = new(source.Count, count);
+            }
             hero.RequireCurrent();
             if (!session.IsCurrent) throw new InvalidOperationException("Host receipt ended during sector restoration.");
             return true;

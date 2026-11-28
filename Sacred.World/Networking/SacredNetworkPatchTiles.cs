@@ -16,8 +16,13 @@ internal sealed class SacredNetworkPatchTiles(Func<uint, StaticObjectRecord?> re
         return ResolveFloor(terrain, x, y, surface);
     }
     /// <summary>Native floor lookup accepts level zero as the indoor parent, still requiring an indoor anchor.</summary>
-    public (WorldPathingLayer Plane, int X, int Y)? ResolveFloor(SacredNetworkPatchTerrain terrain, int x, int y, ushort surface)
+    public (WorldPathingLayer Plane, int X, int Y)? ResolveFloor(SacredNetworkPatchTerrain terrain, int x, int y, ushort surface) =>
+        ResolveFloor(terrain, x, y, surface, out _);
+
+    internal (WorldPathingLayer Plane, int X, int Y)? ResolveFloor(SacredNetworkPatchTerrain terrain, int x, int y, ushort surface,
+        out bool hasIndoorParent)
     {
+        hasIndoorParent = false;
         var sector = terrain.At(x, y);
         if (sector is null) return null;
         var delta = sector.TileAnchorDeltas?[x % Sector.TileCount, y % Sector.TileCount] ?? default;
@@ -33,6 +38,7 @@ internal sealed class SacredNetworkPatchTiles(Func<uint, StaticObjectRecord?> re
             id = record.NextStaticId;
         }
         if (parent is not { } building) return null;
+        hasIndoorParent = true;
         id = surface == 0 ? id : building.IndoorSurfaceChainHeadId;
         for (var level = 1; level < surface; level++)
         {

@@ -6,6 +6,13 @@ using Sacred.Network.Protocol;
 
 internal static class ScriptResourceChecks
 {
+    // Bank 2 section 4 from the original first-host capture, including caller padding.
+    public static byte[][] NativeStartupNameRows() =>
+    [
+        Convert.FromHexString("547267627565636865725F303300720000000000A86D4A00F8E21A0000000000E80EA2000000000080CFAA00FF090000F00B0000000000000100000000000000EA080000EF040000"),
+        Convert.FromHexString("4C5265733A6F626A5F555731325F446F6F720000E073AB0097951A0080CFAA00FB54470009000000000000003C45AA0020005844FFFFFFFF80CFAA00000000000000000076200000")
+    ];
+
     public static int Run(string root)
     {
         var checks=0;
@@ -76,6 +83,14 @@ internal static class ScriptResourceChecks
         names.Apply(GoldWorldBankSnapshot.FromServerPayload(0x1B2,Bank(0x1B2,4,[tail]).Payload));
         names.Apply(GoldScriptResourceCodec.Decode(GoldScriptResourceCodec.Create(0,1,"LRes:first",8301)));
         Check(names.Names[0].ToPayload().AsSpan(12,50).SequenceEqual(tail.AsSpan(12,50)),"native strcpy retains opaque name suffix bytes");
+        foreach (var wireRow in NativeStartupNameRows())
+        {
+            var original = GoldScriptNameRecord.FromPayload(wireRow);
+            var normalized = original.ToNormalizedBankPayload(original.ResourceId);
+            Check(normalized.SequenceEqual(Name(original.Name, original.TriggerReference, original.ResourceId)),
+                "startup bank writes only the native spelling and identity fields");
+            Check(original.ToPayload().SequenceEqual(wireRow), "startup normalization preserves the received raw bytes");
+        }
         foreach(var opcode in new ushort[]{0x1B6,0x1B7})
         foreach(var bytes in new[]{Array.Empty<byte>(),new byte[]{65},Enumerable.Repeat((byte)65,80).ToArray()})
         {

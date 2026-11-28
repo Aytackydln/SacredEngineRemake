@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using Sacred.Core.GameBin.Scripts;
 using Sacred.Core.Pax.Hero.Inventory;
 using Sacred.Network.Protocol;
 
@@ -44,6 +45,11 @@ internal static class GoldHostUploadReferenceGraph
                 case GoldObjectTriggerEvent:
                 case GoldDeathScriptEvent:
                 case GoldWorldRegionFlagsEvent:
+                case GoldScriptVariableEvent:
+                case GoldWorldTriggerEvent { Message.Opcode: GoldWorldTriggerCodec.CreateOpcode, Reference: > 0 }:
+                case GoldTriggerPatchEvent { TriggerReference: > 0 }:
+                case GoldScriptGroupEvent { Selector: 0, Action: 0, Member: not null }:
+                case GoldScriptResourceEvent { ResourceId: not null }:
                     break;
                 default:
                     throw new InvalidDataException($"Unresolved host upload operation 0x{entry.Message.Opcode:X4}.");
@@ -76,8 +82,18 @@ internal static class GoldHostUploadReferenceGraph
                 case GoldCreatureMountEvent mount: RequireCreature(mount.FirstReference); RequireCreature(mount.SecondReference); break;
                 case GoldObjectTriggerEvent trigger: RequireObject(trigger.ObjectReference); break;
                 case GoldDeathScriptEvent script: RequireObject(script.Registration.ObjectReference); break;
+                case GoldScriptGroupEvent { Member: { } member }: RequireObject(member); break;
+                case GoldScriptResourceEvent { ResourceId: { } resource }: RequireObject(resource); break;
                 case GoldWorldBankEvent bank when bank.Snapshot.Opcode == GoldWorldBankLayout.Bank2Opcode:
                     foreach (var callback in GoldObjectScriptCallbackCodec.Read(bank.Snapshot)) RequireObject(callback.ObjectReference);
+                    break;
+                case GoldWorldBankEvent bank when bank.Snapshot.Opcode == GoldWorldBankLayout.Bank3Opcode:
+                    foreach (var row in bank.Snapshot.Sections[GoldScriptResourceLayout.BindingBankSection].Records)
+                        RequireObject(BinaryPrimitives.ReadUInt32LittleEndian(row.Data[sizeof(uint)..]));
+                    break;
+                case GoldWorldBankEvent bank when bank.Snapshot.Opcode == GoldWorldBankLayout.Bank4Opcode:
+                    foreach (var row in bank.Snapshot.Sections[SacredScriptDialogLayout.BankSection].Records)
+                        RequireCreature(SacredScriptDialog.FromPayload(row.Data).AttachedObjectReference);
                     break;
             }
         }

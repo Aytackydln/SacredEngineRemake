@@ -1,6 +1,5 @@
-using Sacred.Assets.Executable;
+using System.Diagnostics;
 using Sacred.Assets.GameBin;
-using Sacred.Assets.GameBin.Balance;
 using Sacred.Core.GameBin.Scripts;
 using Sacred.GameplayHost.Scripting;
 using Sacred.Network.Protocol;
@@ -12,6 +11,8 @@ namespace Sacred.GameplayHost.Networking;
 public sealed class WorldHostSectorEntry
 {
     private readonly WorldParticipantPopulationCommand _population;
+    private readonly Stopwatch _populationClock;
+    private uint _callbackMilliseconds;
     public bool IsCompleted { get; private set; }
     public string? Blocker { get; private set; }
     public ushort? FunctionIndex { get; private set; }
@@ -20,14 +21,19 @@ public sealed class WorldHostSectorEntry
     public IReadOnlyList<GoldMessage> Publications { get; private set; } = [];
     public int SentPublications { get; internal set; }
 
-    internal WorldHostSectorEntry(string installation) => _population = new(SacredPopulationDefinitions.Load(installation),
-        PopulationBalanceBinReader.Load(Path.Combine(installation, "bin", "Balance.bin")));
+    internal WorldHostSectorEntry(WorldHostStartupState startup)
+    {
+        _populationClock = startup.PopulationClock;
+        _population = new(startup.PopulationDefinitions.Value, startup.PopulationBalance.Value)
+            { ClockMilliseconds = () => _callbackMilliseconds };
+    }
 
     internal bool TryRun(WorldScriptExecutionContext context, WorldScriptSectorEnvironment environment,
         uint setting, Func<string, uint?> bindings, CancellationToken token)
     {
         if (IsCompleted) return true;
         token.ThrowIfCancellationRequested();
+        _callbackMilliseconds = unchecked((uint)_populationClock.ElapsedMilliseconds);
         Blocker = null;
         FunctionIndex = WorldScriptSectorEntryCallback.Select(context, environment, bindings);
         if (FunctionIndex is { } index && index > 0 && index < context.Functions.Count)
@@ -47,7 +53,7 @@ public sealed class WorldHostSectorEntry
                             creatures.PrepareEnteredCreature(context, command, environment);
                         continue;
                     }
-                    if (command.Opcode == SacredScriptPopulation.Opcode && _population.SupportsFilteredEmpty(command, setting, environment)) continue;
+                    if (command.Opcode == SacredScriptPopulation.Opcode && _population.SupportsEntry(command, setting, environment)) continue;
                     if (command.Opcode == 8 && context.ObjectWorld is WorldScriptObjectWorld objects)
                     { objects.PrepareEntered(context, command, environment); continue; }
                 }
@@ -63,6 +69,8 @@ public sealed class WorldHostSectorEntry
             var effects = creatures?.Effects;
             var priorCreatures = creatures?.Prepared.Count ?? 0;
             var priorEffects = effects?.Created.Count ?? 0;
+            var objects = context.ObjectWorld as WorldScriptObjectWorld;
+            var priorObjects = objects?.Objects.Count ?? 0;
             IsCompleted = WorldScriptSectorEntryCallback.TryInvoke(context, environment, setting, FunctionIndex, selected =>
             {
                 if (selected == 0 || selected >= context.Functions.Count) return true;
@@ -79,7 +87,9 @@ public sealed class WorldHostSectorEntry
                     .Select(value => (Offset: value.Blueprint.SourceOffset, Messages: value.Publications)) ?? [];
                 var effectPublications = effects?.Created.Skip(priorEffects)
                     .Select(value => (Offset: value.SourceOffset, Messages: (IReadOnlyList<GoldMessage>)[value.Publication])) ?? [];
-                Publications = creaturePublications.Concat(effectPublications).OrderBy(value => value.Offset)
+                var objectPublications = objects?.Objects.Skip(priorObjects)
+                    .Select(value => (Offset: value.SourceOffset, Messages: value.EnteredPublications)) ?? [];
+                Publications = creaturePublications.Concat(effectPublications).Concat(objectPublications).OrderBy(value => value.Offset)
                     .SelectMany(value => value.Messages).ToArray();
             }
             return IsCompleted;

@@ -5,23 +5,27 @@ namespace Sacred.Network.Gameplay;
 public sealed class GoldObjectReferencePool
 {
     private readonly Queue<uint> _available = [];
-    private readonly HashSet<uint> _issued = [];
+    private readonly Dictionary<uint, int> _issued = [];
     public int Available => _available.Count;
     public int Issued => _issued.Count;
     /// <summary>True only for an actual received reservation already consumed
     /// by this lifetime. Saved-object construction reuses its prepared IDs.</summary>
-    public bool IsAllocated(uint reference) => _issued.Contains(reference) && !_available.Contains(reference);
+    public bool IsAllocated(uint reference) => _issued.TryGetValue(reference, out var order) && order < Issued - Available;
+
+    /// <summary>FIFO allocation order of an object from the currently consumed grant prefix.</summary>
+    public int GetAllocationOrder(uint reference) => IsAllocated(reference) ? _issued[reference] :
+        throw new InvalidDataException($"Object {reference} has no consumed GameServer grant.");
 
     public void Apply(GoldReferenceBatch batch)
     {
         ArgumentNullException.ThrowIfNull(batch);
         var pending = new HashSet<uint>();
         foreach (var reference in batch.References)
-            if (_issued.Contains(reference) || !pending.Add(reference))
+            if (_issued.ContainsKey(reference) || !pending.Add(reference))
                 throw new InvalidDataException($"Repeated object reservation {reference}; the session's ownership is unresolved.");
         foreach (var reference in batch.References)
         {
-            _issued.Add(reference);
+            _issued.Add(reference, _issued.Count);
             _available.Enqueue(reference);
         }
     }

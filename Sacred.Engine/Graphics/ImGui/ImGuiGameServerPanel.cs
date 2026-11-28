@@ -23,7 +23,7 @@ internal static class ImGuiGameServerPanel
         panel.Visible = open;
         if (!contents) { DearImGui.End(); return; }
 
-        DearImGui.TextWrapped("Join the original GameServer as a participant. Keep the original client in its started game.");
+        DearImGui.TextWrapped("Join the original GameServer. The first client initializes the world.");
         ImGuiGameServerDiscoveryPanel.Draw(panel);
         DearImGui.BeginDisabled(panel.Connected || panel.Joining);
         DearImGui.SetNextItemWidth(-1);

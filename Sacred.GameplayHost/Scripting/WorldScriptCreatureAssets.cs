@@ -6,6 +6,7 @@ using Sacred.Core.GameBin.Balance;
 using Sacred.Core.World;
 using Sacred.Assets.Equipment;
 using Sacred.Assets.Paks.Models;
+using Sacred.GameplayHost.Networking;
 
 namespace Sacred.GameplayHost.Scripting;
 
@@ -20,6 +21,8 @@ public sealed record WorldScriptCreatureAssets(SacredObjectTemplateArchive Objec
     public SacredScriptObjectValueDefinitions? ObjectValues { get; init; }
     public ModelsMotionAvailability? Motions { get; init; }
     public SacredFixedEffectDefinitions? FixedEffects { get; init; }
+    internal WorldEnteredSmokeEffect? EnteredSmoke { get; init; }
+    internal WorldEnteredSmokeEffect? EnteredSmallFire { get; init; }
     public SacredMagicPrisonDefinitions? MagicPrison { get; init; }
     public SacredBubblePrisonDefinitions? BubblePrison { get; init; }
     public SacredHorseOwnerDefinitions? HorseOwner { get; init; }
@@ -29,16 +32,23 @@ public sealed record WorldScriptCreatureAssets(SacredObjectTemplateArchive Objec
     public Func<uint, KeyxSectorRecord, byte[]>? ReadOutdoorTiles { get; init; }
     public Func<uint, KeyxSectorRecord, Sacred.World.WldxSectorPayload>? ReadSectorTiles { get; init; }
     public Func<uint, StaticObjectRecord?>? ReadStaticObject { get; init; }
-    public static WorldScriptCreatureAssets Load(string installation, SacredObjectTemplateArchive objects, SacredSectorIndex sectors)
+    public static WorldScriptCreatureAssets Load(string installation, SacredObjectTemplateArchive objects, SacredSectorIndex sectors) =>
+        Load(installation, objects, sectors, null);
+
+    internal static WorldScriptCreatureAssets Load(string installation, SacredObjectTemplateArchive objects, SacredSectorIndex sectors,
+        WorldHostHeroConstruction? hero)
     {
         var balance = File.ReadAllBytes(Path.Combine(installation, "bin/Balance.bin"));
-        return new(objects, CreaturePakArchive.Load(Path.Combine(installation, "pak/Creature.pak")),
-            WorldCreatureScalarResultAssets.Load(installation), SacredCreatureConstructionDefinitions.Load(installation),
+        return new(objects, hero?.CreatureTemplates ?? CreaturePakArchive.Load(Path.Combine(installation, "pak/Creature.pak")),
+            hero?.ScalarResults ?? WorldCreatureScalarResultAssets.Load(installation),
+            hero?.Factory.ConstructionDefinitions ?? SacredCreatureConstructionDefinitions.Load(installation),
             CreatureLevelBalanceBinReader.Read(balance), CreatureBalanceBinReader.Read(balance),
             SacredCreatureLevelDefinitions.Load(installation), sectors)
-            { Equipment = SacredEquipmentGenerationData.Load(installation), EquipmentSlots = SacredEquipmentSlotDefinitions.Load(installation),
+            { Equipment = hero?.EquipmentAssets ?? SacredEquipmentGenerationData.Load(installation), EquipmentSlots = SacredEquipmentSlotDefinitions.Load(installation),
                 ObjectValues = SacredScriptObjectValueDefinitions.Load(installation),
                 Motions = ModelsMotionAvailability.Load(installation), FixedEffects = SacredFixedEffectDefinitions.Load(installation),
+                EnteredSmoke = WorldEnteredSmokeEffect.Load(installation),
+                EnteredSmallFire = WorldEnteredSmokeEffect.LoadSmallFire(installation),
                 MagicPrison = SacredMagicPrisonDefinitions.Load(installation), BubblePrison = SacredBubblePrisonDefinitions.Load(installation),
                 HorseOwner = SacredHorseOwnerDefinitions.Load(installation), HorseValues = HorseValueBalanceBinReader.Read(balance),
                 Services = SacredCreatureScriptServiceDefinitions.Load(installation),

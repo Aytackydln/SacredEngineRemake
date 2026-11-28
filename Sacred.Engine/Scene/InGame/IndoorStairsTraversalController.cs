@@ -13,6 +13,8 @@ internal sealed class IndoorStairsTraversalController(WorldStreamer worldStreame
     private IndoorTileGroupId? _arrivalGroup;
     private readonly HashSet<(int X, int Y)> _arrivalTiles = [];
     private IndoorStairTarget? _activated;
+    public Func<VisibleWorld>? VisibleWorldProvider { get; init; }
+    private VisibleWorld VisibleWorld => VisibleWorldProvider?.Invoke() ?? worldStreamer.VisibleWorld;
 
     public IEnumerable<WorldFocusTarget> FocusTargets(IndoorTileGroup? active, Vector2 origin, float range)
     {
@@ -32,7 +34,7 @@ internal sealed class IndoorStairsTraversalController(WorldStreamer worldStreame
     {
         if (target.IndoorStair is not { } selected || Vector2.DistanceSquared(origin, target.Position) > 2.25f)
             return false;
-        var group = worldStreamer.VisibleWorld.Sectors.SelectMany(s => s.IndoorTileGroups.Groups)
+        var group = VisibleWorld.Sectors.SelectMany(s => s.IndoorTileGroups.Groups)
             .FirstOrDefault(g => g.Id == selected.Group && g.SurfaceLevel == surfaceLevel);
         if (group is null || IsArrival(group, selected.Trigger.WorldX, selected.Trigger.WorldY) ||
             FindDestination(group, selected.Trigger) is null) return false;
@@ -103,7 +105,7 @@ internal sealed class IndoorStairsTraversalController(WorldStreamer worldStreame
     private IndoorTileGroup? FindDestination(IndoorTileGroup active, IndoorTriggerTile source)
     {
         var level = active.SurfaceLevel + source.Pathing.Properties.SurfaceLevelDelta;
-        return worldStreamer.VisibleWorld.Sectors.SelectMany(s => s.IndoorTileGroups.Groups)
+        return VisibleWorld.Sectors.SelectMany(s => s.IndoorTileGroups.Groups)
             .FirstOrDefault(g => g.SurfaceLevel == level &&
                 (active.BuildingAnchor is { } anchor ? g.BuildingAnchor == anchor :
                     g.WorldX == active.WorldX && g.WorldY == active.WorldY && g.Width == active.Width && g.Height == active.Height) &&

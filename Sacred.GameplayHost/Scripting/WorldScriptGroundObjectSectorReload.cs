@@ -8,9 +8,12 @@ namespace Sacred.GameplayHost.Scripting;
 /// Other flags, elevated surfaces and special terrain retain explicit boundaries.</summary>
 public static class WorldScriptGroundObjectSectorReload
 {
+    internal static bool Supports(GoldObjectBaseState basis) =>
+        basis.Surface == 0 && ((basis.Flags & ~0x10000u) == 0x201 || basis.Flags == 0x10200);
+
     public static uint Next(GoldObjectBaseState basis, WldxTileRecord tile, uint currentHead)
     {
-        if ((basis.Flags & ~0x10000u) != 0x201 || basis.Surface != 0 || tile.Properties.Behavior != WldxTileBehavior.None)
+        if (!Supports(basis) || tile.Properties.Behavior != WldxTileBehavior.None)
             throw new NotSupportedException("Sector reload requires the compared ordinary placed ground object and tile.");
         return currentHead != basis.ObjectReference ? currentHead : 0;
     }

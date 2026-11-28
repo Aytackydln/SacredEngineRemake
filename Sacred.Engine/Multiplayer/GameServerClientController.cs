@@ -160,7 +160,9 @@ internal sealed partial class GameServerClientController : IDisposable
             throw new InvalidOperationException("Movement requires the current approved local identity.");
         var decoded = GoldGameEventDecoder.Decode(message);
         var reference = decoded switch { GoldMovementEvent move => move.ObjectReference, GoldMovementEndEvent end => end.ObjectReference,
-            GoldIdleEvent idle => idle.ObjectReference, _ => throw new ArgumentException("Expected a movement message.", nameof(message)) };
+            GoldIdleEvent idle => idle.ObjectReference,
+            GoldObjectPositionEvent position when message.Opcode == GoldObjectPositionCodec.Opcode => position.ObjectReference,
+            _ => throw new ArgumentException("Expected a movement message.", nameof(message)) };
         if (reference != PlayerSlot) throw new InvalidOperationException("Local navigation can control only the owned hero.");
         if (!WorldReplicas.Objects.TryGetValue(reference, out var hero) || hero.BaseState.Owner != PlayerSlot ||
             (hero.BaseState.Flags & GoldObjectLifecycleLayout.InactiveFlag) != 0)

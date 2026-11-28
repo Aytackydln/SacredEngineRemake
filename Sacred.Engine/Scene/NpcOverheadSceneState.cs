@@ -12,6 +12,7 @@ public sealed class NpcOverheadSceneState
     public bool ShowStates { get; set; }
     public bool? ShowStatesOverride { get; set; }
     public IReadOnlyList<NpcOverheadActor> Actors { get; set; } = Array.Empty<NpcOverheadActor>();
+    public IReadOnlyList<NpcOverheadActor> AuthoredActors { get; set; } = Array.Empty<NpcOverheadActor>();
     public Func<uint, uint?> DialogIcon { get; set; } = _ => null;
     public int DrawnIcons { get; internal set; }
     public int DrawnGoldenIcons { get; internal set; }
@@ -22,4 +23,7 @@ public sealed class NpcOverheadSceneState
 }
 
 public sealed record NpcOverheadActor(uint Reference, SceneModel Model, SacredNpcOverheadState State,
-    bool TemplateDialog, bool Animal);
+    bool TemplateDialog, bool Animal)
+{
+    public Func<uint, uint?>? AuthoredDialogIcon { get; init; }
+}

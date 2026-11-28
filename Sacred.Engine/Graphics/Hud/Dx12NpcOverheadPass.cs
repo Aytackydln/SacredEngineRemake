@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Linq;
 using System.Numerics;
 using System.Threading.Tasks;
 using Sacred.Assets.Executable;
@@ -60,10 +61,10 @@ internal sealed class Dx12NpcOverheadPass : IDisposable
         var draw = ImGuiNET.ImGui.GetBackgroundDrawList();
         var unit = WorldModelPose.Scale * camera.GetViewportZoom(_graphics.OutputHeight);
         draw.PushClipRect(Vector2.Zero, new(_graphics.OutputWidth, _graphics.OutputHeight), true);
-        foreach (var actor in state.Actors)
+        foreach (var actor in state.Actors.Concat(state.AuthoredActors))
         {
             var selector = actor.State.Select(state.ShowStates, actor.TemplateDialog, actor.Animal,
-                _definitions.SimulationIcons, state.DialogIcon);
+                _definitions.SimulationIcons, actor.AuthoredDialogIcon ?? state.DialogIcon);
             if (selector is not { } icon || _definitions.Texture(icon) is not { } texture ||
                 !NpcOverheadAnchor.TryProject(actor.Model, camera, _graphics.OutputWidth, _graphics.OutputHeight, out var head) ||
                 !TryTexture(texture, out var slot)) continue;

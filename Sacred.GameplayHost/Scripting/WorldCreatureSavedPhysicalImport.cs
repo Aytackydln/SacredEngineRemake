@@ -2,8 +2,10 @@ using System.Buffers.Binary;
 using System.Numerics;
 using Sacred.Core.Pax.Hero.Objects;
 using Sacred.Core.Pak.Creature;
+using Sacred.Core.Pak.Items;
 using Sacred.Core.Runtime;
 using Sacred.GameplayHost.Runtime;
+using Sacred.GameplayHost.Equipment;
 using Sacred.Network.Gameplay;
 
 namespace Sacred.GameplayHost.Scripting;
@@ -15,7 +17,28 @@ namespace Sacred.GameplayHost.Scripting;
 public static class WorldCreatureSavedPhysicalImport
 {
     public static WorldCreatureInitialActor Restore(WorldCreatureInitialActor initial, ReadOnlySpan<byte> source,
-        Vector3? loadedModelRoot, float motionSpeed, float globalSpeed, SacredObjectProjection projection)
+        Vector3? loadedModelRoot, float motionSpeed, float globalSpeed, SacredObjectProjection projection) =>
+        RestoreCore(initial, source, loadedModelRoot, motionSpeed, globalSpeed, projection, false);
+
+    internal static WorldCreatureInitialActor RestoreWithDefaults(WorldCreatureInitialActor initial, ReadOnlySpan<byte> source,
+        Vector3? loadedModelRoot, float motionSpeed, float globalSpeed, SacredObjectProjection projection,
+        WorldEquipmentInitialFactory equipment)
+    {
+        // Gold 0x555300 looks up the constructor helmet during activation,
+        // then leaves it unchanged while its own model is still unloaded.
+        var head = initial.EquipmentReferences[(int)SacredCreatureEquipmentSlot.Head];
+        var unloadedDefault = head != 0 && initial.EquipmentReferences.Count(value => value != 0) == 1 &&
+            equipment.Items.Count == 1 && equipment.Items.TryGetValue(head, out var item) &&
+            item is { ResourceCategory: SacredItemCategory.Helmet, SavedState: null, InitialValuesPrepared: false } &&
+            !item.Node.Active && item.Physical.AttachmentParent == 0 &&
+            item.Physical.Base.ObjectReference == head && item.Physical.Base.Owner == initial.Base.Owner &&
+            (item.Physical.Base.Flags & ~0x10000u) == 2;
+        var restored = RestoreCore(initial, source, loadedModelRoot, motionSpeed, globalSpeed, projection, unloadedDefault);
+        return restored with { ConstructorHelmetReference = unloadedDefault ? head : 0 };
+    }
+
+    private static WorldCreatureInitialActor RestoreCore(WorldCreatureInitialActor initial, ReadOnlySpan<byte> source,
+        Vector3? loadedModelRoot, float motionSpeed, float globalSpeed, SacredObjectProjection projection, bool hasUnloadedDefault)
     {
         if (source.Length != SacredSavedPhysicalLayout.Size || initial.RestoredPhysical is not null)
             throw new InvalidOperationException("Physical import requires one complete saved prefix and an unrestored actor.");
@@ -24,9 +47,9 @@ public static class WorldCreatureSavedPhysicalImport
         if (!initial.Node.Active || initial.Base.ObjectReference is 0 or > 16 || initial.RelationClass != (uint)SacredCreatureClass.Hero ||
             saved.ObjectReference != initial.Base.ObjectReference ||
             saved.Resource != initial.Base.ObjectType || saved.Owner != initial.Base.Owner ||
-            initial.EquipmentReferences.Any(value => value != 0) || initial.KiMode != 0 || initial.EiMode != 0 ||
+            (!hasUnloadedDefault && initial.EquipmentReferences.Any(value => value != 0)) || initial.KiMode != 0 || initial.EiMode != 0 ||
             initial.Component.Health.Length != 24 || BinaryPrimitives.ReadInt32LittleEndian(initial.Component.Health) <= 0)
-            throw new NotSupportedException("Saved physical import requires the live initial local hero identity, health and empty constructor equipment/actions; outer identity rebasing is still pending for other slots.");
+            throw new NotSupportedException("Saved physical import requires the live initial local hero identity, health and compared constructor equipment/actions; outer identity rebasing is still pending for other slots.");
         if (request.RequiresActivation && loadedModelRoot is null)
             throw new InvalidOperationException("Nonzero saved animation requires its successful original model and sequence backend.");
         if (!float.IsFinite(request.FirstArgument) || !float.IsFinite(request.SecondArgument) ||

@@ -27,6 +27,8 @@ public sealed class WorldEquipmentInitialItem(WorldEquipmentObject physical, byt
     public uint NextOnTile { get; internal set; }
     public WorldObjectNode Node { get; } = new() { Flags = 2, PeriodMilliseconds = 200000 };
     public WorldEquipmentSavedState? SavedState { get; internal set; }
+    /// <summary>Current owned copies of the saved item's embedded value records.</summary>
+    internal IReadOnlyList<byte[]> EmbeddedValues { get; set; } = [];
     public bool SavedPostLoadCompleted { get; internal set; }
     public short QuestNumber => SavedState?.QuestNumber ?? -1;
     public ushort QuestEffect => SavedState?.QuestEffect ?? 0;

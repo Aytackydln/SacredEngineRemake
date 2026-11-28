@@ -8,6 +8,9 @@ namespace Sacred.GameplayHost.Runtime;
 /// determinant is 1.25. Every projection operation retains native ordering.</summary>
 public static class SacredStartupHeading
 {
+    /// <summary>Gold CreateNPC draws a heading before decoding its placement operands.</summary>
+    public static ushort SampleDegrees(SacredRandomSequence random) => (ushort)(random.Next() % 361);
+
     public static Vector3 ToDirection(float degrees)
     {
         if (!float.IsFinite(degrees) || MathF.Abs(degrees) > 65536)

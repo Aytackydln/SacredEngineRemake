@@ -10,12 +10,12 @@ namespace Sacred.GameplayHost.Scripting;
 
 /// <summary>Startup construction of container objects from original templates and granted IDs.
 /// Unsupported families/effects fail before allocation; callbacks are retained in native use/take order.</summary>
-public sealed class WorldScriptObjectWorld : IWorldScriptObjectWorld
+public sealed partial class WorldScriptObjectWorld : IWorldScriptObjectWorld
 {
     private readonly SacredObjectTemplateArchive _templates;
     private readonly GoldObjectReferencePool _references;
     private readonly SacredSectorGrid _sectors;
-    private readonly WorldScriptTriggerRegistry _triggers;
+    private readonly IWorldScriptTriggerRegistry _triggers;
     private readonly byte _owner;
     private readonly WorldObjectAllocationCounter _allocationCounter;
     private readonly bool _hasActiveHero;
@@ -27,6 +27,10 @@ public sealed class WorldScriptObjectWorld : IWorldScriptObjectWorld
 
     public WorldScriptObjectWorld(SacredObjectTemplateArchive templates, GoldObjectReferencePool references,
         SacredSectorGrid sectors, WorldScriptTriggerRegistry triggers, byte owner, WorldObjectAllocationCounter allocationCounter, bool hasActiveHero)
+        : this(templates, references, sectors, (IWorldScriptTriggerRegistry)triggers, owner, allocationCounter, hasActiveHero) { }
+
+    internal WorldScriptObjectWorld(SacredObjectTemplateArchive templates, GoldObjectReferencePool references,
+        SacredSectorGrid sectors, IWorldScriptTriggerRegistry triggers, byte owner, WorldObjectAllocationCounter allocationCounter, bool hasActiveHero)
     {
         _templates = templates ?? throw new ArgumentNullException(nameof(templates));
         _references = references ?? throw new ArgumentNullException(nameof(references));
@@ -50,11 +54,19 @@ public sealed class WorldScriptObjectWorld : IWorldScriptObjectWorld
     {
         if (context.IsEnteringSector)
         {
-            PrepareEntered(context, command, context.CurrentSector ?? throw new InvalidOperationException("Entered CreateObj needs its current sector."));
-            Creatures!.Effects!.CreateEntered(context, command, Creatures);
+            var enteredSector = context.CurrentSector ?? throw new InvalidOperationException("Entered CreateObj needs its current sector.");
+            if (TryGetEnteredDoor(command, out var door, out var descriptor))
+                CreateEnteredDoor(context, command, enteredSector, door, descriptor);
+            else
+            {
+                PrepareEntered(context, command, enteredSector);
+                Creatures!.Effects!.CreateEntered(context, command, Creatures);
+            }
             return;
         }
         if (!context.IsExecutingStartup) throw new InvalidDataException("Live CreateObj requires sector/ownership dispatch.");
+        if (_triggers is not WorldScriptTriggerRegistry startupTriggers)
+            throw new InvalidOperationException("Startup CreateObj requires the host trigger registry.");
         var creation = SacredScriptObjectCreationReader.Read(command,
             name => context.Definitions.ResolvePosition(name, context.Random, context.PositionAllowed));
         if (creation.SecondaryName is not null && (context.ObjectActionFlags & 1) != 0)
@@ -124,8 +136,8 @@ public sealed class WorldScriptObjectWorld : IWorldScriptObjectWorld
         var flags = 2u | (context.Multiplayer ? 0x10000u : 0);
         if (((ushort)item.ModelDesc.GraphicFlags & 0x0100) != 0) flags |= 0x800;
         if (use is not null || take is not null) flags |= 1;
-        var trigger = string.IsNullOrEmpty(creation.TriggerReference) ? 0 : _triggers.AttachObject(creation.TriggerReference, reference);
-        var animate = trigger != 0 && _triggers.PrepareContainerAnimation(trigger);
+        var trigger = string.IsNullOrEmpty(creation.TriggerReference) ? 0 : startupTriggers.AttachObject(creation.TriggerReference, reference);
+        var animate = trigger != 0 && startupTriggers.PrepareContainerAnimation(trigger);
         if (animate) flags |= 0x2000000;
         var state = new GoldObjectBaseState(reference, creation.TypeId, flags,
             sector, nativePosition.X, nativePosition.Y, checked((byte)nativePosition.Surface),
@@ -154,6 +166,11 @@ public sealed class WorldScriptObjectWorld : IWorldScriptObjectWorld
 
     internal void PrepareEntered(WorldScriptExecutionContext context, SacredScriptCommand command, WorldScriptSectorEnvironment environment)
     {
+        if (TryGetEnteredDoor(command, out var door, out var descriptor))
+        {
+            _ = PrepareEnteredDoor(context, environment, door, descriptor);
+            return;
+        }
         var creation = WorldScriptEnteredFixedEffect.Read(command);
         if (_templates.GetItem(creation.TypeId).ModelDesc.Category != SacredItemCategory.Effect ||
             Creatures is not { Effects: { } effects } world)

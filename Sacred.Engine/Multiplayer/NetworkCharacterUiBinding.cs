@@ -17,6 +17,9 @@ internal sealed class NetworkCharacterUiBinding(AssetManager assets, SceneState 
     private GoldCreatureValuesState? _values;
     private SacredMovementSpeeds? _movement;
     private readonly NetworkQuickbarUiBinding _quickbar = new(assets, scene.Hud!);
+    public (uint Offhand, uint MainHand)? StoredHands(GoldWorldReplica world, int slot) => _quickbar.StoredHands(world, slot);
+    public void SelectWeapon(GoldWorldReplica world, int slot, int previousSlot, (uint Offhand, uint MainHand) previousHands) =>
+        _quickbar.SelectWeapon(world, slot, previousSlot, previousHands);
 
     public void Update(GoldWorldReplica world)
     {

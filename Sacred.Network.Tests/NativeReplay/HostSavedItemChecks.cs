@@ -18,6 +18,7 @@ internal static class HostSavedItemChecks
     public static int Run(string root)
     {
         using var fixture = Read("native-host-saved-items");
+        using var defaultItems = Read("native-host-saved-default-items");
         using var pricing = Read("native-equipment-pricing");
         var balance = Bytes(pricing.RootElement, "balance_prefix_hex");
         var tuning = new SacredEquipmentGenerationTuning(EquipmentGenerationBalanceBinReader.Read(balance),
@@ -25,12 +26,13 @@ internal static class HostSavedItemChecks
             EquipmentSocketBalanceBinReader.Read(balance), EquipmentPricingBalanceBinReader.Read(balance));
         var prices = SacredEquipmentPriceDefinitions.Read(Bytes(pricing.RootElement, "override_code_hex"));
         var checks = 0;
-        foreach (var row in fixture.RootElement.GetProperty("cases").EnumerateArray())
+        foreach (var evidence in new[] { fixture.RootElement, defaultItems.RootElement })
+        foreach (var row in evidence.GetProperty("cases").EnumerateArray())
         {
             var reference = row.GetProperty("reference").GetUInt32();
             var descriptor = new ItemsPakEntry(new((ushort)row.GetProperty("type").GetUInt32(), 0, 128, 0),
                 MemoryMarshal.Read<ItemsPakEntryModelDescLayout>(Bytes(row, "descriptor_hex")), "");
-            var source = SacredSavedItem.FromPayload(Bytes(row, "source_hex"), fixture.RootElement.GetProperty("format_version").GetByte(),
+            var source = SacredSavedItem.FromPayload(Bytes(row, "source_hex"), evidence.GetProperty("format_version").GetByte(),
                 descriptor.ModelDesc.Category == SacredItemCategory.Weapon);
             var modifier = MemoryMarshal.Read<SacredWeaponModifierLayout>(Bytes(row, "price_rule_hex"));
             var overrides = prices.Overrides(source.ItemResource);

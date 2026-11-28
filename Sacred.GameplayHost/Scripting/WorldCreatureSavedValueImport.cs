@@ -1,6 +1,7 @@
 using System.Buffers.Binary;
 using Sacred.Assets.Executable;
 using Sacred.Core.Pak.Creature;
+using Sacred.Core.Pak.Items;
 using Sacred.Core.Pax.Hero.Objects;
 using Sacred.GameplayHost.Runtime;
 using Sacred.Network.Gameplay;
@@ -16,11 +17,14 @@ public static class WorldCreatureSavedValueImport
         SacredCreatureTemplate template, WorldCreatureScalarResultAssets results, SacredSavedCreatureProfiles profiles,
         SacredCreatureArtTimerInputs arts, uint difficulty)
     {
+        var replacesDefault = initial.ConstructorHelmetReference != 0 &&
+            initial.EquipmentReferences[(int)SacredCreatureEquipmentSlot.Head] == initial.ConstructorHelmetReference &&
+            initial.EquipmentReferences.Count(value => value != 0) == 1;
         if (initial.RestoredPhysical is null || initial.RestoredCreature is not null || !initial.Node.Active ||
             template.Class != SacredCreatureClass.Hero || initial.Base.ObjectReference is 0 or > 16 ||
             initial.Base.ObjectType != saved.BaseState.Resource || saved.BaseState.ObjectReference != initial.Base.ObjectReference ||
             saved.Values.Count28 != 0 || saved.Count9 != 0 || saved.Count68 != 0 || saved.MountPartnerReference != 0 ||
-            initial.EquipmentReferences.Any(value => value != 0))
+            (!replacesDefault && initial.EquipmentReferences.Any(value => value != 0)))
             throw new NotSupportedException("Saved value import requires the current physical hero before inventory, with no mount or active status/extra lists.");
         var values = saved.Values.Block08.ToArray();
         if (BinaryPrimitives.ReadUInt32LittleEndian(values) != saved.BaseState.Resource || difficulty > 2)
@@ -50,6 +54,9 @@ public static class WorldCreatureSavedValueImport
         {
             Component = new(calculated.Values, health, profile, 1),
             RestoredCreature = new(saved, calculated.CombatArts ?? throw new InvalidDataException("Hero art normalization missing.")),
+            // The file replaces the slot words. Saved references stay pending until
+            // C2 creates their objects. The former helmet remains in the registry.
+            EquipmentReferences = replacesDefault ? new uint[initial.EquipmentReferences.Length] : initial.EquipmentReferences,
             RelationClass = state.Word(SacredSavedCreatureLayout.RelationClassOffset), BehaviorFlags = behavior,
             LocomotionAction = state.Word(SacredSavedCreatureLayout.LocomotionActionOffset),
             RuntimeFlags = saved.Word200 & ~0x10000000u,

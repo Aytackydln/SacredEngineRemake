@@ -16,6 +16,7 @@ internal sealed class InventoryInputController(EquipmentUiState state, InputStat
     private SacredGameActor? _actor;
     private InventoryTab _tab;
     public BottomHudState? Hud { get; init; }
+    public Action<int>? WeaponSlotSelected { get; set; }
 
     public void Update()
     {
@@ -50,6 +51,7 @@ internal sealed class InventoryInputController(EquipmentUiState state, InputStat
                     else Hud.SelectedCombatArtSlot = quickSlot;
                     EngineLog.WriteLine($"Debug input: combat quickslot {quickSlot} selected.");
                 }
+                else if (target.WeaponSlot is { } weaponSlot) WeaponSlotSelected?.Invoke(weaponSlot);
                 else if (target.Equipment is { } index)
                 {
                     state.Select(index);
@@ -65,7 +67,7 @@ internal sealed class InventoryInputController(EquipmentUiState state, InputStat
 
     private bool Contains(Vector2 point, Vector2 size) =>
         state.IsOpen && (InventoryPanelLayout.Bounds(size).Contains(point) || InventoryTabsLayout.Bounds(size).Contains(point)) ||
-        QuickSlot(point, size).HasValue;
+        QuickSlot(point, size).HasValue || WeaponSlot(point, size).HasValue;
 
     private int? HoverEquipment(Vector2 point, Vector2 size)
     {
@@ -96,6 +98,7 @@ internal sealed class InventoryInputController(EquipmentUiState state, InputStat
 
     private Target? Hit(Vector2 point, Vector2 size)
     {
+        if (WeaponSlot(point, size) is { } weapon) return new(WeaponSlot: weapon);
         if (QuickSlot(point, size) is { } slot) return new(QuickSlot: slot);
         if (!state.IsOpen) return null;
         if (state.Layout?.HitTest(point, size) is { } equipment) return new(Equipment: equipment);
@@ -109,6 +112,15 @@ internal sealed class InventoryInputController(EquipmentUiState state, InputStat
         return null;
     }
 
+    private int? WeaponSlot(Vector2 point, Vector2 size)
+    {
+        if (WeaponSlotSelected is null || Hud?.Layout is not { } layout) return null;
+        var slots = layout.QuickSlots.HandSlots;
+        for (var index = 0; index < slots.Count; index++)
+            if (BottomHudQuickSlotLayout.GetBounds(slots[index], size).Contains(point)) return index;
+        return null;
+    }
+
     private void Assign(ushort code, int slot)
     {
         if (!state.CombatArts.Assign(code, slot, Hud?.Layout?.QuickSlots.CombatArtSlots.Count ?? 0)) return;
@@ -116,5 +128,6 @@ internal sealed class InventoryInputController(EquipmentUiState state, InputStat
         EngineLog.WriteLine($"Debug input: combat art {code} assigned to combat quickslot {slot}.");
     }
 
-    private readonly record struct Target(InventoryTab? Tab = null, int? Equipment = null, ushort? Art = null, int? QuickSlot = null);
+    private readonly record struct Target(InventoryTab? Tab = null, int? Equipment = null, ushort? Art = null,
+        int? QuickSlot = null, int? WeaponSlot = null);
 }

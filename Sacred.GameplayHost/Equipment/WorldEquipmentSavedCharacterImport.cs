@@ -10,9 +10,18 @@ namespace Sacred.GameplayHost.Equipment;
 public static class WorldEquipmentSavedCharacterImport
 {
     public static void Restore(GoldSavedCharacterReferencePlan plan, SacredEquipmentGenerationData data,
-        GoldObjectReferencePool references, WorldEquipmentInitialFactory factory, double schedulerClock)
+        GoldObjectReferencePool references, WorldEquipmentInitialFactory factory, double schedulerClock) =>
+        Restore(plan, data, references, factory, schedulerClock, 0);
+
+    internal static void Restore(GoldSavedCharacterReferencePlan plan, SacredEquipmentGenerationData data,
+        GoldObjectReferencePool references, WorldEquipmentInitialFactory factory, double schedulerClock, uint constructorHelmetReference)
     {
-        if (factory.Items.Count != 0) throw new InvalidOperationException("Saved item factory is already populated.");
+        // C2 constructs the file's nonempty objects one at a time. The
+        // constructor item is neither one of those objects nor another grant.
+        if (factory.Items.Count != (constructorHelmetReference == 0 ? 0 : 1) ||
+            (constructorHelmetReference != 0 && (!factory.Items.TryGetValue(constructorHelmetReference, out var helmet) ||
+                helmet is not { ResourceCategory: SacredItemCategory.Helmet, SavedState: null, InitialValuesPrepared: false } || helmet.Node.Active)))
+            throw new InvalidOperationException("Saved item factory must contain only the retained unloaded constructor helmet, if present.");
         var pending = new List<(ItemsPakEntry Descriptor, byte[] Initial, uint Reference, WorldEquipmentSavedState State)>();
         foreach (var record in plan.Source.Objects.Records)
         {

@@ -55,7 +55,9 @@ public enum SacredScriptArgumentKind : byte
     /// <summary>Three Int32 world coordinates. CreateNPC negates X/Y into its placement scratch
     /// words and retains the previous surface input, ignoring this operand's Z (Gold 0x48279A).
     /// The compared entered CreateObj fixed Effect also uses these literal X/Y
-    /// values instead of the preceding tile-position operand's center.</summary>
+    /// values instead of the preceding tile-position operand's center.
+    /// The compared outdoor Door keeps the tile center for its base coordinates
+    /// and uses these X/Y values for its separate physical model pivot.</summary>
     WorldPosition = 0x20,
     /// <summary>CreateNPC: trader service, construction-mode mask 4; marks explicit behavior.</summary>
     CreatureTrader = 0x24,

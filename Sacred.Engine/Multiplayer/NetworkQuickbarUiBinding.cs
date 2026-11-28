@@ -1,5 +1,7 @@
+using System.Collections.Generic;
 using System.Linq;
 using Sacred.Assets.Executable;
+using Sacred.Core.Pax.Hero.Inventory;
 using Sacred.Core.Pak.Weapon;
 using Sacred.Engine.Assets;
 using Sacred.Inventory.Actors;
@@ -13,22 +15,46 @@ internal sealed class NetworkQuickbarUiBinding(AssetManager assets, BottomHudSta
 {
     private long _revision = -1;
     private SacredGameActor? _actor;
+    private SacredSavedInventory? _inventoryAtSelection;
+    private readonly Dictionary<int, (uint Offhand, uint MainHand)> _storedHands = new();
+    private int? _selectedWeapon;
+
+    public (uint Offhand, uint MainHand)? StoredHands(GoldWorldReplica world, int slot) =>
+        ReferenceEquals(_inventoryAtSelection, world.FindInventory(world.LocalPlayerSlot)) &&
+        _storedHands.TryGetValue(slot, out var hands) ? hands : null;
+
+    public void SelectWeapon(GoldWorldReplica world, int slot, int previousSlot, (uint Offhand, uint MainHand) previousHands)
+    {
+        var inventory = world.FindInventory(world.LocalPlayerSlot);
+        if (!ReferenceEquals(inventory, _inventoryAtSelection)) _storedHands.Clear();
+        _inventoryAtSelection = inventory;
+        _storedHands[previousSlot] = previousHands;
+        _selectedWeapon = slot;
+        _revision = -1;
+    }
 
     public void Update(GoldWorldReplica world, SacredGameActor actor)
     {
         if (_revision == world.Revision && ReferenceEquals(_actor, actor)) return;
         var inventory = world.FindInventory(world.LocalPlayerSlot);
-        hud.SelectedWeaponSlot = inventory?.SelectedWeaponSlot ?? 0;
+        if (!ReferenceEquals(inventory, _inventoryAtSelection))
+        {
+            _storedHands.Clear();
+            _selectedWeapon = null;
+            _inventoryAtSelection = inventory;
+        }
+        hud.SelectedWeaponSlot = _selectedWeapon ?? inventory?.SelectedWeaponSlot ?? 0;
         hud.SelectedCombatArtSlot = inventory?.SelectedCombatArtSlot ?? 0;
         var sets = new HudWeaponSet[SacredQuickSlotDefinitions.MaximumSlots];
         for (var index = 0; index < sets.Length; index++)
         {
+            var hands = StoredHands(world, index);
             // The original taskbar synchronizes its selected pair from the creature's actual equipment.
             sets[index] = index == hud.SelectedWeaponSlot
                 ? new(actor.EquipmentSlots.FirstOrDefault(s => s.Type == EquipmentSlotType.RightHand)?.Equipment,
                     actor.EquipmentSlots.FirstOrDefault(s => s.Type == EquipmentSlotType.LeftHand)?.Equipment)
-                : new(Resolve(inventory?.GetWeaponSetReference(index, true) ?? 0),
-                    Resolve(inventory?.GetWeaponSetReference(index, false) ?? 0));
+                : new(Resolve(hands?.MainHand ?? inventory?.GetWeaponSetReference(index, true) ?? 0),
+                    Resolve(hands?.Offhand ?? inventory?.GetWeaponSetReference(index, false) ?? 0));
         }
         hud.WeaponSets = sets;
         _actor = actor;

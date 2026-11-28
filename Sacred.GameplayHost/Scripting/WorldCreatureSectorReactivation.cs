@@ -5,9 +5,8 @@ using Sacred.Network.Gameplay;
 namespace Sacred.GameplayHost.Scripting;
 
 /// <summary>Reached 54D6E0(true) on an unloaded ordinary member. 450960(true)
-/// has no model work. 550470(true) deactivates an already-active equipped Weapon,
-/// then its false placement callback retires no FX in this initial state. Other
-/// categories, inactive equipment and loaded models remain separate dependencies.</summary>
+/// has no model work. 550470(true) deactivates active equipped weapons and shields.
+/// Their false placement callbacks retire no FX in the initial unloaded state.</summary>
 public static class WorldCreatureSectorReactivation
 {
     public static void Require(WorldCreatureInitialActor actor, WorldObjectActivationQueue scheduler,
@@ -20,11 +19,18 @@ public static class WorldCreatureSectorReactivation
         foreach (var reference in actor.EquipmentReferences.Where(value => value != 0))
         {
             if (!seen.Add(reference) || items is null || !items.TryGetValue(reference, out var item) ||
-                item.Physical.Base.ObjectReference != reference || !item.Generated || item.SavedState is not null ||
-                item.ResourceCategory != SacredItemCategory.Weapon || !item.Node.Active ||
+                item.Physical.Base.ObjectReference != reference)
+                throw new NotSupportedException($"Sector member {actor.Base.ObjectReference} requires its actual unique attached item {reference}.");
+            var initialHandEquipment = item.ResourceCategory switch
+            {
+                SacredItemCategory.Weapon => item.Generated,
+                SacredItemCategory.Shield => !item.Generated,
+                _ => false
+            };
+            if (!initialHandEquipment || item.SavedState is not null || !item.Node.Active ||
                 item.Physical.AttachmentParent != actor.Base.ObjectReference ||
                 (item.Physical.Base.Flags & GoldPhysicalStateLayout.ModelLoadedFlag) != 0 || !scheduler.Nodes.Contains(item.Node))
-                throw new NotSupportedException($"Sector member {actor.Base.ObjectReference} requires its actual initial active/unloaded attached Weapon {reference}; other equipment activation remains guarded.");
+                throw new NotSupportedException($"Sector member {actor.Base.ObjectReference} (type {actor.Base.ObjectType}) cannot activate item {reference} (type {item.Physical.Base.ObjectType}, {item.ResourceCategory}, generated {item.Generated}, saved {item.SavedState is not null}, active {item.Node.Active}, parent {item.Physical.AttachmentParent}, flags 0x{item.Physical.Base.Flags:X8}).");
         }
     }
 

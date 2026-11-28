@@ -8,8 +8,8 @@ using Sacred.Network.Gameplay;
 
 namespace Sacred.GameplayHost.Equipment;
 
-/// <summary>Reached Gold 5C7690/5CF1A0 file read with no animation or embedded
-/// records. Calculation happens privately before factory/ID mutation. C2 final
+/// <summary>Reached Gold 5C7690/5CF1A0 file read with no animation. The owned
+/// source retains the embedded vector independently of main-record pricing. C2 final
 /// equipment normalization, attachments and world registration remain separate.</summary>
 public static class WorldEquipmentSavedImport
 {
@@ -17,13 +17,14 @@ public static class WorldEquipmentSavedImport
         SacredEquipmentPriceContext priceContext, SacredEquipmentGenerationTuning tuning)
     {
         var saved = source.BaseState;
-        if (source.Count != 0 || saved.Resource != descriptor.ItemIndex ||
+        var animation = BinaryPrimitives.ReadUInt32LittleEndian(source.PhysicalData[SacredSavedPhysicalLayout.AnimationSelectionOffset..]);
+        if (saved.Resource != descriptor.ItemIndex ||
             !WorldEquipmentInitialFactory.Supports(descriptor.ModelDesc.Category) ||
-            descriptor.ModelDesc.Category is SacredItemCategory.Book or SacredItemCategory.QuestItem or SacredItemCategory.HorseEquipment ||
+            descriptor.ModelDesc.Category is SacredItemCategory.Book or SacredItemCategory.HorseEquipment ||
             source.HasWeaponExtension != (descriptor.ModelDesc.Category == SacredItemCategory.Weapon) ||
-            priceContext.Category != descriptor.ModelDesc.Category ||
-            BinaryPrimitives.ReadUInt32LittleEndian(source.PhysicalData[SacredSavedPhysicalLayout.AnimationSelectionOffset..]) != 0)
-            throw new NotSupportedException("Saved item requires its compared ordinary matching resource, no embedded records and no model activation.");
+            priceContext.Category != descriptor.ModelDesc.Category || animation != 0)
+            throw new NotSupportedException($"Saved item {saved.ObjectReference} resource {saved.Resource} ({descriptor.ModelDesc.Category}, " +
+                $"value resource {source.ItemResource}, {source.Count} embedded records, animation {animation}) is outside the compared ordinary item reader.");
         var flags = (saved.Flags & ~0x04009000u);
         if ((flags & 2) == 0) flags |= 0x400000;
         var physicalFlags = BinaryPrimitives.ReadUInt32LittleEndian(source.PhysicalData[SacredSavedPhysicalLayout.WordB0Offset..]) | 4;
@@ -54,6 +55,8 @@ public static class WorldEquipmentSavedImport
         item.Physical.Direction = Vector(saved.Source.PhysicalData, SacredSavedPhysicalLayout.Vector70Offset);
         item.NextOnTile = 0;
         item.Values = saved.CopyValues();
+        item.EmbeddedValues = Enumerable.Range(0, saved.Source.Count)
+            .Select(index => saved.Source.GetRecord(index).ToArray()).ToArray();
         item.SavedState = saved;
     }
 

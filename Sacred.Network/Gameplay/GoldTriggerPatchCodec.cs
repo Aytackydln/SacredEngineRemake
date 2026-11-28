@@ -37,7 +37,7 @@ public static class GoldTriggerPatchCodec
             BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(offset + 4),cells[index].Y);
             BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(offset + 8),cells[index].Surface);
         }
-        return new(Opcode,0,owner,0,bytes);
+        return new(Opcode,owner,owner,0,bytes);
     }
     public static GoldTriggerPatchEvent Decode(GoldMessage message)
     {

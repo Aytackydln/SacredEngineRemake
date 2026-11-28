@@ -132,6 +132,7 @@ public enum SacredItemCategory : byte
     Container = 4,
     Weapon = 5,
     ChestArmor = 6,
+    Instrument = 7,
     Ring = 8,
     Potion = 9,
     Door = 10,

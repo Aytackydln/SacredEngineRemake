@@ -69,6 +69,22 @@ internal static class HostSectorInitializationChecks
                 Check(message.Payload.AsSpan(used).ToArray().All(value=>value==0),"explicit unused-tail normalization only");
         }
         Check(effects.RootElement.GetProperty("unused_tail_receiver_controls").GetInt32()==3,"native raw/zero/A5 unused tails leave full map/queue/tiles identical");
+        using (var participant = Read(root, "native-participant-sector-init-npcs"))
+        foreach (var row in participant.RootElement.GetProperty("cases").EnumerateArray())
+        {
+            var publications = row.GetProperty("publications");
+            var creature = (GoldObjectEvent)GoldGameEventDecoder.Decode(new(0x16F, 2, 2, 0,
+                ParticipantNpcWire(publications[0], 0x16F)));
+            var weapon = (GoldObjectEvent)GoldGameEventDecoder.Decode(new(0x16E, 2, 2, 0,
+                ParticipantNpcWire(publications[1], 0x16E)));
+            Check(publications.GetArrayLength() == 2 && publications[0].GetProperty("opcode").GetUInt16() == 0x16F &&
+                publications[1].GetProperty("opcode").GetUInt16() == 0x16E, "participant publishes actor before its weapon");
+            Check(creature.BaseState.Owner == 2 && creature.BaseState.Sector == 2653 && creature.BaseState.Surface == 0 &&
+                creature.BaseState.Flags == 0x400000 && creature.CreatureState!.EquipmentReferences.Contains(weapon.ObjectReference),
+                "native participant actor placement, ownership and installed weapon reference");
+            Check(weapon.BaseState.Owner == 2 && (weapon.BaseState.Flags & 2) != 0 &&
+                weapon.ItemState is { InventoryId: 0, HasWeaponExtension: true }, "native owned weapon retains world and inventory guards");
+        }
         foreach(var reply in new[]{false,true})
         {
             var payload=InterestWireExample(root,reply);var expected=payload.ToArray();
@@ -77,7 +93,23 @@ internal static class HostSectorInitializationChecks
             var retained=entry is GoldSectorEntryEvent server ? server.Entry.ToPayload() : ((GoldSectorInterestEvent)entry).Request.ToPayload();
             Check(retained.SequenceEqual(expected),"interest/entry values own their payload; generic event Message is borrowed");
         }
-        return checks;
+        using (var doors = Read(root, "native-participant-entered-doors"))
+        foreach (var row in doors.RootElement.GetProperty("cases").EnumerateArray())
+        {
+            var messages = row.GetProperty("publications").EnumerateArray().Select(value =>
+                GoldGameEventDecoder.Decode(new(value.GetProperty("opcode").GetUInt16(), 2, 2, 0, Bytes(value, "payload_hex")))).ToArray();
+            var group = (GoldScriptGroupEvent)messages[0];
+            var door = (GoldObjectEvent)messages[1];
+            var link = (GoldScriptResourceEvent)messages[2];
+            var trigger = Bytes(row, "trigger_hex");
+            Check(messages.Length == 3 && group.Group == 0xffff0a5d && group.Member == door.ObjectReference &&
+                door.BaseState.Owner == 2 && door.BaseState.Sector == 2653 &&
+                door.BaseState.TriggerReference == BinaryPrimitives.ReadUInt32LittleEndian(trigger) &&
+                door.PhysicalState!.UsesVectorCC && BinaryPrimitives.ReadUInt32LittleEndian(trigger.AsSpan(6)) == link.ResourceId &&
+                link.ResourceId == door.ObjectReference,
+                "participant door group, physical pivot and trigger backlink write in native order");
+        }
+        return checks + HostEnteredTraderChecks.CheckParticipant(root);
         void Check(bool condition,string reason){if(!condition)throw new Exception("Host sector init: "+reason);checks++;}
     }
     internal static GoldMessage WireExample(string root, ushort opcode)
@@ -88,6 +120,12 @@ internal static class HostSectorInitializationChecks
         var entry=GoldGameEventDecoder.Decode(new(opcode,0,1,0,Bytes(row,"payload_hex")));
         return entry is GoldWorldTriggerEvent trigger ?
             GoldWorldTriggerCodec.Create(1,trigger.Reference,(ushort)trigger.Value,(ushort)trigger.InitialState,trigger.Name!) : CreatePatch((GoldTriggerPatchEvent)entry);
+    }
+
+    internal static byte[] ParticipantDoorWire(string root, int messageIndex)
+    {
+        using var proof = Read(root, "native-participant-entered-doors");
+        return Bytes(proof.RootElement.GetProperty("cases")[0].GetProperty("publications")[messageIndex], "payload_hex");
     }
     internal static byte[] InterestWireExample(string root, bool reply)
     {
@@ -105,6 +143,13 @@ internal static class HostSectorInitializationChecks
         return bytes;
     }
     private static GoldMessage CreatePatch(GoldTriggerPatchEvent patch)=>GoldTriggerPatchCodec.CreateNormalized(1,patch.TriggerReference,patch.Cells.Take(patch.ActiveCount).ToArray());
+    internal static byte[] ParticipantNpcWireExample(string root, ushort opcode)
+    {
+        using var proof = Read(root, "native-participant-sector-init-npcs");
+        return ParticipantNpcWire(proof.RootElement.GetProperty("cases")[0].GetProperty("publications")[opcode == 0x16F ? 0 : 1], opcode);
+    }
+    private static byte[] ParticipantNpcWire(JsonElement row, ushort opcode) =>
+        GoldObjectStateCodec.Create(opcode, 2, Bytes(row, "payload_hex")).Payload;
     internal static JsonDocument Read(string root,string name)=>JsonDocument.Parse(File.ReadAllText(Path.Combine(root,"docs/game-server/evidence",name+".json")));
     internal static byte[] Bytes(JsonElement row,string name)=>Convert.FromHexString(row.GetProperty(name).GetString()!);
 }

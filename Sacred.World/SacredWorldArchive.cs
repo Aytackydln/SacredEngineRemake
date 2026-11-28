@@ -46,6 +46,7 @@ public sealed class SacredWorldArchive : IDisposable
     public WorldCampaignInfo? CampaignInfo { get; internal set; }
     public IReadOnlyList<SectorCoord> SectorCoordinates => _sectorIdByGrid.Keys.OrderBy(c => c.Y).ThenBy(c => c.X).ToArray();
     public bool TryGetSectorCoordinate(uint id, out SectorCoord coord) => _sectorGridById.TryGetValue(id, out coord);
+    internal bool TryGetSectorId(SectorCoord coord, out uint id) => _sectorIdByGrid.TryGetValue(coord, out id);
     public Task<Sector?> TryLoadSectorById(uint id) => _sectorGridById.TryGetValue(id, out var coord)
         ? TryLoadSector(coord) : Task.FromResult<Sector?>(null);
 
@@ -278,22 +279,33 @@ public sealed class SacredWorldArchive : IDisposable
         IndoorAnchorLayer indoorAnchors)
     {
         foreach (var placement in ObjectScript.GetPlacements(coord))
-        {
-            worldObjects.Add(new StaticWorldObject(
+            worldObjects.Add(CreateScriptWorldObject(placement, coord, indoorAnchors, worldObjects.Count));
+    }
+
+    internal IEnumerable<StaticWorldObject> GetSectorObjectPresentations(Sector sector) =>
+        ObjectScript.GetSectorPresentations(sector.Coord)
+            .Select((placement, index) => CreateScriptWorldObject(placement, sector.Coord, sector.IndoorAnchors, index));
+
+    public IEnumerable<StaticWorldObject> GetAuthoredObjectPresentations(Sector sector) =>
+        sector.WorldObjects.Objects.Concat(GetSectorObjectPresentations(sector));
+
+    private static StaticWorldObject CreateScriptWorldObject(WorldObjectScriptPlacement placement, SectorCoord coord,
+        IndoorAnchorLayer? indoorAnchors, int order) =>
+        new StaticWorldObject(
                 0x80000000u | placement.ScriptOffset, placement.TypeId, StaticObjectFlags.None, 0,
                 0, 0, 0, 1, (byte)Math.Clamp(placement.WorldZ, 0, byte.MaxValue),
-                0, 0, 0, 0, 0, 0, placement.WorldY, placement.WorldX, 0, worldObjects.Count)
+                0, 0, 0, 0, 0, 0, placement.WorldY, placement.WorldX, 0, order)
                 {
                     PreciseWorldPosition = placement.PreciseWorldPosition,
                     UsesTileCellPosition = placement.UsesTileCellPosition,
                     ScriptFacingDegrees = placement.FacingDegrees,
+                    ScriptEquipmentTypes = placement.EquipmentTypes,
+                    ScriptNpcOverheads = placement.NpcOverheads,
                     DoorTriggerId = placement.Door?.Id,
-                    IndoorAnchor = indoorAnchors[placement.WorldX - coord.X * SectorW,
+                    IndoorAnchor = indoorAnchors?[placement.WorldX - coord.X * SectorW,
                         placement.WorldY - coord.Y * SectorH],
                     ScriptSurfaceLevel = (byte)Math.Clamp(placement.WorldZ, 0, byte.MaxValue)
-                });
-        }
-    }
+                };
     private void LoadIndoorTileGroups(IndoorTileGroupLayer layer,
         SectorCoord ownerCoord,
         IReadOnlyList<WldxIndoorGroupPayload> payloads, IReadOnlyList<StaticWorldObject> staticObjects)

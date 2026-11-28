@@ -3,8 +3,10 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
 using System.Threading.Tasks;
+using Sacred.Core.Pak.Creature;
 using Sacred.Core.Pak.Items;
 using Sacred.Core.World.Sector;
+using Sacred.Engine.Animation;
 using Sacred.Engine.Assets;
 using Sacred.GameplayHost.World;
 using Sacred.World.Geometry;
@@ -26,6 +28,8 @@ internal sealed partial class DoorSceneController
     private readonly Dictionary<uint, SceneModel> _models = [];
     private readonly Dictionary<uint, WorldModelPlacement> _desiredModels = [];
     private readonly Dictionary<uint, DoorMotionPlayback> _doorAnimations = [];
+    private readonly Dictionary<uint, CharacterAnimationState> _npcAnimations = [];
+    private readonly CharacterAnimationBatch _npcAnimationBatch = new();
     private readonly Dictionary<uint, (uint Type, long Version)> _instances = [];
     private readonly Dictionary<uint, bool> _animationStates = [];
     private readonly List<SceneModel> _orderedModels = [];
@@ -71,6 +75,9 @@ internal sealed partial class DoorSceneController
             _animationStates[pair.Key] = obj.IsActivated;
         }
         UpdateDoorAnimations(deltaSeconds);
+        foreach (var animation in _npcAnimations.Values)
+            _npcAnimationBatch.Add(animation, 1);
+        _npcAnimationBatch.Run(deltaSeconds);
     }
 
     public bool IsDoorAt(Vector2 worldPosition) => FindInteractiveAt(worldPosition) is not null;
@@ -96,9 +103,15 @@ internal sealed partial class DoorSceneController
         _doorAnimations.Where(pair => _desiredModels.ContainsKey(pair.Key)).Select(pair =>
             (pair.Key, WorldModelPose.TilePosition(_desiredModels[pair.Key].StaticObject), pair.Value));
     public IEnumerable<(uint Id, uint Trigger, Vector2 Position, bool Open, bool Locked)> DebugStates =>
-        _desiredModels.Values.Where(p => p.StaticObject.DoorTriggerId.HasValue).Select(p =>
-            (p.StaticObject.StaticId, p.StaticObject.DoorTriggerId!.Value, WorldModelPose.TilePosition(p.StaticObject),
-                States.IsOpen(p.StaticObject.DoorTriggerId.Value), States.IsLocked(p.StaticObject.DoorTriggerId.Value)));
+        _gameplay.Objects.Values.Where(obj => obj.Placement.DoorTriggerId.HasValue && _desiredModels.ContainsKey(obj.Reference))
+            .Select(obj =>
+            {
+                var trigger = obj.Placement.DoorTriggerId!.Value;
+                var locked = obj.Replica is not null
+                    ? !_gameplay.Triggers.TryGetValue(trigger, out var state) || (state.State & 0xc000) != 0
+                    : States.IsLocked(trigger);
+                return (obj.Reference, trigger, WorldModelPose.TilePosition(obj.Placement), obj.IsActivated, locked);
+            });
     public bool HasPendingLoads => _loads.Count != 0 || _desiredModels.Keys.Any(id => !_models.ContainsKey(id) && !_failedLoads.Contains(id));
     public bool TryToggleAt(Vector2 worldPosition) => FindInteractiveAt(worldPosition) is { } target && TryToggle(target);
     private bool TryToggle(WorldModelPlacement target) => TryRequestGameplayInteraction(target);
@@ -107,13 +120,15 @@ internal sealed partial class DoorSceneController
     {
         _desiredModels.Clear();
         var removed = false;
-        foreach (var obj in _gameplay.Objects.Values.Where(obj => (obj.IsModelProp || obj.Drop is not null) && (!_gameplay.IsNetwork || obj.Placement.HeightLevelId <= 1)))
+        foreach (var obj in _gameplay.Objects.Values.Where(obj => (obj.IsModelProp || obj.Drop is not null) &&
+            (!_gameplay.IsNetwork || obj.Placement.HeightLevelId <= 1) &&
+            (obj.Replica is not null || obj.Placement.ScriptSurfaceLevel is null || _assets.HasWorldModel(obj.Definition))))
         {
             var identity = (obj.Placement.TypeId, obj.InstanceVersion);
             if (_instances.TryGetValue(obj.Reference, out var before) && before != identity)
             {
                 removed |= _models.Remove(obj.Reference);
-                _doorAnimations.Remove(obj.Reference); _animationStates.Remove(obj.Reference);
+                _doorAnimations.Remove(obj.Reference); _npcAnimations.Remove(obj.Reference); _animationStates.Remove(obj.Reference);
                 _loads.Remove(obj.Reference); _failedLoads.Remove(obj.Reference);
             }
             _instances[obj.Reference] = identity;
@@ -122,7 +137,7 @@ internal sealed partial class DoorSceneController
         foreach (var reference in _instances.Keys.Where(id => !_desiredModels.ContainsKey(id)).ToArray())
         {
             _instances.Remove(reference); _loads.Remove(reference); _failedLoads.Remove(reference);
-            _doorAnimations.Remove(reference); _animationStates.Remove(reference);
+            _doorAnimations.Remove(reference); _npcAnimations.Remove(reference); _animationStates.Remove(reference);
             removed |= _models.Remove(reference);
         }
         if (removed) PublishModels();
@@ -169,7 +184,18 @@ internal sealed partial class DoorSceneController
             var model = WorldSceneModelFactory.Create(placement.StaticObject, placement.Item, mesh, asset.TextureAliases,
                 asset.Model.Diagnostics?.SourceOriginOffset ?? Vector3.Zero, asset.Effects);
             _models[id] = model;
-            if (asset.OpenAnimation is not null || asset.CloseAnimation is not null)
+            if (asset.InitialPose is { } idle && asset.Model.Skin is not null)
+            {
+                var animation = new CharacterAnimationState(asset.Model, new(idle, idle, idle, idle, idle), mesh, null);
+                if (animation.AnimatedMesh is { } animated)
+                {
+                    model.SetAnimatedMesh(animated);
+                    _npcAnimations.Add(id, animation);
+                    var yaw = _gameplay.Objects[id].RotationRadians * (180f / MathF.PI);
+                    EngineLog.WriteLine($"Authored NPC idle: item {placement.Item.ItemIndex}, {idle.Name}, {idle.DurationSeconds:0.###} seconds, model yaw {yaw:0.0} degrees.");
+                }
+            }
+            else if (asset.OpenAnimation is not null || asset.CloseAnimation is not null)
             {
                 var animation = new DoorMotionPlayback(mesh, asset.Model.Skin, asset.OpenAnimation, asset.CloseAnimation);
                 _doorAnimations[id] = animation;
@@ -187,8 +213,13 @@ internal sealed partial class DoorSceneController
     {
         try
         {
-            if (_gameplay.Objects.TryGetValue(placement.StaticObject.StaticId, out var obj) && obj.Drop is not null)
-                return await _assets.LoadDroppedItemModelAsync(obj).ConfigureAwait(false);
+            if (_gameplay.Objects.TryGetValue(placement.StaticObject.StaticId, out var obj))
+            {
+                if (obj.Drop is not null) return await _assets.LoadDroppedItemModelAsync(obj).ConfigureAwait(false);
+                if (obj.IsPresentationOnly && obj.Definition.ModelDesc.IsCreature)
+                    return await _assets.LoadAuthoredNpcModelAsync(obj.Definition,
+                        obj.Placement.ScriptEquipmentTypes ?? []).ConfigureAwait(false);
+            }
             return await _assets.LoadWorldModelAsync(placement.StaticObject.TypeId).ConfigureAwait(false);
         }
         catch (Exception error)
@@ -202,6 +233,19 @@ internal sealed partial class DoorSceneController
         _orderedModels.Clear();
         _orderedModels.AddRange(_models.OrderBy(pair => pair.Key).Select(pair => pair.Value));
         _scene.SetWorldModels(_orderedModels);
+        var overheads = new List<NpcOverheadActor>();
+        foreach (var (reference, model) in _models)
+        {
+            if (!_gameplay.Objects.TryGetValue(reference, out var obj) ||
+                !obj.IsPresentationOnly || obj.Placement.ScriptNpcOverheads is not { } authored) continue;
+            var marker = _gameplay.IsNetwork ? authored.Hosted : authored.Offline;
+            var animal = _assets.CreatureTemplates?.ResolveTemplate(obj.Definition)?.Class == SacredCreatureClass.Animal;
+            overheads.Add(new(reference, model, marker.State, obj.Definition.ModelDesc.HasNpcDialogMarker, animal)
+            {
+                AuthoredDialogIcon = _ => marker.DialogIcon
+            });
+        }
+        _scene.NpcOverheads.AuthoredActors = overheads;
         EngineLog.WriteLine($"World models visible: {_orderedModels.Count}, loading: {_loads.Count}.");
     }
     private void UpdateDoorAnimations(float deltaSeconds)
@@ -215,7 +259,7 @@ internal sealed partial class DoorSceneController
         }
     }
     private WorldModelPlacement? FindInteractiveAt(Vector2 position) => _desiredModels.Values
-        .Where(placement => placement.Item.ModelDesc.IsSelectable &&
+        .Where(placement => _gameplay.Objects.TryGetValue(placement.StaticObject.StaticId, out var obj) && obj.CanInteract &&
             Vector2.DistanceSquared(WorldModelPose.TilePosition(placement.StaticObject), position) <= DoorClickRadiusTiles * DoorClickRadiusTiles)
         .OrderBy(placement => Vector2.DistanceSquared(WorldModelPose.TilePosition(placement.StaticObject), position))
         .Select(placement => (WorldModelPlacement?)placement).FirstOrDefault();

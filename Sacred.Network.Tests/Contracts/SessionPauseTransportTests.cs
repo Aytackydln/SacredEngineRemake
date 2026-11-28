@@ -79,7 +79,7 @@ public sealed class SessionPauseTransportTests
     public void AuthoritativeObjectUpdatesStillApplyWhileSimulationIsPaused()
     {
         var world = new GoldWorldReplica(); Apply(world, Pause(0));
-        Apply(world, PacketCatalog.All.First(row => row.Opcode == 0x16e).Message());
+        Apply(world, PacketCatalog.Get("0x016E base object").Message());
         Assert.IsTrue(world.Objects.ContainsKey(500));
         var revision = world.Revision;
         Apply(world, new(0x167, 0, 0, 0, BitConverter.GetBytes(500u)));

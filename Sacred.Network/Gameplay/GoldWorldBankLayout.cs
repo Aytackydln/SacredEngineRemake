@@ -1,3 +1,5 @@
+using Sacred.Core.GameBin.Scripts;
+
 namespace Sacred.Network.Gameplay;
 
 /// <summary>Host state-bank stream layouts, verified at Gold GameServer 0x4CF6B0..0x4D144D.</summary>
@@ -18,6 +20,9 @@ public static class GoldWorldBankLayout
     public const int RecordVectorsPrefixSize = 24;
     public const int NestedRecordFixedSize = 24;
     public const int RecordVectorElementSize = 44;
+    public const int MercenaryPlacementBankSection = 2;
+    public const int TriggerPatchMapBankSection = 2;
+    public const int DialogAssociationBankSection = 3;
 
     public static int GetSectionCount(ushort opcode) => opcode switch
     {
@@ -45,7 +50,8 @@ public static class GoldWorldBankLayout
         RequireSection(opcode, index);
         if (opcode == Bank1Opcode) return index switch
         {
-            0 => 368, 1 => 8, 2 => 16, 3 => GoldScriptVariableLayout.RecordSize, 4 => 16, 5 => 32, 6 => 20, 7 or 8 => 76, 9 => 12,
+            0 => 368, 1 => 8, MercenaryPlacementBankSection => SacredMercenaryPlacementLayout.Size, 3 => GoldScriptVariableLayout.RecordSize,
+            GoldSectorTriggerPosition.BankSection => GoldSectorTriggerPosition.Size, 5 => 32, 6 => 20, 7 or 8 => 76, 9 => 12,
             _ => throw new ArgumentOutOfRangeException(nameof(index))
         };
         if (opcode == Bank4Opcode) return index switch
@@ -59,7 +65,9 @@ public static class GoldWorldBankLayout
             _ => throw new ArgumentOutOfRangeException(nameof(index))
         } : index switch
         {
-            0 => WordSize, 1 => 292, 2 => 8, 3 => 88, 4 => GoldSectorObjectRestoreLayout.Size, 5 => 88, 6 => 8,
+            0 => WordSize, 1 => 292, TriggerPatchMapBankSection => 8, DialogAssociationBankSection => SacredScriptDialogAssociationLayout.SerializedSize,
+            GoldSectorObjectRestoreLayout.BankSection => GoldSectorObjectRestoreLayout.Size,
+            GoldSectorScriptPatch.BankSection => GoldSectorScriptPatch.Size, 6 => 8,
             _ => throw new ArgumentOutOfRangeException(nameof(index))
         };
     }

@@ -7,6 +7,7 @@ using Sacred.Core.World;
 using Sacred.GameplayHost.Scripting;
 using Sacred.GameplayHost.World;
 using Sacred.Network.Gameplay;
+using Sacred.Particles;
 using Sacred.World.Networking;
 
 namespace Sacred.GameplayHost.Networking;
@@ -26,24 +27,34 @@ public sealed class WorldParticipantSectorExecutor
     private readonly long _session;
     private readonly Dictionary<ushort, WorldScriptSectorEnvironment> _environments = [];
     private GoldSectorWork? _executing;
+    private WorldScriptExecutionFailure? _initializationFailure;
     private bool _initialized;
     private long _functionRevision = -1;
     private WorldParticipantCreatureRequest? _pendingCreature;
     private readonly SacredRegionDefinitions? _regions;
     private readonly SacredRandomSequence _random = new(unchecked((uint)Environment.TickCount));
     private readonly WorldParticipantPopulationCommand _populationCommand;
+    private readonly WorldParticipantSectorTriggers _triggers;
     /// <summary>Gold defaults to 2 when absent; Engine supplies the actual first-contact connection setting.</summary>
     public uint NetworkSpeedSettings { get; init; } = 2;
     public uint RandomSeed { init => _random.Reset(value); }
+    public SacredParticleQuality ParticleQuality { get; set; } = SacredParticleQuality.High;
+    public GoldPlayerStatisticsState? InitialCharacterStatistics { get; init; }
     public int SkippedCreatureEntries { get; private set; }
     public Func<GoldSectorWork, bool>? ApplySectorPatches { get; set; }
     private WorldParticipantAmbientPopulation? _population;
+    private WorldParticipantInitCreatures? _initCreatures;
     public void ConfigurePopulation(WorldCreatureConstructionAssets assets,GoldObjectReferencePool references,
         SacredNetworkWorldBinding world,IGameplayNetworkTransport transport)
     {
         if(_population is not null) return;
         _population=new(assets,references,_replicas,_index,_random,world,transport);
+        if (InitialCharacterStatistics is { } statistics)
+            _initCreatures = new(assets, _index, references, _random, world, _population, statistics, _log);
         PopulateSector=_population.Execute;
+        _entry.HasCallbackEffects = () => _population.EnteredEffects.Count > 0;
+        _entry.CallbackPublicationsComplete = () => _population.Publications.IsComplete;
+        _entry.CanRunCallback = sector => _initCreatures?.CanRunEnteredCallback(_context, sector) != false;
     }
     public WorldParticipantSectorExecutor(GoldWorldReplica replicas, SacredSectorIndex index,
         WorldCampaignScripts scripts, Action<string> log)
@@ -60,7 +71,15 @@ public sealed class WorldParticipantSectorExecutor
         _grid = index.CreateGrid();
         // Received host definitions override the original DefPos baseline. A native zero-count
         // bank preserves existing definitions; startup itself is not rerun here.
-        _context = new(new(), scripts.Functions, scripts.FunctionCode, true, _random.Next) { BeforeCommand = RequireSupportedEffect };
+        _triggers = new(replicas);
+        _context = new(new(), scripts.Functions, scripts.FunctionCode, true, _random.Next)
+        {
+            BeforeCommand = RequireSupportedEffect,
+            LocalPlayerSlot = replicas.LocalPlayerSlot,
+            HasActiveHero = true,
+            WorldTriggers = _triggers,
+            QueueSectorTriggerPatch = _triggers.StagePatch
+        };
         replicas.WorldBanks.Functions.Configure(scripts.Vectors.Span);
         replicas.WorldBanks.Definitions.Configure(WorldScriptDefinitions.Read(File.ReadAllBytes(scripts.Files.DefPosPath))
             .Records.Select(row => SacredScriptDefinition.FromPayload(row.ToPayload())));
@@ -76,6 +95,7 @@ public sealed class WorldParticipantSectorExecutor
     public WorldParticipantRegionRequirement? PendingRegion => IsCurrentSession ? _pendingRegion ?? _entry.PendingRegion : null;
     public WorldParticipantSectorPopulation? PendingPopulation => IsCurrentSession ? _entry.PendingPopulation : null;
     public Func<WorldParticipantSectorPopulation, bool>? PopulateSector { get => _entry.PopulateSector; set => _entry.PopulateSector = value; }
+    public void CompleteInitialAdmission() => _initCreatures = null;
     public string Status { get; private set; } = "waiting for native sector work";
     public bool IsCurrentSession => _session == _replicas.SessionVersion && _replicas.LocalPlayerSlot != 0;
 
@@ -85,6 +105,7 @@ public sealed class WorldParticipantSectorExecutor
         {
             _environments.Clear();
             _executing = null;
+            _initializationFailure = null;
             _pendingCreature = null;
             _pendingRegion = null;
             _entry.Clear();
@@ -139,11 +160,31 @@ public sealed class WorldParticipantSectorExecutor
                     return;
                 }
                 _pendingRegion = null;
-                var invoked = _callbacks.Initialize(sector, cancellationToken);
-                InitializedSectors++;
+                try
+                {
+                    var invoked = _callbacks.Initialize(sector, cancellationToken);
+                    InitializedSectors++;
+                    _log($"Network sector initialization: {sector.Sector}, callback {(invoked ? "executed" : "absent")}; monster maximum {sector.Value.MonsterMaxCount}, levels {sector.Value.MonsterMinLevel}..{sector.Value.MonsterMaxLevel}.");
+                }
+                catch (WorldScriptExecutionFailure error) when (_triggers.HasPending || _initCreatures?.HasPending == true)
+                {
+                    // Native already publishes earlier SetTrigger/Patch effects before reaching a later instruction.
+                    _initializationFailure = error;
+                }
                 _initialized = true;
-                _log($"Network sector initialization: {sector.Sector}, callback {(invoked ? "executed" : "absent")}; monster maximum {sector.Value.MonsterMaxCount}, levels {sector.Value.MonsterMinLevel}..{sector.Value.MonsterMaxLevel}.");
             }
+            if (_initialized && _population is not null && !_triggers.Complete(_population.Publications))
+            {
+                Status = $"sector {source.Id} waiting for trigger grants, publication or terrain patches";
+                return;
+            }
+            if (_initialized && _initCreatures is not null &&
+                !_initCreatures.Complete(_context, sector, queue.Runtime.Flags.GetValueOrDefault(work.Entry.Sector)))
+            {
+                Status = $"sector {source.Id} waiting for Init NPC grants or publication";
+                return;
+            }
+            if (_initializationFailure is { } initializationFailure) throw initializationFailure;
             if (work.ExecuteScripts)
             {
                 var bank = work.PatchBank ?? _replicas.WorldBanks.Current.GetValueOrDefault(GoldWorldBankLayout.Bank3Opcode);
@@ -152,7 +193,7 @@ public sealed class WorldParticipantSectorExecutor
                     Status = $"sector {source.Id} waiting for native population bank";
                     return;
                 }
-                if (!_entry.TryExecute(work, sector, bank, cancellationToken))
+                if (!TryEnterSector(work, sector, bank, cancellationToken))
                 {
                     var pending = PendingRegion?.ToString() ?? PendingPopulation?.ToString() ?? $"sector {source.Id} entry pending";
                     if (Status != pending) _log("Network sector work pending: " + pending + ".");
@@ -180,11 +221,34 @@ public sealed class WorldParticipantSectorExecutor
         }
     }
 
+    private bool TryEnterSector(GoldSectorWork work, WorldScriptSectorEnvironment sector, GoldWorldBankSnapshot bank,
+        CancellationToken cancellationToken)
+    {
+        _context.CurrentSectorRuntimeFlags = _replicas.SectorWork.Runtime.Flags.GetValueOrDefault(work.Entry.Sector);
+        _context.LocalNetworkSpeedSettings = NetworkSpeedSettings;
+        try { return _entry.TryExecute(work, sector, bank, cancellationToken); }
+        finally
+        {
+            _context.CurrentSectorRuntimeFlags = null;
+            _context.LocalNetworkSpeedSettings = null;
+        }
+    }
+
     private void RequireSupportedEffect(SacredScriptCommand command)
     {
         if (command.Opcode == SacredScriptPopulation.Opcode) return;
+        if (_population is not null && _context.IsInitializingSector &&
+            command.Opcode is SacredScriptTriggerOpcodes.SetTrigger or SacredScriptTriggerOpcodes.TriggerPatch)
+        {
+            if (_initCreatures?.HasPending == true)
+                throw new NotSupportedException("Interleaved Init NPCs and triggers require their native publication order.");
+            return;
+        }
+        if (command.Opcode == SacredScriptCommandHeaderLayout.CreateObjectOpcode && _population is not null) return;
         if (command.Opcode == SacredScriptCreateCreature.Opcode)
         {
+            if (_context.IsInitializingSector && _initCreatures is not null) return;
+            if (_context.IsEnteringSector && _initCreatures?.CanCreateEntered(command) == true) return;
             // Gold takes this random draw before decoding even an explicit Facing.
             // The native inclusive range is 0..360 (modulo 361).
             var randomFacing = (ushort)(_random.Next() % 361);
@@ -225,7 +289,24 @@ public sealed class WorldParticipantSectorExecutor
 
     private bool ExecuteWorldCommand(WorldScriptExecutionContext context, SacredScriptCommand command)
     {
+        if (command.Opcode == SacredScriptCreateCreature.Opcode && context.IsInitializingSector && _initCreatures is not null)
+        {
+            _initCreatures.Stage(context, command);
+            return true;
+        }
+        if (command.Opcode == SacredScriptCreateCreature.Opcode && context.IsEnteringSector &&
+            _initCreatures?.CanCreateEntered(command) == true)
+        {
+            _initCreatures.CreateEntered(context, command);
+            return true;
+        }
         if (command.Opcode == SacredScriptCreateCreature.Opcode) return _pendingCreature is null;
+        if (command.Opcode == SacredScriptCommandHeaderLayout.CreateObjectOpcode && _population is not null)
+        {
+            if (_initCreatures?.TryCreateEnteredDoor(context, command) != true)
+                _population.EnteredEffects.Stage(context, command, ParticleQuality);
+            return true;
+        }
         if (command.Opcode != SacredScriptPopulation.Opcode) return false;
         _populationCommand.Execute(context, command, NetworkSpeedSettings);
         return true;

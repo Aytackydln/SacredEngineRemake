@@ -18,6 +18,33 @@ internal sealed class NetworkMovementPublisher(GameServerClientController client
     public string? Error { get; private set; }
     public int SentCount { get; private set; }
 
+    public bool TryRelocate(GoldObjectPosition destination, Vector2 facing)
+    {
+        if (Error is not null || !world.IsCurrentSession || !client.IsWorldApproved ||
+            world.Replicas.Session.IsPaused == true || _send is { IsCompleted: false }) return false;
+        try
+        {
+            _send?.GetAwaiter().GetResult();
+            var actor = world.LocalHero;
+            var facingBits = facing == Vector2.Zero ? actor.FacingBits ?? actor.BaseState.Word28 :
+                SacredNetworkFacing.FromTileDirection(facing);
+            var message = GoldObjectPositionCodec.Create(world.PlayerSlot, world.PlayerSlot, destination, facingBits);
+            _send = client.SendOwnedMovementAsync(message);
+            world.Replicas.Apply(GoldGameEventDecoder.Decode(message));
+            _started = false;
+            _elapsed = 0;
+            _lastFacing = facingBits;
+            SentCount++;
+            return true;
+        }
+        catch (Exception error)
+        {
+            Error = error.Message;
+            EngineLog.WriteLine("Network relocation failed: " + Error);
+            return false;
+        }
+    }
+
     public void Update(Vector2 position, Vector2 target, Vector2 facing, bool moving, bool walking, float deltaSeconds)
     {
         if (Error is not null || !world.IsCurrentSession || !client.IsWorldApproved || world.Replicas.Session.IsPaused == true) return;

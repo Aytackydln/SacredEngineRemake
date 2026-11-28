@@ -64,6 +64,12 @@ internal static class WorldScriptDefinitionHandlers
                         throw new NotSupportedException("SetTrigger publication requires its compared sector-initialization scope.");
                     context.WorldTriggers.Create(creation, context.IsExecutingStartup ? null :
                         checked((byte)(context.LocalPlayerSlot ?? throw new InvalidDataException("Sector trigger publication needs the actual owner."))));
+                    if (context.CreatureWorld is WorldScriptCreatureWorld world)
+                    {
+                        var reference = context.WorldTriggers.Find(creation.Name) ??
+                            throw new InvalidDataException("SetTrigger lost its registered trigger name.");
+                        world.Resources.RegisterTrigger(creation.Name, reference);
+                    }
                     // Gold 0x49655B clears the live name buffer across the following
                     // variable suffix. The supported registry limits names to 63 bytes.
                     if (creation.Name.Length < 64) WorldScriptVariableCallerEffects.EstablishZero(context);
@@ -77,6 +83,8 @@ internal static class WorldScriptDefinitionHandlers
                     if (context.WorldTriggers is null)
                         throw new InvalidDataException("TriggerPatch requires world registration and the appropriate startup/live tile mutation handler.");
                     if (context.IsExecutingStartup) context.WorldTriggers.Patch(patch, null);
+                    else if (context.IsInitializingSector && context.QueueSectorTriggerPatch is { } queuePatch)
+                        queuePatch(context, patch);
                     else
                     {
                         if (!context.IsInitializingSector || context.WorldTriggers is not WorldScriptTriggerRegistry registry ||

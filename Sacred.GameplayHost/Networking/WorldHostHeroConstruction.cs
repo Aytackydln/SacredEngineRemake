@@ -26,10 +26,13 @@ public sealed class WorldHostHeroConstruction
         => (Template, Actor, RandomSeed, Clock, Factory, Counter) = (template, actor, seed, clock, factory, counter);
     internal WorldCreatureInitialFactory Factory { get; }
     private ItemsPakEntry Descriptor { get; init; }
-    private WorldCreatureScalarResultAssets ScalarResults { get; init; } = null!;
+    internal WorldCreatureScalarResultAssets ScalarResults { get; private init; } = null!;
+    internal SacredObjectTemplateArchive ObjectTemplates { get; private init; } = null!;
+    internal CreaturePakArchive CreatureTemplates { get; private init; } = null!;
     private uint Difficulty { get; init; }
     private WorldHostHeroValueAssets? _valueAssets;
     private SacredEquipmentGenerationData? _equipmentAssets;
+    internal SacredEquipmentGenerationData? EquipmentAssets => _equipmentAssets;
     public WorldHostHeroModelResources? ModelResources { get; private set; }
     public WorldHostHeroAnimation? Animation { get; private set; }
     public WorldHostHeroBindPose? BindPose { get; private set; }
@@ -42,6 +45,7 @@ public sealed class WorldHostHeroConstruction
     public bool SavedItemsRestored { get; private set; }
     public bool SavedItemPostLoadCompleted { get; private set; }
     public WorldHostSavedInventoryBinding? InventoryBinding { get; private set; }
+    internal bool PrimaryInventoryModeCleared { get; private set; }
     private GoldObjectReferencePool References { get; init; } = null!;
     public SacredCreatureTemplate Template { get; }
     public WorldCreatureInitialActor Actor { get; private set; }
@@ -79,10 +83,10 @@ public sealed class WorldHostHeroConstruction
         var request = SacredSavedAnimationRequest.Read(saved.PhysicalData);
         if (request.RequiresActivation && ModelResources is not { IsInvalidated: false })
             throw new InvalidOperationException("Host physical activation requires its original loaded model and saved numeric motion.");
-        var actor = WorldCreatureSavedPhysicalImport.Restore(Actor, saved.PhysicalData,
+        var actor = WorldCreatureSavedPhysicalImport.RestoreWithDefaults(Actor, saved.PhysicalData,
             ModelResources?.RootLocalOffset, ModelResources?.SavedAnimation.PlaybackSpeedMultiplier ?? 1,
             BalanceBinArchive.Load(Path.Combine(installation, "bin", "Balance.bin")).MovementScale,
-            WorldStartupEffectProjection.ComparedGold);
+            WorldStartupEffectProjection.ComparedGold, EquipmentFactory);
         var physical = actor.RestoredPhysical!;
         var animation = request.RequiresActivation ? new WorldHostHeroAnimation(ModelResources!, physical.LoopCount, physical.PlaybackSpeed) : null;
         // All native rules and the real pose backend must succeed before the
@@ -109,7 +113,7 @@ public sealed class WorldHostHeroConstruction
         if (SavedItemsRestored) return;
         var data = _equipmentAssets ??= SacredEquipmentGenerationData.Load(installation);
         WorldEquipmentSavedCharacterImport.Restore(plan, data,
-            References, EquipmentFactory, Clock / 1000.0);
+            References, EquipmentFactory, Clock / 1000.0, Actor.ConstructorHelmetReference);
         SavedItemsRestored = true;
     }
 
@@ -118,7 +122,7 @@ public sealed class WorldHostHeroConstruction
         if (IsInvalidated || !SavedItemsRestored || _equipmentAssets is null)
             throw new InvalidOperationException("C2 item normalization requires this lifetime's actual saved objects.");
         if (SavedItemPostLoadCompleted) return;
-        WorldEquipmentSavedPostLoad.Complete(EquipmentFactory, _equipmentAssets);
+        WorldEquipmentSavedPostLoad.Complete(EquipmentFactory, _equipmentAssets, Actor.ConstructorHelmetReference);
         SavedItemPostLoadCompleted = true;
     }
 
@@ -127,8 +131,8 @@ public sealed class WorldHostHeroConstruction
         if (IsInvalidated || !SavedItemPostLoadCompleted || _equipmentAssets?.EquipmentDefaults is not { } defaults)
             throw new InvalidOperationException("C2 binding requires this lifetime's normalized objects and original default definitions.");
         if (InventoryBinding is not null) return;
-        if (_valueAssets is null || _valueAssets.InventoryMode.RequiresTransition(Actor.Base.ObjectType))
-            throw new NotSupportedException("C2 requires its original separate inventory-mode action before this actor can bind.");
+        if (_valueAssets is null)
+            throw new InvalidOperationException("C2 binding requires the original inventory-mode definitions.");
         if (EquipmentFactory.Items.Values.Any(item => (item.Physical.Base.Flags & 2) == 0))
             throw new NotSupportedException("C2 placed-item retirement requires its original world-manager effects before binding.");
         var index = 0;
@@ -140,11 +144,14 @@ public sealed class WorldHostHeroConstruction
         }
         var actor = WorldCreatureSavedEquipmentReferences.Bind(Actor, plan.References, EquipmentFactory.Items);
         var inventories = WorldHostSavedInventoryBinding.Prepare(plan, actor, EquipmentFactory.Items);
+        var clearMode = _valueAssets.InventoryMode.RequiresTransition(actor.Base.ObjectType);
+        if (clearMode) inventories = inventories.ClearPrimaryVampireMode();
         // Both graphs validate before any current actor/item state is changed.
         Factory.Update(actor);
         inventories.Commit(EquipmentFactory.Items);
         Actor = actor;
         InventoryBinding = inventories;
+        PrimaryInventoryModeCleared = clearMode;
     }
 
     internal void ReactivateBodyModel()
@@ -219,7 +226,10 @@ public sealed class WorldHostHeroConstruction
     {
         if (IsInvalidated) throw new InvalidOperationException("C0 post-load requires the current hero lifetime.");
         if (Actor.HeroPostLoadCompleted) return;
-        if (_valueAssets is null || EquipmentFactory.Items.Count != 0)
+        var defaultReference = Actor.ConstructorHelmetReference;
+        if (_valueAssets is null || EquipmentFactory.Items.Count != (defaultReference == 0 ? 0 : 1) ||
+            (defaultReference != 0 && (!EquipmentFactory.Items.TryGetValue(defaultReference, out var helmet) ||
+                helmet.Node.Active || helmet.SavedState is not null)))
             throw new InvalidOperationException("C0 post-load must precede saved item construction on this restored factory lifetime.");
         var actor = WorldCreatureHeroPostLoad.Apply(Actor, Template, ScalarResults, _valueAssets.Arts, _valueAssets.PostLoad, Difficulty);
         Factory.Update(actor);
@@ -242,7 +252,8 @@ public sealed class WorldHostHeroConstruction
         InventoryBinding = inventories;
     }
 
-    internal static WorldHostHeroConstruction Prepare(WorldHostSavedCharacterSource source, byte slot, uint difficulty, GoldObjectReferencePool references)
+    internal static WorldHostHeroConstruction Prepare(WorldHostSavedCharacterSource source, byte slot, uint difficulty,
+        GoldObjectReferencePool references, SacredEquipmentDefaultDefinitions defaults)
     {
         var resource = source.Records.Hero.Creature.BaseState.Resource;
         var items = SacredObjectTemplateArchive.Load(source.Installation);
@@ -256,12 +267,14 @@ public sealed class WorldHostHeroConstruction
         var scalarResults = WorldCreatureScalarResultAssets.Load(source.Installation);
         var factory = new WorldCreatureInitialFactory(scalarResults,
             SacredCreatureConstructionDefinitions.Load(source.Installation), references, counter, new SacredRandomSequence(seed), slot, difficulty);
-        var actor = factory.CreateHero(template, items.GetItem(resource), clock, clock / 1000.0,
-            SacredEquipmentDefaultDefinitions.Load(source.Installation));
+        var equipment = new WorldEquipmentInitialFactory(references, counter, factory.Activation, slot);
+        var actor = factory.CreateHeroWithDefaults(template, items.GetItem(resource), clock, clock / 1000.0,
+            defaults, items, equipment);
         return new(template, actor, seed, clock, factory, counter)
         {
-            Descriptor = items.GetItem(resource), ScalarResults = scalarResults, Difficulty = difficulty, References = references,
-            EquipmentFactory = new(references, counter, factory.Activation, slot)
+            Descriptor = items.GetItem(resource), ScalarResults = scalarResults, ObjectTemplates = items,
+            CreatureTemplates = creatures, Difficulty = difficulty, References = references,
+            EquipmentFactory = equipment
         };
     }
 }

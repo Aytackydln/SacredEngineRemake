@@ -8,6 +8,7 @@ namespace Sacred.Core.GameBin.Scripts;
 [StructLayout(LayoutKind.Explicit, Pack = 1, Size = SerializedSize)]
 public readonly struct SacredScriptDialogLayout
 {
+    public const int BankSection = 0;
     public const int SerializedSize = 80;
     public const int NameOffset = 4;
     public const int NameLength = 64;

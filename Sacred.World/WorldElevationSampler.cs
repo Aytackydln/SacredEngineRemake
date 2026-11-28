@@ -25,6 +25,24 @@ public sealed class WorldElevationSampler(WorldStreamer worldStreamer)
     public float SampleHeightOrZero(Vector2 worldPosition) =>
         SampleOrZero(worldPosition).Height;
 
+    public static float HeightAt(IEnumerable<Sector> sectors, Vector2 position, IndoorTileGroup? floor = null)
+    {
+        var tileX = (int)MathF.Floor(position.X);
+        var tileY = (int)MathF.Floor(position.Y);
+        var x = position.X - tileX;
+        var y = position.Y - tileY;
+        if (floor is { Elevation: { } elevation } && floor.TryGetLocalTile(tileX, tileY, out var indoorX, out var indoorY))
+            return floor.BaseHeight + SampleTile(elevation[indoorX, indoorY], x, y) * WorldHeightPerSample;
+        foreach (var sector in sectors)
+        {
+            var localX = tileX - sector.Coord.X * Sector.TileCount;
+            var localY = tileY - sector.Coord.Y * Sector.TileCount;
+            if ((uint)localX < Sector.TileCount && (uint)localY < Sector.TileCount)
+                return SampleTile(sector.Elevation[localX, localY], x, y) * WorldHeightPerSample;
+        }
+        return 0;
+    }
+
     public bool TrySampleHeight(Vector2 worldPosition, out float height)
     {
         var found = TrySample(worldPosition, out var sample);

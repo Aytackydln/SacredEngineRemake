@@ -1,3 +1,5 @@
+using Sacred.Assets.Executable;
+using Sacred.Assets.GameBin.Balance;
 using Sacred.Assets.Paks.Weapon;
 using Sacred.Assets.World;
 using Sacred.Core.GameBin.Scripts;
@@ -33,10 +35,11 @@ internal static class WorldHostStartupPreparation
         }
         var restoreSource = activeHero is null ? null : WorldHostSectorRestoreSource.FromFreshWorld(request!);
         var source = SacredWorldTriggerArchive.Load(Path.Combine(installation, "World", "Triggers.PAK"));
-        var sectorIndex = SacredSectorIndex.Read(Path.Combine(installation, "World", "sectors.keyx"));
-        var sectors = sectorIndex.CreateGrid();
+        var sectorIndex = activeHero?.Terrain.SectorIndex ?? SacredSectorIndex.Read(Path.Combine(installation, "World", "sectors.keyx"));
+        var mercenaryPlacements = SacredMercenaryPlacementArchive.ReadResolved(Path.Combine(installation, "bin", "merc.bin"), sectorIndex);
+        var sectors = activeHero?.Terrain.SectorGrid ?? sectorIndex.CreateGrid();
         var triggers = new WorldScriptTriggerRegistry(source, replicas.TriggerReferences, sectors);
-        var templates = SacredObjectTemplateArchive.Load(installation);
+        var templates = activeHero?.Hero.ObjectTemplates ?? SacredObjectTemplateArchive.Load(installation);
         var objects = activeHero is null
             ? new WorldScriptObjectWorld(templates, references, sectors, triggers, slot, 0, hasActiveHero: false)
             : new WorldScriptObjectWorld(templates, references, sectors, triggers, slot, activeHero.Counter, hasActiveHero: true);
@@ -47,7 +50,7 @@ internal static class WorldHostStartupPreparation
             AutomaticLevelInputs = automaticLevels is null ? null : automaticLevels.Read,
             EnteredAutomaticLevelInputs = automaticLevels is null ? null : automaticLevels.ReadEntered,
             EnteredPlayerCount = () => replicas.Session.Lobby.Control.Roster.NativePlayerCount };
-        objects.Creatures = new(WorldScriptCreatureAssets.Load(installation, templates, sectorIndex), references,
+        objects.Creatures = new(WorldScriptCreatureAssets.Load(installation, templates, sectorIndex, activeHero?.Hero), references,
             objects.AllocationCounter, runtime,
             activeHero?.Random ?? new SacredRandomSequence(unchecked((uint)Environment.TickCount)), log, activeHero);
         if (activeHero is not null) log($"Host startup player count: {runtime.Players?.ToString() ?? "unknown; complete current roster required"}.");
@@ -55,9 +58,18 @@ internal static class WorldHostStartupPreparation
         WorldScriptExecutionContext state;
         try { state = WorldScriptStartupInspection.Run(scripts, log, cancellationToken, triggers, objects); }
         finally { automaticLevels?.EndStartup(); }
+        if (state.StartupCompleted) restoreSource?.CaptureDeferredContainers(objects, triggers);
         if (automaticLevels is not null) state.PostStartup.EnterBoundActorScope = automaticLevels.BeginCampaign;
+        var populationDefinitions = scripts.PopulationDefinitions;
+        var populationBalance = scripts.PopulationBalance;
         return new(state, triggers, objects,
             WorldScriptStartupDependencies.InspectCreature(installation, scripts, state, templates, log))
-        { SectorRestoreSource = restoreSource };
+        {
+            SectorRestoreSource = restoreSource, MercenaryPlacements = mercenaryPlacements,
+            SectorIndex = sectorIndex, SectorGrid = sectors,
+            AmbientPopulation = new(() => SacredAmbientPopulationDefinitions.Load(installation)),
+            PopulationDefinitions = new(() => populationDefinitions ?? SacredPopulationDefinitions.Load(installation)),
+            PopulationBalance = new(() => populationBalance ?? PopulationBalanceBinReader.Load(Path.Combine(installation, "bin", "Balance.bin")))
+        };
     }
 }

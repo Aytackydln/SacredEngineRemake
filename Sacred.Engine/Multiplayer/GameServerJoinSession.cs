@@ -12,6 +12,7 @@ using Sacred.GameplayHost;
 using Sacred.GameplayHost.Networking;
 using Sacred.Network.Admission;
 using Sacred.Network.Gameplay;
+using Sacred.Particles;
 using Sacred.World.Networking;
 
 namespace Sacred.Engine.Multiplayer;
@@ -38,6 +39,7 @@ internal sealed class GameServerJoinSession
         if (_sectorWork is not null) _sectorWork.ApplySectorPatches = world.TryApplySectorPatches;
     }
     public string? SectorScriptSelection { get; init; }
+    public SacredParticleQuality ParticleQuality { get; set; } = SacredParticleQuality.High;
     public string SectorWorkStatus => _sectorWork?.Status ?? "sector executor not loaded";
     private int _phase;
     private DateTime _lastAdvance = DateTime.UtcNow;
@@ -46,7 +48,7 @@ internal sealed class GameServerJoinSession
     public GoldConnectionMode ConnectionMode { get; }
 
     public GameServerJoinSession(GameServerClientController client, string folder, string endpoint, int selection)
-        : this(client, folder, endpoint, selection, GoldConnectionMode.LanHighBandwidth) { }
+        : this(client, folder, endpoint, selection, GoldConnectionMode.LowBandwidth) { }
 
     public GameServerJoinSession(GameServerClientController client, string folder, string endpoint, int selection, GoldConnectionMode connectionMode)
     {
@@ -80,12 +82,19 @@ internal sealed class GameServerJoinSession
             if (_scriptLoad is { IsCompleted: true } scripts && _sectorWork is null && _client.WorldReplicas.LocalPlayerSlot != 0)
             {
                 _sectorWork = new(_client.WorldReplicas, _data.Sectors, scripts.GetAwaiter().GetResult(), EngineLog.WriteLine)
-                    { NetworkSpeedSettings = _data.Contact.ConnectionSpeed };
+                {
+                    NetworkSpeedSettings = _data.Contact.ConnectionSpeed,
+                    InitialCharacterStatistics = GoldPlayerStatisticsState.FromSavedCharacter(_data.Source)
+                };
                 if (_patchWorld is not null) _sectorWork.ApplySectorPatches = _patchWorld.TryApplySectorPatches;
             }
-            if(_sectorWork is not null && _patchWorld is not null && _constructionLoad is {IsCompleted:true} construction)
-                _sectorWork.ConfigurePopulation(construction.GetAwaiter().GetResult(),_client.ObjectReferences,_patchWorld,_client);
-            _sectorWork?.Update();
+            if (_sectorWork is not null && _patchWorld is not null && _constructionLoad is { IsCompleted: true } construction)
+            {
+                _sectorWork.ConfigurePopulation(construction.GetAwaiter().GetResult(), _client.ObjectReferences, _patchWorld, _client);
+                _sectorWork.ParticleQuality = ParticleQuality;
+                if (_patchWorld.TerrainError is { } terrainError) throw new InvalidDataException(terrainError);
+                if (_patchWorld.TerrainSettled) _sectorWork.Update();
+            }
             if (_phase == 6) return;
             if (_client.WorldReplicas.SectorWork.FailedCount != 0)
                 throw new InvalidOperationException(_client.WorldReplicas.SectorWork.Work.Values.First(work => work.State == GoldSectorWorkState.Failed).Error);
@@ -112,7 +121,7 @@ internal sealed class GameServerJoinSession
                     break;
                 case 1 when _client.IsAssignedFirstHost:
                     _hostJoin = _client.BeginFirstHostJoin(WorldHostSavedCharacterSource.ReadSelected(_folder, _selection));
-                    Advance(7, "uploading the minimal first-host world");
+                    Advance(7, "initializing and uploading the first-host world");
                     break;
                 case 1 when _client.PlayerSlot != 0 && _client.GrantedReferenceCount >= _data.Source.Objects.Records.ToArray().Count(record=>!record.IsEmpty):
                     _client.EndHostAdmissionTracking();
@@ -138,6 +147,7 @@ internal sealed class GameServerJoinSession
                     break;
                 case 5 when _ready!.IsCompleted:
                     _ready.GetAwaiter().GetResult();
+                    _sectorWork?.CompleteInitialAdmission();
                     _client.RetainPublishedStartupStatistics();
                     if (_client.IsMinimalHostApproved) _client.TrackFirstHostSectorInterest(_data.Sectors);
                     Advance(6, _client.IsMinimalHostApproved

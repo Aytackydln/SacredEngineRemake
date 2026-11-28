@@ -27,6 +27,7 @@ public readonly struct SacredWorldTriggerRecordLayout
     /// <summary>Bits 0x04/0x40 select callback activation; 0x80 enables publication.
     /// See Gold 0x415F00/0x416280 and the serialized SacredWorldTriggerLayout.</summary>
     [FieldOffset(4)] public readonly ushort Flags;
+    /// <summary>For an authored building trigger, the parent record ID in Static.pak.</summary>
     [FieldOffset(6)] public readonly uint Referent;
     /// <summary>0x4000 is the transition lock; 0x8000 suppresses activation/ordinary clearing.</summary>
     [FieldOffset(10)] public readonly ushort State;

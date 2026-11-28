@@ -29,6 +29,8 @@ public static class GoldCreatureStateLayout
     public const int Word200Offset = 217;
     /// <summary>Native +200 bit 0 qualifies an owned creature for multiplayer team hostility (423870).</summary>
     public const uint PlayerControlledFlag = 1;
+    /// <summary>Native +200 bit 5 marks unnamed peaceful entry actors for bandwidth-sensitive ownership.</summary>
+    public const uint AmbientOwnershipFlag = 0x20;
     /// <summary>Native +200 bit 28 makes unlinked, unowned animals hostile (42370C).</summary>
     public const uint UnlinkedAnimalHostilityFlag = 0x10000000;
     /// <summary>Native +200 bit 18 skips the damage reaction control (Gold 53588F).</summary>

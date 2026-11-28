@@ -41,8 +41,12 @@ public sealed class SacredCombatArtSkillTimers
             if (!requiredSkills.Contains(skill)) continue;
             var entry = BinaryPrimitives.ReadUInt32LittleEndian(native.At(table + (uint)(skill - 1) * 4, 4));
             var code = native.At(entry, 1100);
-            if (!code.StartsWith<byte>([0xF6,0xDA,0xA1])) continue; // Other bodies require their own scalar/UI contract.
-            var curveBase = BinaryPrimitives.ReadUInt32LittleEndian(code[9..]);
+            // The same timer dispatcher can load limit/base before testing the
+            // description flag, or test the flag before loading the curve.
+            var curveOffset = code.StartsWith<byte>([0xF6,0xDA,0xA1]) ? 9 :
+                code.StartsWith<byte>([0x8B,0x0D]) && code[6] == 0xA1 && code[11..].StartsWith<byte>([0xF6,0xDA,0x1B,0xD2]) ? 7 : 0;
+            if (curveOffset == 0) continue; // Other bodies require their own scalar/UI contract.
+            var curveBase = BinaryPrimitives.ReadUInt32LittleEndian(code[curveOffset..]);
             var stores = new List<(int Offset, uint Value)>();
             var cast = false;
             var terminated = false;
@@ -63,7 +67,7 @@ public sealed class SacredCombatArtSkillTimers
                          instruction.StartsWith<byte>([0x23,0xD3]) || instruction.StartsWith<byte>([0x8B,0xCD])) cursor += 2;
                 else if (instruction[0] is 0xA1 or 0x68) cursor += 5;
                 else if (instruction.StartsWith<byte>([0x8B,0x0D]) || instruction.StartsWith<byte>([0x8B,0x15]) || instruction.StartsWith<byte>([0x81,0xE6])) cursor += 6;
-                else if (instruction.StartsWith<byte>([0x8D,0x94,0x24])) cursor += 7;
+                else if (instruction.StartsWith<byte>([0x8D,0x94,0x24]) || instruction.StartsWith<byte>([0x8D,0x8C,0x24])) cursor += 7;
                 else if (instruction[0] is >= 0x50 and <= 0x57) cursor++;
                 else throw new InvalidDataException($"Unknown original direct art-family instruction for skill {skill} at {entry + cursor:X}.");
             }

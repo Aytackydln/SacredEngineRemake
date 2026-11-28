@@ -49,6 +49,7 @@ public static class WorldScriptStartupInspection
                     if (!context!.IsExecutingStartup) throw new NotSupportedException("Entered quest hero needs its current startup scope.");
                     creatures.PrepareEnteredQuestHero(number);
                 } }, WorldTriggers = triggers, ObjectWorld = objects, CreatureWorld = creatures, LocalPlayerSlot = creatures?.LocalPlayerSlot, HasActiveHero = objects?.HasActiveHero, ResourceText = creatures?.ResourceText, MapIcons = creatures?.MapIcons, ScriptRegions = creatures?.ScriptRegions, Mouseovers = creatures?.Mouseovers, Hideouts = creatures?.Hideouts };
+        if (context.HasActiveHero == true) context.Registrations.LoadAuthored(scripts.Dialogs);
         log($"Network startup execution: {scripts.Files.Name}; {context.Definitions.Records.Count} authored definitions, {context.Functions.Count} functions loaded.");
         try { new WorldScriptExecutor(context).ExecuteStartup(scripts.StartupCode, cancellationToken); }
         catch (WorldScriptExecutionFailure failure) { log($"Network startup blocked: {failure.Message}"); }
@@ -65,7 +66,7 @@ public static class WorldScriptStartupInspection
         log($"  Local script GUI requests: {context.LocalGuiRequests.Count}; ordered submissions retained privately, presentation delivery pending.");
         log($"  Deferred object states: {context.DeferredObjectStates.Records.Count}; private save/replay compared, target open/lock effects pending; not bank-2 callback rows.");
         log($"  Ordered object/NPC callbacks: {context.ObjectCallbacks.Records.Count}; registration is separate from invocation.");
-        log($"  Executed 80-byte registrations: {context.Registrations.Count} (includes native reserved entry zero).");
+        log($"  Runtime 80-byte dialog registrations: {context.Registrations.Count} (includes native reserved entry zero).");
         log($"  Dialog associations: {context.DialogAssociations.Records.Count}; {context.DialogAssociations.Records.Count(row => !row.HasCompleteBytes)} rows lack raw caller bytes. Explicit normalized bank-3 section-5 serialization uses the audited 14-byte constructor layout; full banks remain pending.");
         log($"  Equipment pools: {context.EquipmentPools.EntryCount} retained entries, {context.EquipmentPools.DeclarationCount} executed declarations, peak {context.EquipmentPools.PeakEntryCount}; post-StartCode reload {(context.EquipmentPoolReload is null ? "absent" : "configured")}.");
         if (context.MapIcons is { } mapIcons) log($"  Prepared startup map icons: {mapIcons.Records.Count}; retained privately for complete world-bank upload.");

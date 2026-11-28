@@ -5,15 +5,27 @@ using Sacred.Core.Runtime;
 
 namespace Sacred.Core.Pak.Weapon;
 
-/// <summary>Ordinary Gold 0x5D3AB0 price/requirement calculation, before any embedded
-/// socket records exist. Returns price, as native does; the outer caller stores it.
-/// Books, currency and merged socket-record pricing require their separate paths.</summary>
+/// <summary>Gold 0x5D3AB0 ordinary item price and requirements. Returns price
+/// for the outer caller to store. Books and currency use separate paths.</summary>
 public static class SacredEquipmentPricing
 {
     public static uint CalculateOrdinary(Span<byte> instance, SacredEquipmentPriceContext context,
         SacredEquipmentPricingBalance balance,
         SacredEquipmentGenerationBalance generation, SacredEquipmentBonusBalance curves,
-        SacredEquipmentNormalizationBalance factors, SacredEquipmentSocketBalance sockets, SacredX87Precision precision = SacredX87Precision.Extended)
+        SacredEquipmentNormalizationBalance factors, SacredEquipmentSocketBalance sockets, SacredX87Precision precision = SacredX87Precision.Extended) =>
+        Calculate(instance, context, balance, generation, curves, factors, sockets, precision, [], null);
+
+    /// <summary>Post-load calculation on the parent and its private embedded records.</summary>
+    public static uint CalculateWithEmbeddedRecords(Span<byte> instance, SacredEquipmentPriceContext context,
+        SacredEquipmentGenerationTuning tuning, IReadOnlyList<byte[]> embeddedRecords,
+        Func<uint, SacredEquipmentPriceContext> embeddedContext, SacredX87Precision precision) =>
+        Calculate(instance, context, tuning.Pricing, tuning.Levels, tuning.Bonuses, tuning.Normalization,
+            tuning.Sockets, precision, embeddedRecords, embeddedContext);
+
+    private static uint Calculate(Span<byte> instance, SacredEquipmentPriceContext context, SacredEquipmentPricingBalance balance,
+        SacredEquipmentGenerationBalance generation, SacredEquipmentBonusBalance curves, SacredEquipmentNormalizationBalance factors,
+        SacredEquipmentSocketBalance sockets, SacredX87Precision precision, IReadOnlyList<byte[]> embeddedRecords,
+        Func<uint, SacredEquipmentPriceContext>? embeddedContext)
     {
         if (instance.Length != SacredEquipmentInstanceLayout.Size) throw new ArgumentException("Expected 130-byte item values.", nameof(instance));
         if (context.Category == SacredItemCategory.Book) throw new InvalidOperationException("Book pricing requires the native shared/default price path.");
@@ -28,6 +40,27 @@ public static class SacredEquipmentPricing
             minimumDamage = unchecked(minimumDamage + (uint)S(instance, 28 + i * 2));
             maximumDamage = unchecked(maximumDamage + (uint)S(instance, 36 + i * 2));
             protectionTotal = unchecked(protectionTotal + (uint)S(instance, 50 + i * 2));
+        }
+        byte highestEmbeddedLevel = 0;
+        for (var index = 0; index < embeddedRecords.Count; index++)
+        {
+            var record = embeddedRecords[index].AsSpan();
+            SacredEquipmentDamageBounds.Normalize(record);
+            // 5BE9E0 folds parent socket types 3 and 4 into the same category.
+            var socketKind = index < 8 ? instance[12 + index] : 0;
+            var socketStrength = socketKind switch { 1 => 1, 2 => 3, 3 or 4 => 9, _ => 0 };
+            var scale = fp.Add(1, fp.Multiply(record[129] + socketStrength, .01f));
+            for (var element = 0; element < 4; element++)
+            {
+                maximumDamage = SubtractSocketContribution(maximumDamage, S(record, 36 + element * 2), scale, fp);
+                minimumDamage = SubtractSocketContribution(minimumDamage, S(record, 28 + element * 2), scale, fp);
+                protectionTotal = SubtractSocketContribution(protectionTotal, S(record, 50 + element * 2), scale, fp);
+            }
+            BinaryPrimitives.WriteUInt32LittleEndian(record[4..], BinaryPrimitives.ReadUInt32LittleEndian(record[4..]) & 0x7fffffffu);
+            var resource = BinaryPrimitives.ReadUInt32LittleEndian(record);
+            // The recursive native call writes the requirements but its returned price is discarded.
+            _ = CalculateOrdinary(record, embeddedContext!(resource), balance, generation, curves, factors, sockets, precision);
+            highestEmbeddedLevel = Math.Max(highestEmbeddedLevel, record[25]);
         }
         var averageDamage = (float)(minimumDamage == 0 ? maximumDamage : fp.Multiply(unchecked(minimumDamage + maximumDamage), .5d));
         // Native 0x5D4108..0x5D419A accumulates physical/fire/poison/magic
@@ -93,12 +126,21 @@ public static class SacredEquipmentPricing
         if (context.ClearClassRestrictions) flags &= 0xFFFFFFC0;
         if (context.ClearLevelAndSkillRequirements) { instance[20] = 0; instance[26] = 0; }
         instance.Slice(21, 4).Clear();
-        var requirement = unchecked((byte)Truncate(Math.Max(1, fp.Subtract(fp.Multiply(instance[25] + 9, generation.LevelScale), 8.5d))));
-        instance[20] = requirement;
-        if (!initialized && instance[122] != 0) instance[122] = requirement;
+        if (!initialized && instance[122] != 0) instance[122] = MinimumLevel(instance[25], generation.LevelScale, fp);
+        instance[25] = Math.Max(instance[25], highestEmbeddedLevel);
+        instance[20] = MinimumLevel(instance[25], generation.LevelScale, fp);
         BinaryPrimitives.WriteUInt32LittleEndian(instance[4..], flags | 0x80000000);
         return result;
     }
+
+    private static uint SubtractSocketContribution(uint total, short amount, double scale, SacredResultArithmetic fp)
+    {
+        var contribution = unchecked((uint)(short)Truncate(fp.Multiply(amount, scale)));
+        return contribution > total ? 0 : total - contribution;
+    }
+
+    private static byte MinimumLevel(byte level, float scale, SacredResultArithmetic fp) =>
+        unchecked((byte)Truncate(Math.Max(1, fp.Subtract(fp.Multiply(level + 9, scale), 8.5d))));
 
     private static short S(ReadOnlySpan<byte> bytes, int offset) => BinaryPrimitives.ReadInt16LittleEndian(bytes[offset..]);
     internal static uint Truncate(double value) => !double.IsFinite(value) || value >= 9223372036854775808d || value < -9223372036854775808d

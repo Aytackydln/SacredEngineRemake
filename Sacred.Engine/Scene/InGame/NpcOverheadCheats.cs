@@ -28,7 +28,7 @@ internal sealed partial class InGameScene
         }
         var state = _scene.NpcOverheads;
         state.ShowStates = state.ShowStatesOverride ?? (!_window.Input.UiWantsKeyboard && _window.Input.IsDown(VirtualKey.Alt));
-        message = $"NPC overheads: {state.ArtworkStatus}; {state.Actors.Count} received actor instances; {state.DrawnIcons} icons drawn ({state.DrawnGoldenIcons} golden); ALT states {state.ShowStates}, control {state.ShowStatesOverride?.ToString() ?? "keyboard"}";
+        message = $"NPC overheads: {state.ArtworkStatus}; {state.Actors.Count} received actor instances, {state.AuthoredActors.Count} authored; {state.DrawnIcons} icons drawn ({state.DrawnGoldenIcons} golden); ALT states {state.ShowStates}, control {state.ShowStatesOverride?.ToString() ?? "keyboard"}";
         message += $"; glow layers {state.DrawnGlowLayers}, animation clock {state.AnimationMilliseconds} ms";
         if (_networkPresentation?.Conversations is { } conversations)
             message += $"; conversations {conversations.ReceivedCount}, local states {conversations.States.Count}, waiting for animation/speed {conversations.NeedsAnimationCount}, waiting for AI {conversations.NeedsAiResumeCount}";

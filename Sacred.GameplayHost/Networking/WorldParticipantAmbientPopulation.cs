@@ -1,6 +1,7 @@
 using Sacred.Core.Runtime;
 using Sacred.Core.World;
 using Sacred.Core.World.Sector;
+using Sacred.GameplayHost.Scripting;
 using Sacred.GameplayHost.World;
 using Sacred.Network.Gameplay;
 using Sacred.World.Networking;
@@ -19,7 +20,11 @@ public sealed class WorldParticipantAmbientPopulation
     private readonly SacredRandomSequence _random;
     private readonly SacredNetworkWorldBinding _world;
     private readonly WorldParticipantPublications _publications;
+    internal WorldParticipantPublications Publications => _publications;
+    internal WorldObjectAllocationCounter AllocationCounter => _factory.AllocationCounter;
     private readonly WorldAmbientCreatureFactory _factory;
+    private readonly WorldParticipantDeferredContainers _containers;
+    internal WorldParticipantEnteredEffects EnteredEffects { get; }
     private WorldParticipantSectorPopulation? _request;
     private Task<IReadOnlyDictionary<SectorCoord, Sector>>? _load;
     private IReadOnlyDictionary<SectorCoord, Sector>? _terrain;
@@ -33,11 +38,12 @@ public sealed class WorldParticipantAmbientPopulation
         _grid = index.CreateGrid();
         _publications = new(transport, replicas);
         _factory = new(assets, references, replicas, _grid, random, _publications);
+        _containers = new(assets, references, replicas, world, _publications, _factory);
+        EnteredEffects = new(assets, references, world, _publications, _factory);
     }
     public bool Execute(WorldParticipantSectorPopulation request)
     {
         if (!_world.IsCurrentSession) throw new InvalidOperationException("Population belongs to a retired world session.");
-        if (request.RestoredObjects.Count != 0) throw new InvalidDataException("Stored sector objects require native restoration and publication.");
         if (!ReferenceEquals(_request, request))
         {
             if (_request is not null && !_publications.IsComplete) throw new InvalidOperationException("Population cannot overtake preceding sends.");
@@ -49,10 +55,13 @@ public sealed class WorldParticipantAmbientPopulation
         var environment = request.Environment ?? throw new InvalidDataException("Population requires its executed sector environment.");
         if (!_generated)
         {
+            var containers = _containers.Prepare(request);
+            if (containers is null) return false;
             // Preflight uses a private RNG copy. It validates every constructor and
             // counts the exact reservations before the live sequence changes.
-            var planned = 0; var preview = new SacredRandomSequence(_random.State);
-            Scan(preview, (type, _, _) => { _factory.Validate(type); planned++; for (var i = 0; i < 4; i++) _ = preview.Next(); });
+            var ambientCount = 0; var preview = new SacredRandomSequence(_random.State);
+            Scan(preview, (type, _, _) => { _factory.Validate(type); ambientCount++; for (var i = 0; i < 4; i++) _ = preview.Next(); });
+            var planned = EnteredEffects.Count + ambientCount + containers.Count;
             if (_references.Available < planned)
             {
                 if (_requestedAtIssued != _references.Issued)
@@ -68,9 +77,12 @@ public sealed class WorldParticipantAmbientPopulation
                 _requestedAtIssued = _references.Issued;
                 _publications.Send(GoldReferenceCodec.CreateRequest(1000, _replicas.LocalPlayerSlot));
             }
+            var enteredEffects = EnteredEffects.Count;
+            EnteredEffects.Publish();
             Scan(_random, _factory.Create);
+            _containers.Publish(containers);
             _generated = true;
-            Console.WriteLine($"Network ambient population: sector {request.Sector}, {planned} creatures created; waiting for publication.");
+            Console.WriteLine($"Network sector population: sector {request.Sector}, {enteredEffects} entered effects, {ambientCount} creatures and {containers.Count} restored containers. Waiting for publication.");
         }
         return _publications.IsComplete;
 

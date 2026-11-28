@@ -1,11 +1,14 @@
 using System.Buffers.Binary;
 using System.Text.Json;
+using System.Runtime.InteropServices;
 using Sacred.Assets.Executable;
 using Sacred.Assets.Paks.Creature;
 using Sacred.Core.Pax.Hero.Objects;
 using Sacred.GameplayHost.Runtime;
 using Sacred.GameplayHost.Scripting;
 using Sacred.Core.Pak.Creature;
+using Sacred.Core.Pak.Items;
+using Sacred.GameplayHost.Equipment;
 using Sacred.Network.Gameplay;
 using System.Numerics;
 
@@ -91,7 +94,57 @@ internal static class HostHeroValueImportChecks
                     catch (NotSupportedException) { checks++; }
                 }
         }
+        using var defaultValues = Read("native-host-hero-default-values");
+        using var defaultPostLoad = Read("native-host-hero-default-post-load");
+        using var defaultConstruction = Read("native-host-hero-defaults");
+        var defaultData = defaultValues.RootElement;
+        var saved = SacredSavedCreature.FromPayload(Convert.FromHexString(defaultData.GetProperty("source_hex").GetString()!),
+            defaultData.GetProperty("format_version").GetByte());
+        Convert.FromHexString(defaultData.GetProperty("template_hex").GetString()!).CopyTo(archive, CreaturePakHeaderLayout.Size);
+        var heroTemplate = CreaturePakArchive.Parse(archive).Entries[0];
+        var constructor = defaultConstruction.RootElement.GetProperty("cases").EnumerateArray()
+            .First(row => row.GetProperty("type").GetUInt32() == heroTemplate.ItemType && row.GetProperty("owner").GetByte() == 1);
+        var actor = Initial(Convert.FromHexString(constructor.GetProperty("actor_hex").GetString()!));
+        var helmetType = constructor.GetProperty("default_type").GetUInt16();
+        var helmetReference = constructor.GetProperty("default_ref").GetUInt32();
+        var helmetSlot = constructor.GetProperty("default_slot").GetInt32();
+        var helmetTemplate = new ItemsPakEntry(new(helmetType, 0, 128, 0), MemoryMarshal.Read<ItemsPakEntryModelDescLayout>(
+            Convert.FromHexString(constructor.GetProperty("default_descriptor_hex").GetString()!)), "");
+        var pool = new GoldObjectReferencePool();
+        pool.Apply(GoldReferenceBatch.FromPayload(BitConverter.GetBytes(helmetReference)));
+        var queue = new WorldObjectActivationQueue();
+        var equipment = new WorldEquipmentInitialFactory(pool, new WorldObjectAllocationCounter(1), queue, actor.Base.Owner);
+        var helmet = equipment.Create(helmetTemplate, Convert.FromHexString(constructor.GetProperty("default_values_hex").GetString()!), 0, true);
+        queue.DeactivateInitial(helmet.Node);
+        actor.EquipmentReferences[helmetSlot] = helmetReference;
+        var helmetBefore = helmet.Physical.Base;
+        var loaded = WorldCreatureSavedPhysicalImport.RestoreWithDefaults(actor, saved.PhysicalData, Vector3.Zero, 1, 1,
+            WorldStartupEffectProjection.ComparedGold, equipment);
+        var artTimers = new SacredCreatureArtTimerInputs(Enumerable.Range(0, saved.Values.Count22).Select(index => saved.Values.GetRecord22(index).ToArray()),
+            timers, SacredCombatArtSkillTimers.Read(image, balance, saved.Values.Block08.Slice(28, 8).ToArray().ToHashSet()));
+        var imported = WorldCreatureSavedValueImport.Restore(loaded, saved, heroTemplate, assets, profiles, artTimers, 1);
+        CompareDefault(imported, defaultData);
+        var nativePostLoad = defaultPostLoad.RootElement;
+        var rules = SacredHostHeroPostLoadDefinitions.Read(Convert.FromHexString(nativePostLoad.GetProperty("class_code_hex").GetString()!));
+        var completed = WorldCreatureHeroPostLoad.Apply(imported, heroTemplate, assets, artTimers, rules, 1);
+        CompareDefault(completed, nativePostLoad.GetProperty("cases")[0]);
+        Check(completed.ConstructorHelmetReference == helmetReference && ReferenceEquals(equipment.Items[helmetReference], helmet) &&
+            helmet.Physical.Base == helmetBefore && !helmet.Node.Active && loaded.EquipmentReferences[helmetSlot] == helmetReference,
+            "constructor helmet survives the file reader and C0 post-load without occupying the new equipment slots");
         return checks;
+
+        void CompareDefault(WorldCreatureInitialActor result, JsonElement proof)
+        {
+            var expected = Convert.FromHexString(proof.GetProperty("actor_hex").GetString()!);
+            var expectedArts = Convert.FromHexString(proof.GetProperty("arts_hex").GetString()!);
+            var actualArts = result.RestoredCreature!.CombatArts.SelectMany(row => row).ToArray();
+            Check(result.Component.Values.AsSpan().SequenceEqual(expected.AsSpan(0x3b0, 238)), "constructor-default hero scalar import");
+            Check(result.Component.Health.AsSpan().SequenceEqual(expected.AsSpan(0x4d0, 24)), "constructor-default hero health import");
+            Check(actualArts.SequenceEqual(expectedArts), "constructor-default hero art timers");
+            Check(result.EquipmentReferences.All(reference => reference == 0) && result.RestoredCreature.PendingEquipmentReferences
+                .Select((reference, index) => reference == Word(expected, 0x1a4 + index * 4)).All(matches => matches), "file equipment references replace the constructor slots");
+            Check(ReferenceEquals(result.Node, actor.Node), "constructor-default hero retains the original node");
+        }
         JsonDocument Read(string name) => JsonDocument.Parse(File.ReadAllText(Path.Combine(root, "docs/game-server/evidence/" + name + ".json")));
         void Check(bool pass, string reason) { if (!pass) throw new InvalidDataException("HostHeroValueImport: " + reason); checks++; }
     }

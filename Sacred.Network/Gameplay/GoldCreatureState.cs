@@ -47,6 +47,16 @@ public sealed class GoldCreatureState
     public byte Byte2B6 => _payload[GoldCreatureStateLayout.Byte2B6Offset];
     public ushort Word2B7 => Short(GoldCreatureStateLayout.Word2B7Offset);
     public ReadOnlySpan<byte> Block2B9 => _payload.AsSpan(GoldCreatureStateLayout.Block2B9Offset, GoldCreatureStateLayout.Block2B9Size);
+    /// <summary>Logical position captured by CreateNPC before later movement changes the base position.</summary>
+    public GoldObjectPosition ScriptInitialPosition
+    {
+        get
+        {
+            const int offset = GoldCreatureStateLayout.ScriptInitialPositionOffset;
+            return new(unchecked((int)Word(offset + 4)), unchecked((int)Word(offset + 8)),
+                _payload[offset + 12], Short(offset));
+        }
+    }
     public uint Word2C9 => Word(GoldCreatureStateLayout.Word2C9Offset);
     public float AnimationSpeedMultiplier => BitConverter.UInt32BitsToSingle(Word2C9);
     public ReadOnlySpan<byte> Block2ED => _payload.AsSpan(GoldCreatureStateLayout.Block2EDOffset, GoldCreatureStateLayout.Block2EDSize);

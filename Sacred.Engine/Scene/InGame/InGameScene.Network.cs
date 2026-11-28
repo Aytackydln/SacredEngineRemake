@@ -110,9 +110,9 @@ internal sealed partial class InGameScene
                     _scene.Portraits.Party.Clear();
                     _inputController.SuspendGameplayInput();
                     Teleport(world.LocalPosition);
-                    _scene.Indoor.ActiveGroup = null; // The currently supported network actor surface is outdoor zero.
                     _doors.BindGameplayWorld(_networkPresentation.GameplayObjects);
-                    if (_networkClient is { } client) _networkMovement = new(_camera, world, _worldStreamer, client, _window.Input, _doors)
+                    _inventoryInput.WeaponSlotSelected = SelectNetworkWeapon;
+                    if (_networkClient is { } client) _networkMovement = new(_camera, world, _worldStreamer, client, _window.Input, _doors, _worldArchive, _scene.Indoor)
                     { ControllerInteractionPressed = _inputController.ControllerInteractionPressed };
                     EngineLog.WriteLine($"Network scene bound: player {world.PlayerSlot}, {world.Sectors.Count} authored sectors, {world.WorldObjects.Count()} world replicas; local movement awaits native sending.");
                 }
@@ -125,6 +125,8 @@ internal sealed partial class InGameScene
         {
             _doors.BindGameplayWorld(null);
             view.Dispose(); _networkPresentation = null;
+            _inventoryInput.WeaponSlotSelected = null;
+            _weaponSwitch = null;
             _networkMovement?.Stop(); _networkMovement = null;
             _window.SetHandCursor(false);
             if (_offlinePlayerModel is { } previous) _scene.SetModel(0,previous);
@@ -160,13 +162,14 @@ internal sealed partial class InGameScene
             EngineLog.WriteLine("Network scene detached: session ended.");
             return;
         }
+        UpdateNetworkWeaponSwitch(view);
         view.LocalLocomotionScale = 1;
         if (_networkMovement is null || !view.LocalModelReady || !view.World.CanNavigateSector(view.World.LocalHero.BaseState.Sector) || NetworkConsoleWalkActive)
         {
             if (NetworkConsoleWalkActive) _networkMovement?.Stop();
             else _networkMovement?.Suspend();
             var position=view.World.LocalPosition;
-            var height=view.World.OutdoorHeight(view.World.LocalHero.BaseState);
+            var height = _networkMovement?.SynchronizeFloor(position) ?? view.World.OutdoorHeight(view.World.LocalHero.BaseState);
             _camera.CenterOnTile(position.X,position.Y);
             _camera.SetSurfaceHeight(height);
             _scene.Debug.ActorTerrainHeight=height;
@@ -181,6 +184,7 @@ internal sealed partial class InGameScene
             if (!allowMovementInput || _scene.EscapeMenu!.IsOpen) _networkMovement.Stop();
             _networkMovement.Update(_window.Input, Renderer.RenderWidth, Renderer.RenderHeight, Renderer.OutputToRender,
                 deltaSeconds, allowMovementInput && !_scene.EscapeMenu!.IsOpen && !_window.Input.UiWantsKeyboard);
+            _scene.Debug.ActorTerrainHeight = _networkMovement.SynchronizeFloor(_camera.WorldCenter);
             view.LocalLocomotionScale = _camera.LocomotionAnimationSpeed;
         }
         _window.SetHandCursor(_networkMovement?.HasObjectHover == true);

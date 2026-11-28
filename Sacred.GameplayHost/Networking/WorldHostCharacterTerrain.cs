@@ -22,6 +22,8 @@ public sealed class WorldHostCharacterTerrain
     private readonly WorldCreatureSectorMembership _membership = new();
     private WorldScriptStartupTerrain? _startup;
     public bool IsInvalidated { get; private set; }
+    internal SacredSectorIndex SectorIndex => _sectors;
+    internal SacredSectorGrid SectorGrid => _grid;
     public int LoadedSectorCount { get { RequireCurrent(); return _tiles.Retained.Count; } }
 
     internal WorldHostCharacterTerrain(string installation, WorldHostHeroConstruction hero)

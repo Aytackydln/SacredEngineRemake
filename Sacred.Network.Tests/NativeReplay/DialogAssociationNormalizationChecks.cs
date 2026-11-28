@@ -2,6 +2,7 @@ using System.Buffers.Binary;
 using System.Text.Json;
 using Sacred.Core.GameBin.Scripts;
 using Sacred.GameplayHost.Scripting;
+using Sacred.Network.Gameplay;
 
 internal static class DialogAssociationNormalizationChecks
 {
@@ -12,7 +13,8 @@ internal static class DialogAssociationNormalizationChecks
         var body = context.DialogAssociations.WriteNormalizedBankSection();
         // Focused one-section transport fixture, not a generated host world bank.
         var payload = new byte[40 + body.Length];
-        BinaryPrimitives.WriteUInt32LittleEndian(payload.AsSpan(5 * 4), (uint)context.DialogAssociations.Records.Count);
+        BinaryPrimitives.WriteUInt32LittleEndian(payload.AsSpan(GoldWorldBankLayout.DialogAssociationBankSection * sizeof(uint)),
+            (uint)context.DialogAssociations.Records.Count);
         body.CopyTo(payload, 40);
         return payload;
     }
@@ -29,7 +31,7 @@ internal static class DialogAssociationNormalizationChecks
             Check(!row.HasCompleteBytes, "normalization does not invent raw provenance");
             try { row.ToPayload(); throw new Exception("Unknown raw bytes serialized"); } catch (InvalidDataException) { checks++; }
             Compare(row.ToNormalizedPayload(), canonical, "explicit canonical row");
-            Compare(context.DialogAssociations.WriteNormalizedBankSection(), Bytes(sample, "canonical_wire_hex"), "original bank-3 section-5 writer after declared normalization");
+            Compare(context.DialogAssociations.WriteNormalizedBankSection(), Bytes(sample, "canonical_wire_hex"), "original bank-3 section-3 writer after declared normalization");
             for (var i = 0; i < 88; i++) Check(canonical[i] == (SacredScriptDialogAssociationLayout.IsConstructorWrittenByte(i) ? raw[i] : 0), "only unwritten bytes normalized");
             var imported = WorldScriptDialogAssociation.FromPayload(raw);
             Compare(imported.ToNormalizedPayload(), canonical, "same explicit normalization for imported rows");

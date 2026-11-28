@@ -45,6 +45,15 @@ public sealed class SacredSavedInventory
     public uint GetScrollWord(int index) => U32(Offset(index, ScrollCount, _scrollCountOffset + 4, 4));
     public byte[] ToPayload() => _payload.ToArray();
 
+    public SacredSavedInventory WithoutVampireMode()
+    {
+        if ((Flags & SacredSavedInventoryLayout.VampireModeFlag) == 0) return this;
+        var payload = ToPayload();
+        BinaryPrimitives.WriteUInt16LittleEndian(payload.AsSpan(SacredSavedInventoryLayout.FlagsOffset),
+            (ushort)(Flags & ~SacredSavedInventoryLayout.VampireModeFlag));
+        return new(payload, QuestCount, ScrollCount, _scrollCountOffset, SerializedSize);
+    }
+
     public static SacredSavedInventory FromPayload(ReadOnlySpan<byte> payload)
     {
         if (payload.Length < SacredSavedInventoryLayout.MinimumSize) throw new InvalidDataException("Truncated Gold inventory.");

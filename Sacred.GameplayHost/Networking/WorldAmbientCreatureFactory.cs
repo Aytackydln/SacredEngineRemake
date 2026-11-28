@@ -12,7 +12,12 @@ namespace Sacred.GameplayHost.Networking;
 public sealed class WorldAmbientCreatureFactory(WorldCreatureConstructionAssets assets, GoldObjectReferencePool references,
     GoldWorldReplica replicas, SacredSectorGrid sectors, SacredRandomSequence random, WorldParticipantPublications publications)
 {
-    private byte _allocationCounter;
+    internal WorldObjectAllocationCounter AllocationCounter { get; } = new();
+    internal byte NextAllocationCounter()
+    {
+        AllocationCounter.BeginAllocation();
+        return AllocationCounter.Value;
+    }
     public void Validate(uint type)
     {
         if (!assets.Items.TryGetValue(type, out var item) || item.ModelDesc.Category != SacredItemCategory.Creature)
@@ -40,7 +45,7 @@ public sealed class WorldAmbientCreatureFactory(WorldCreatureConstructionAssets 
         var y = SacredWorldCoordinates.TileCenterToWorld(tileY);
         var sector = checked((ushort)sectors.GetSector(tileX, tileY));
         if (sector == 0) throw new InvalidDataException("Ambient creature has no original sector.");
-        var basis = new GoldObjectBaseState(reference, type, objectFlags, sector, x, y, 0, 0, 0, unchecked(++_allocationCounter), replicas.LocalPlayerSlot, 0);
+        var basis = new GoldObjectBaseState(reference, type, objectFlags, sector, x, y, 0, 0, 0, NextAllocationCounter(), replicas.LocalPlayerSlot, 0);
         var physical = GoldPhysicalConstructionWriter.Write(basis, GoldPhysicalFacing.ToDirection(BitConverter.SingleToUInt32Bits(item.ModelDesc.Angle3D)));
         var progression = template is null ? new WorldCreatureProgression(type) : new WorldCreatureProgression(template);
         var creature = GoldCreatureConstructionWriter.Write(physical, progression.Write(0x16F),

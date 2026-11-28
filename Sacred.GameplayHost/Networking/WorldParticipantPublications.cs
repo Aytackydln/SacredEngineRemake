@@ -27,13 +27,17 @@ public sealed class WorldParticipantPublications(IGameplayNetworkTransport trans
         if (message.Sender != replicas.LocalPlayerSlot || message.Origin != replicas.LocalPlayerSlot)
             throw new InvalidOperationException("World publication requires this participant's identity.");
         var retained = message with { Payload = message.Payload.ToArray() };
-        if (applyLocally) replicas.Apply(GoldGameEventDecoder.Decode(retained));
+        if (applyLocally)
+        {
+            var entry = GoldGameEventDecoder.Decode(retained);
+            replicas.Apply(entry);
+            if (entry is GoldObjectEvent) PublishedObjects++;
+        }
         _completion = SendAfter(_completion, retained);
         // A disconnect can retire this producer before the next update polls it.
         // Keep the original failure on the chain while observing it in that case too.
         _ = _completion.ContinueWith(static failed => { _ = failed.Exception; }, CancellationToken.None,
             TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
-        if (applyLocally) PublishedObjects++;
     }
     private async Task SendAfter(Task previous, GoldMessage message)
     {

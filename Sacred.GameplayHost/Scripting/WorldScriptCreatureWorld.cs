@@ -17,7 +17,7 @@ namespace Sacred.GameplayHost.Scripting;
 /// Loaded sectors use the compared positioned factory and original indoor grids.
 /// Supported ordinary commands retain complete publication buffers;
 /// unresolved special branches still fail without granting complete campaign upload.</summary>
-public sealed class WorldScriptCreatureWorld : IWorldScriptCreatureWorld, IWorldScriptEquipmentWorld, IWorldScriptCreatureStateWorld, IWorldScriptObjectStateWorld, IWorldScriptCreatureAttributeWorld, IWorldScriptCreatureHealthWorld
+public sealed partial class WorldScriptCreatureWorld : IWorldScriptCreatureWorld, IWorldScriptEquipmentWorld, IWorldScriptCreatureStateWorld, IWorldScriptObjectStateWorld, IWorldScriptCreatureAttributeWorld, IWorldScriptCreatureHealthWorld
 {
     private readonly WorldScriptCreatureAssets _assets;
     private readonly WorldScriptCreatureRuntime _runtime;
@@ -49,7 +49,8 @@ public sealed class WorldScriptCreatureWorld : IWorldScriptCreatureWorld, IWorld
         ObjectStateCommands = new(this,log);
         EquipmentCommands = new(this, assets, runtime, log);
         if (activeHero is not null) Terrain = activeHero.Terrain.BeginStartup(this, assets, log);
-        else if (assets.ReadOutdoorTiles is { } readTiles && !runtime.Owned && runtime.Players == 0)
+        else if (assets.ReadOutdoorTiles is { } readTiles && !runtime.Owned &&
+            (runtime.Players == 0 || runtime.RequireParticipantInitialization is not null))
             Terrain = new(this,assets,readTiles,log);
         if (Terrain is { } terrain && assets.Equipment?.Naming?.Resources is { } resources)
         {
@@ -61,7 +62,9 @@ public sealed class WorldScriptCreatureWorld : IWorldScriptCreatureWorld, IWorld
             { PrepareCurrentValues = activeHero is null ? null : PrepareObjectValues,
                 PrepareWeaponValues = activeHero is null ? null : PrepareInitialWeapon };
         if (assets.FixedEffects is { } effects && runtime.EffectProjection is { } projection)
-            Effects = new(effects,projection,references,counter,Factory.Activation,random,runtime,_grid,log) { MagicPrison = assets.MagicPrison, BubblePrison = assets.BubblePrison };
+            Effects = new(effects,projection,references,counter,Factory.Activation,random,runtime,_grid,log)
+            { MagicPrison = assets.MagicPrison, BubblePrison = assets.BubblePrison,
+                EnteredSmoke = assets.EnteredSmoke, EnteredSmallFire = assets.EnteredSmallFire };
         Prepared = _prepared.AsReadOnly();
     }
     public WorldScriptRegions ScriptRegions { get; }
@@ -157,34 +160,75 @@ public sealed class WorldScriptCreatureWorld : IWorldScriptCreatureWorld, IWorld
         WorldScriptCreatureBlueprint blueprint, WorldScriptSectorEnvironment environment)
     {
         var creation = blueprint.Creation;
-        if (!context.Multiplayer || context.HasActiveHero != true || _activeHero is null ||
+        if (!context.Multiplayer || context.HasActiveHero != true ||
+            (_activeHero is null && _runtime.RequireParticipantInitialization is null) ||
             context.CurrentSectorRuntimeFlags is not { } flags || (flags & GoldSectorEntryRuntime.EnteredFlag) == 0 ||
             _runtime.EnteredAutomaticLevelInputs is null || _runtime.EnteredPlayerCount?.Invoke() is null ||
             _runtime.Difficulty != 1 || _assets.Results.StartupPrecision != SacredX87Precision.Single)
             throw new NotSupportedException("Entered NPC requires the actual initial multiplayer hero, statistics, player count and entered-sector runtime.");
-        _activeHero.RequireCurrent();
-        if (!creation.HasExplicitBehavior || creation.Behavior != 0x4000 || creation.Aggression != -1 ||
-            creation.ConstructionFlags != 0 || creation.Flag2B7Mask08Input != -1 || creation.Group != 0 ||
+        _activeHero?.RequireCurrent();
+        _runtime.RequireParticipantInitialization?.Invoke(environment);
+        var trader = creation.ConstructionFlags == 4;
+        var ambient = IsEnteredAmbientCreature(blueprint);
+        var supportedExplicit = creation.HasExplicitBehavior && creation.Aggression == -1 &&
+            (trader ? creation.Behavior == 0 : creation.ConstructionFlags == 0 && creation.Behavior == 0x4000);
+        if ((!supportedExplicit && !ambient) ||
+            creation.Flag2B7Mask08Input != -1 || creation.Group != 0 ||
             creation.AssignedLevelInput != 0 || creation.LevelInput != 0 || creation.PackedSpell != 0 ||
             creation.DialogSelection is not null || creation.CallbackName is not null || creation.SeeCallbackName is not null ||
             blueprint.Template.Class is SacredCreatureClass.Hero or SacredCreatureClass.Horse ||
             WorldScriptCreatureResourceNames.Resolve(creation.Name, Resources, ResourceText) != GoldScriptResourceLayout.UnnamedResource)
-            throw new NotSupportedException("Entered NPC requires its compared unnamed ordinary mercenary construction profile.");
-        if (_assets.Equipment is null || _assets.EquipmentSlots is null || _assets.AutomaticLevelDefinitions is null ||
-            blueprint.Equipment.Count != 2 || blueprint.Equipment[0].ModelDesc.Category != SacredItemCategory.Shield ||
-            blueprint.Equipment[1].ModelDesc.Category != SacredItemCategory.Weapon)
-            throw new NotSupportedException("Entered NPC requires its original Shield and Weapon hand equipment definitions.");
+            throw new NotSupportedException("Entered NPC requires its compared unnamed ambient, mercenary or trader construction profile.");
+        if (_assets.Equipment is null || _assets.AutomaticLevelDefinitions is null)
+            throw new NotSupportedException("Entered NPC requires its original equipped-result and automatic-level definitions.");
+        if (trader)
+        {
+            if (blueprint.Equipment.Count != 0 || _assets.Services is not { TraderFlags: not 0 })
+                throw new NotSupportedException("Entered trader requires its original merchant definitions and empty equipment.");
+        }
+        else if (!ambient)
+        {
+            var handEquipment = blueprint.Equipment.Count switch
+            {
+                1 => blueprint.Equipment[0].ModelDesc.Category == SacredItemCategory.Weapon,
+                2 => (blueprint.Equipment[0].ModelDesc.Category, blueprint.Equipment[1].ModelDesc.Category) is
+                    (SacredItemCategory.Shield, SacredItemCategory.Weapon) or (SacredItemCategory.Weapon, SacredItemCategory.Shield),
+                _ => false
+            };
+            if (_assets.EquipmentSlots is null || !handEquipment)
+                throw new NotSupportedException("Entered mercenary requires its original weapon and optional shield definitions.");
+        }
         foreach (var descriptor in blueprint.Equipment)
             RequireEquipment(blueprint, descriptor);
         var position = WorldScriptCreaturePlacement.Resolve(creation, _grid, _assets.Results.StartupPrecision);
         if (position is not { } resolved || resolved.Sector != environment.Sector ||
-            Terrain is not { } terrain || !terrain.Tiles.IsLoaded(resolved.Sector))
+            Terrain is not { } terrain ||
+            (_runtime.RequireParticipantInitialization is null && !terrain.Tiles.IsLoaded(resolved.Sector)))
             throw new NotSupportedException("Entered NPC requires its original position on the same loaded callback sector.");
         var plan = terrain.PreparePlacement(context, resolved);
-        if (plan.Position.Surface != 0 || plan.StaticSurfaceReference != 0 || plan.TriggerReference != 0)
+        var groundPlacement = plan.Position.Surface == 0 && plan.StaticSurfaceReference == 0 && plan.TriggerReference == 0;
+        if (trader || ambient)
+        {
+            if (!groundPlacement && (plan.Position.Surface == 0 || plan.StaticSurfaceReference == 0 || plan.TriggerReference == 0))
+                throw new NotSupportedException("Entered NPC requires its ground tile or its resolved indoor floor and loaded parent trigger.");
+        }
+        else if (!groundPlacement)
             throw new NotSupportedException("Entered NPC requires its compared outdoor placement without a floor trigger.");
         _ = _references.PeekAvailable(1 + blueprint.Equipment.Count);
         return plan;
+    }
+
+    private static bool IsEnteredAmbientCreature(WorldScriptCreatureBlueprint blueprint)
+    {
+        var creation = blueprint.Creation;
+        if (blueprint.Equipment.Count != 0 || creation.HasExplicitBehavior || creation.ConstructionFlags != 0 || creation.Aggression > 0)
+            return false;
+        return blueprint.Template.Class switch
+        {
+            SacredCreatureClass.Animal => creation.Behavior is 0x10 or 0x20 or 0x40,
+            SacredCreatureClass.Human or SacredCreatureClass.Npc => creation.Behavior is 8 or 0x400 or 0x8000,
+            _ => false
+        };
     }
 
     internal void PrepareEnteredCreature(WorldScriptExecutionContext context, SacredScriptCommand command,
@@ -199,7 +243,8 @@ public sealed class WorldScriptCreatureWorld : IWorldScriptCreatureWorld, IWorld
     public void Create(WorldScriptExecutionContext context, SacredScriptCommand command)
     {
         var entered = context.IsEnteringSector;
-        if (!entered)
+        var initializing = context.IsInitializingSector;
+        if (!entered && !initializing)
         {
             if (context.HasActiveHero == true) _ = _runtime.RequirePlayerCount();
             if (!context.IsExecutingStartup && !(context.IsInitializingRegion && context.Multiplayer && context.HasActiveHero == false))
@@ -207,7 +252,7 @@ public sealed class WorldScriptCreatureWorld : IWorldScriptCreatureWorld, IWorld
         }
         // The native facing draw precedes decoding, even for an early return
         // or an explicit heading.
-        var randomFacing = (ushort)(Random.Next() % 361);
+        var randomFacing = SacredStartupHeading.SampleDegrees(Random);
         if (entered)
         {
             if (context.Multiplayer && context.LocalNetworkSpeedSettings is { } setting &&
@@ -217,8 +262,8 @@ public sealed class WorldScriptCreatureWorld : IWorldScriptCreatureWorld, IWorld
         var blueprint = WorldScriptCreatureBlueprint.Read(context, command, _assets.Objects, _assets.Creatures);
         var enteredPlan = entered ? PrepareEnteredCreature(context, blueprint, context.CurrentSector ??
             throw new InvalidOperationException("Entered NPC needs its executing sector.")) : null;
-        var runtime = entered ? _runtime with { Players = _runtime.EnteredPlayerCount!() } : _runtime;
-        if (entered) _ = runtime.RequirePlayerCount();
+        var initPlan = initializing ? PrepareInitPlacement(context, blueprint) : null;
+        var runtime = entered || initializing ? _runtime with { Players = _runtime.EnteredPlayerCount!() } : _runtime;
         var creation = blueprint.Creation;
         if (!context.IsExecutingStartup && (creation.ConstructionFlags & 0x20) != 0)
             throw new NotSupportedException("Region HorseMerchant construction requires its additional dialog publication lifecycle.");
@@ -251,7 +296,7 @@ public sealed class WorldScriptCreatureWorld : IWorldScriptCreatureWorld, IWorld
             sectorMaximumLevel=0; // Zero assigned/absent-hero levels do not use it; automatic requests use the current snapshot's cap.
         else
             throw new NotSupportedException($"CreateNPC needs its original sector-zero level context or missing KEYX entry: {position.Value.X},{position.Value.Y}, surface {position.Value.Surface}, sector {position.Value.Sector}; source {creation.PlacementInput}.");
-        var loadedPlacement=enteredPlan ?? (Terrain?.Tiles.IsLoaded(position.Value.Sector)==true
+        var loadedPlacement=enteredPlan ?? initPlan ?? (Terrain?.Tiles.IsLoaded(position.Value.Sector)==true
             ? Terrain.PreparePlacement(context,position.Value) : null);
         // 0x62373A initializes fresh sector runtime +30 to zero. KEYX +1CC
         // is copied into +2E and cannot establish tile-data readiness.
@@ -263,6 +308,11 @@ public sealed class WorldScriptCreatureWorld : IWorldScriptCreatureWorld, IWorld
         {
             actor = WorldCreatureAmbientPlacement.Place(actor, enteredPlan);
             Terrain!.Membership.RegisterAmbient(actor, context.CurrentSectorRuntimeFlags!.Value);
+        }
+        else if (initPlan is not null)
+        {
+            actor = WorldCreatureLoadedPlacement.PlaceActive(actor, initPlan);
+            Terrain!.Membership.Move(actor.Base.ObjectReference, 0, actor.Base.Sector);
         }
         else actor = loadedPlacement is null ? WorldCreatureScriptPlacement.PlaceDormant(actor,position.Value,Factory.Activation)
             : Terrain!.Place(actor,loadedPlacement);
@@ -279,7 +329,10 @@ public sealed class WorldScriptCreatureWorld : IWorldScriptCreatureWorld, IWorld
             context.ObjectCallbacks.RegisterCreatureSee(actor.Base.ObjectReference, seen, creation.CallbackName);
             behavior |= 0x400000;
         }
-        actor = WorldCreatureScriptControl.Apply(actor, behavior, creation.Aggression, creation.Flag2B7Mask08Input);
+        var enteredAmbient = entered && IsEnteredAmbientCreature(blueprint);
+        // A peaceful animal keeps its constructor relation class when the entered hero is present.
+        actor = WorldCreatureScriptControl.Apply(actor, behavior,
+            enteredAmbient && blueprint.Template.Class == SacredCreatureClass.Animal ? -1 : creation.Aggression, creation.Flag2B7Mask08Input);
         Factory.Update(actor); pending.Actor = actor; pending.Stage = "behavior initialized";
         if (resource is not (0 or uint.MaxValue))
         {
@@ -322,9 +375,10 @@ public sealed class WorldScriptCreatureWorld : IWorldScriptCreatureWorld, IWorld
             Factory.Update(actor); pending.Actor = actor; pending.Stage = "equipment installed";
             _log($"Startup NPC equipment installed: actor {actor.Base.ObjectReference}, item ref {equipment.Physical.Base.ObjectReference}, parent {equipment.Physical.AttachmentParent}; actor calculation and placed serialization pending.");
         }
-        // 0x485022 sets the owned caller's high bit before the equipped result
-        // and serialization. Explicit behavior skips the subsequent name gate.
+        // Gold sets the entered flag before final results. The peaceful unnamed
+        // entry branch at 0x48502E also marks the native ambient ownership bit.
         if (entered) actor = actor with { Base = actor.Base with { Flags = actor.Base.Flags | 0x80000000u } };
+        if (enteredAmbient) actor = actor with { RuntimeFlags = actor.RuntimeFlags | GoldCreatureStateLayout.AmbientOwnershipFlag };
         actor = WorldCreatureEquippedResults.Apply(actor, blueprint.Template, _assets.Results,
             _assets.Equipment ?? throw new InvalidDataException("CreateNPC needs original equipped-result definitions."),
             EquipmentFactory.Items, _runtime.Difficulty, _runtime.Owner, context.Multiplayer, runtime.RequirePlayerCount());

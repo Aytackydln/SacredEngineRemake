@@ -4,7 +4,7 @@ namespace Sacred.Core.GameBin.Scripts;
 
 /// <summary>Gold opcode 106 association row at interpreter +0x7568. Gaps retain
 /// caller scratch bytes; this mapping does not provide an initialized row template.
-/// The native 0x549A26 lookup reads only slot, type and qualifier. Bank 3 section 5
+/// The native 0x549A26 lookup reads only slot, type and qualifier. Bank 3 section 3
 /// nevertheless transfers the full row, including 74 unwritten caller bytes.</summary>
 [StructLayout(LayoutKind.Explicit, Pack = 1, Size = SerializedSize)]
 public readonly struct SacredScriptDialogAssociationLayout

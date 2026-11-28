@@ -11,19 +11,24 @@ namespace Sacred.Particles.Particles;
 public readonly struct SacredSmokeParticleStateLayout
 {
     public const int SerializedSize = 0xD9C;
+    public const int ActiveOffset = 0x004;
+    public const int PresetOffset = 0x008;
+    public const int Colors0Offset = 0x00C;
+    public const int Motion0Offset = 0xC0C;
+    public const int Emission0Offset = 0xC6C;
     [FieldOffset(0x000)] public readonly float ElapsedTime;
-    [FieldOffset(0x004)] public readonly byte Active;
+    [FieldOffset(ActiveOffset)] public readonly byte Active;
     [FieldOffset(0x005), BinaryUnknown] public readonly byte Unknown005;
     [FieldOffset(0x006), BinaryUnknown] public readonly ushort Unknown006;
     /// <summary>Local preset selector supplied by the create-object dispatch. Not an item ID.</summary>
-    [FieldOffset(0x008)] public readonly int Preset;
-    [FieldOffset(0x00C)] public readonly SacredParticleColorTableLayout Colors0;
+    [FieldOffset(PresetOffset)] public readonly int Preset;
+    [FieldOffset(Colors0Offset)] public readonly SacredParticleColorTableLayout Colors0;
     [FieldOffset(0x40C)] public readonly SacredParticleColorTableLayout Colors1;
     [FieldOffset(0x80C)] public readonly SacredParticleColorTableLayout Colors2;
-    [FieldOffset(0xC0C)] public readonly SacredParticleMotionLayout Motion0;
+    [FieldOffset(Motion0Offset)] public readonly SacredParticleMotionLayout Motion0;
     [FieldOffset(0xC2C)] public readonly SacredParticleMotionLayout Motion1;
     [FieldOffset(0xC4C)] public readonly SacredParticleMotionLayout Motion2;
-    [FieldOffset(0xC6C)] public readonly SacredParticleEmissionLayout Emission0;
+    [FieldOffset(Emission0Offset)] public readonly SacredParticleEmissionLayout Emission0;
     [FieldOffset(0xCD0)] public readonly SacredParticleEmissionLayout Emission1;
     [FieldOffset(0xD34)] public readonly SacredParticleEmissionLayout Emission2;
     /// <summary>Geyser countdown reduced after movement. Initialized in [3,20];

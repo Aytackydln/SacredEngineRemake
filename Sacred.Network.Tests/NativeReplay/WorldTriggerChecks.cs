@@ -56,6 +56,21 @@ internal static class WorldTriggerChecks
         var batch = new GoldWorldReplica();
         try { GoldGameDispatcher.Dispatch([Message(0x1AE, 0, 1, 0, "name"), malformed[0]], batch.Apply); throw new Exception("Invalid trigger batch accepted"); }
         catch (InvalidDataException) { Check(batch.WorldTriggers.Pending.Count == 0, "malformed late packet prevents partial batch application"); }
+        using var growth = HostSectorInitializationChecks.Read(root, "native-trigger-gap-provenance");
+        foreach (var row in growth.RootElement.GetProperty("cases").EnumerateArray().Where(row => row.GetProperty("count").GetInt32() > 0))
+        {
+            var count = row.GetProperty("count").GetInt32();
+            var reference = row.GetProperty("reference").GetUInt32();
+            var world = new GoldWorldReplica();
+            var baseline = Enumerable.Range(0, count).Select(index => new GoldWorldTriggerState((uint)index, 0, 0, 0, 0).ToPayload()).ToArray();
+            world.Apply(GoldGameEventDecoder.Decode(ScriptResourceChecks.Bank(0x1B1, 6, baseline)));
+            world.Apply(GoldGameEventDecoder.Decode(GoldWorldTriggerCodec.Create(2, reference, 0x81, 0, "Trg740")));
+            Check(world.WorldTriggers.TableBound == row.GetProperty("count_after").GetUInt32() &&
+                world.WorldTriggers.Records.Count == count + 1 && world.WorldTriggers.Pending.Count == 0, "sparse growth retains native extent and actual records");
+            Check(world.ScriptResources.FindName("Trg740")?.TriggerReference == reference &&
+                world.WorldTriggers.Records[reference] == new GoldWorldTriggerState(reference, 0x81, 0, 0, 0), "gapped grant becomes a closed named trigger");
+            Check(!world.WorldTriggers.Records.ContainsKey((uint)count), "no synthesized caller scratch in the gap");
+        }
         Console.WriteLine($"PASS: {checks} world trigger codec/state/pending-work checks against native transitions.");
         return checks;
     }

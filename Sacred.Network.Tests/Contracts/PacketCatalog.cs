@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
+using Sacred.Core.GameBin.Scripts;
 using Sacred.Network.Admission;
 using Sacred.Network.Gameplay;
 using Sacred.Network.Tests.Infrastructure;
@@ -27,6 +28,78 @@ internal static class PacketCatalog
         void Add<T>(string name, ushort opcode, Func<byte[]> bytes, PayloadRule rule = PayloadRule.Exact,
             Action<GoldGameEvent>? verify = null, byte sender = 0, bool owns = false, int[]? shorter = null) where T : GoldGameEvent =>
             rows.Add(new(name, opcode, typeof(T), bytes, rule, verify, sender, owns, shorter));
+        static byte[] EnteredDoorPayload(int index)
+        {
+            using var proof = HostSectorInitializationChecks.Read(RepositoryFiles.Root, "native-host-entered-doors");
+            var publication = proof.RootElement.GetProperty("cases")[0].GetProperty("publications")[index];
+            return HostSectorInitializationChecks.Bytes(publication, "payload_hex");
+        }
+        Add<GoldScriptGroupEvent>("native entered door sector group insertion", 0x18F,
+            () => EnteredDoorPayload(0), PayloadRule.RetainedSuffix, verify: entry =>
+            {
+                var group = (GoldScriptGroupEvent)entry;
+                Assert.AreEqual(0u, group.Destination);
+                Assert.AreEqual(0u, group.Selector);
+                Assert.AreEqual(0u, group.Action);
+                Assert.AreEqual(0xffff0a16u, group.Group);
+                Assert.AreEqual(44u, group.Member);
+            }, sender: 1, owns: true);
+        Add<GoldObjectEvent>("native entered door physical placement", 0x16E,
+            () => EnteredDoorPayload(1), PayloadRule.Structured, verify: entry =>
+            {
+                var door = (GoldObjectEvent)entry;
+                Assert.AreEqual(44u, door.BaseState.ObjectReference);
+                Assert.AreEqual(80u, door.BaseState.TriggerReference);
+                Assert.IsTrue(door.PhysicalState!.UsesVectorCC);
+                Assert.AreEqual((short)-1, door.PhysicalState.QuestNumber);
+            }, sender: 1, shorter: [49,50,51,52]);
+        Add<GoldObjectEvent>("native startup personal storage chest", 0x16E,
+            HostLoadedContainerChecks.StartupStorageChestWireExample, PayloadRule.RetainedSuffix, entry =>
+            {
+                var value = (GoldObjectEvent)entry;
+                var container = GoldContainerState.FromPayload(value.ObjectState);
+                Assert.AreEqual(430u, value.ObjectReference);
+                Assert.AreEqual(4094u, value.BaseState.TriggerReference);
+                Assert.AreEqual(0x200u, value.BaseState.Flags);
+                Assert.AreEqual((byte)0, value.BaseState.Surface);
+                Assert.AreEqual(0u, container.Count);
+                Assert.IsTrue(container.RemainingData.IsEmpty);
+            }, sender: 1, shorter: [49, 50, 51, 52, 129, 130, 131, 132, 273, 274, 275, 276]);
+        Add<GoldObjectEvent>("native entered chest closed placement", 0x16E,
+            HostLoadedContainerChecks.StartingChestWireExample, PayloadRule.RetainedSuffix, entry =>
+            {
+                var value = (GoldObjectEvent)entry;
+                var container = GoldContainerState.FromPayload(value.ObjectState);
+                Assert.AreEqual(1128u, value.ObjectReference);
+                Assert.AreEqual(2354u, value.BaseState.TriggerReference);
+                Assert.AreEqual(0x90000001u, value.BaseState.Flags);
+                Assert.AreEqual((byte)1, value.BaseState.Surface);
+                Assert.AreEqual(0u, container.Count);
+                Assert.IsTrue(container.RemainingData.IsEmpty);
+            }, sender: 1, shorter: [49, 50, 51, 52, 129, 130, 131, 132, 273, 274, 275, 276]);
+        Add<GoldScriptResourceEvent>("native entered door trigger backlink name", 0x1B7,
+            () => EnteredDoorPayload(2), PayloadRule.RetainedSuffix, verify: entry =>
+            {
+                var resource = (GoldScriptResourceEvent)entry;
+                Assert.AreEqual("Trg770", resource.Name);
+                Assert.AreEqual(44u, resource.ResourceId);
+            }, sender: 1, owns: true);
+        Add<GoldScriptGroupEvent>("native participant entered door group insertion", 0x18F,
+            () => HostSectorInitializationChecks.ParticipantDoorWire(RepositoryFiles.Root, 0), PayloadRule.RetainedSuffix,
+            verify: entry => Assert.AreEqual(0xffff0a5du, ((GoldScriptGroupEvent)entry).Group), sender: 2, owns: true);
+        Add<GoldObjectEvent>("native participant entered door physical placement", 0x16E,
+            () => HostSectorInitializationChecks.ParticipantDoorWire(RepositoryFiles.Root, 1), PayloadRule.Structured,
+            verify: entry =>
+            {
+                var door = (GoldObjectEvent)entry;
+                Assert.AreEqual((byte)2, door.BaseState.Owner);
+                Assert.AreEqual(new GoldObjectPosition(174815, 138376, 0, 2653),
+                    new GoldObjectPosition(door.BaseState.X, door.BaseState.Y, door.BaseState.Surface, door.BaseState.Sector));
+                Assert.IsTrue(door.PhysicalState!.UsesVectorCC);
+            }, sender: 2, shorter: [49,50,51,52]);
+        Add<GoldScriptResourceEvent>("native participant entered door trigger backlink", 0x1B7,
+            () => HostSectorInitializationChecks.ParticipantDoorWire(RepositoryFiles.Root, 2), PayloadRule.RetainedSuffix,
+            verify: entry => Assert.AreEqual("Trg740", ((GoldScriptResourceEvent)entry).Name), sender: 2, owns: true);
         Add<GoldHostWorldAvailableEvent>("server host world availability", GoldWorldEntryCodec.HostStartOpcode,
             () => [], verify: entry => Assert.AreEqual((byte)1, entry.Message.Origin));
         Add<GoldWorldBankRequestEvent>("native co-op participant bank request", 0x1B5, () => [], sender: 2);
@@ -59,6 +132,58 @@ internal static class PacketCatalog
                 Assert.AreEqual(86u, value.BaseState.ObjectReference);
                 Assert.AreEqual(0x90400000u, value.BaseState.Flags);
                 Assert.AreEqual((ushort)2503, value.BaseState.Sector);
+            }, sender: 1, shorter: [65,66,67,68,145,146,147,148,469,470,471,472]);
+        Add<GoldObjectEvent>("native entered-sector indoor trader", 0x16F,
+            () => HostEnteredTraderChecks.WireExample(RepositoryFiles.Root), PayloadRule.Structured,
+            verify: entry =>
+            {
+                var trader = (GoldObjectEvent)entry;
+                Assert.AreEqual(692u, trader.BaseState.ObjectType);
+                Assert.AreEqual((byte)1, trader.BaseState.Surface);
+                Assert.AreEqual(2083u, trader.BaseState.TriggerReference);
+                Assert.AreEqual(0x2000u, trader.CreatureState!.ServiceFlags);
+                Assert.AreEqual(trader.Position!.Value, trader.CreatureState.ScriptInitialPosition);
+            }, sender: 1, shorter: [65,66,67,68,145,146,147,148,469,470,471,472]);
+        Add<GoldObjectEvent>("native participant entered-sector indoor trader", 0x16F,
+            () => HostEnteredTraderChecks.ParticipantWireExample(RepositoryFiles.Root), PayloadRule.Structured,
+            verify: entry =>
+            {
+                var trader = (GoldObjectEvent)entry;
+                Assert.AreEqual((byte)2, trader.BaseState.Owner);
+                Assert.AreEqual(0x90480000u, trader.BaseState.Flags);
+                Assert.AreEqual(new GoldObjectPosition(174601, 138110, 1, 2653), trader.Position!.Value);
+                Assert.AreEqual(2035u, trader.BaseState.TriggerReference);
+                Assert.AreEqual(0x2000u, trader.CreatureState!.ServiceFlags);
+            }, sender: 2, shorter: [65,66,67,68,145,146,147,148,469,470,471,472]);
+        Add<GoldObjectEvent>("native entered mercenary with weapon allocated first", 0x16F,
+            () => HostSectorInitNpcReplayTests.WeaponFirstWireExample(RepositoryFiles.Root, 0), PayloadRule.Structured,
+            verify: entry =>
+            {
+                var mercenary = (GoldObjectEvent)entry;
+                Assert.AreEqual(286u, mercenary.BaseState.ObjectType);
+                Assert.AreEqual(0x90400000u, mercenary.BaseState.Flags);
+                CollectionAssert.AreEqual(new uint[] { 87, 88 },
+                    mercenary.CreatureState!.EquipmentReferences.ToArray().Where(reference => reference != 0).Order().ToArray());
+            }, sender: 1, shorter: [65,66,67,68,145,146,147,148,469,470,471,472]);
+        Add<GoldObjectEvent>("native entered-sector outdoor trader", 0x16F,
+            () => HostEnteredTraderChecks.OutdoorWireExample(RepositoryFiles.Root), PayloadRule.Structured,
+            verify: entry =>
+            {
+                var trader = (GoldObjectEvent)entry;
+                Assert.AreEqual(692u, trader.BaseState.ObjectType);
+                Assert.AreEqual((byte)0, trader.BaseState.Surface);
+                Assert.AreEqual(0u, trader.BaseState.TriggerReference);
+                Assert.AreEqual(0x2000u, trader.CreatureState!.ServiceFlags);
+                Assert.AreEqual(trader.Position!.Value, trader.CreatureState.ScriptInitialPosition);
+            }, sender: 1, shorter: [65,66,67,68,145,146,147,148,469,470,471,472]);
+        Add<GoldObjectEvent>("native sector Init unarmed NPC", 0x16F,
+            () => HostSectorInitNpcReplayTests.UnarmedWireExample(RepositoryFiles.Root), PayloadRule.Structured,
+            verify: entry =>
+            {
+                var actor = (GoldObjectEvent)entry;
+                Assert.AreEqual(76u, actor.BaseState.ObjectType);
+                Assert.AreEqual(0x00400000u, actor.BaseState.Flags);
+                Assert.IsTrue(actor.CreatureState!.EquipmentReferences.ToArray().All(reference => reference == 0));
             }, sender: 1, shorter: [65,66,67,68,145,146,147,148,469,470,471,472]);
         Add<GoldSectorInterestEvent>("native first-host interest request",0x148,
             ()=>HostSectorInitializationChecks.InterestWireExample(RepositoryFiles.Root,false),
@@ -461,9 +586,25 @@ internal static class PacketCatalog
             () => HostCurrentPublicationChecks.ItemWireExample(RepositoryFiles.Root),PayloadRule.Structured,
             e=>Assert.AreEqual(17u,((GoldObjectEvent)e).BaseState.ObjectReference),sender:1,
             shorter:[49,50,51,52,129,130,131,132,273,274,275,276]);
+        Add<GoldObjectEvent>("native socketed saved host item", 0x16E,
+            () => HostItemPostLoadChecks.SocketedItemWireExample(RepositoryFiles.Root), PayloadRule.Structured,
+            verify: entry =>
+            {
+                var item = ((GoldObjectEvent)entry).ItemState!;
+                Assert.AreEqual((ushort)2, item.Count);
+                Assert.AreEqual(1u, item.InventoryId);
+            }, sender: 1, shorter: [49,50,51,52,129,130,131,132]);
         Add<GoldInventoryEvent>("native current host primary inventory",0x122,
             () => HostCurrentPublicationChecks.InventoryWireExample(RepositoryFiles.Root),PayloadRule.Structured,
             e=>{var value=(GoldInventoryEvent)e;Assert.AreEqual(1u,value.InventoryId);Assert.AreEqual(0,value.Inventory.QuestCount);},sender:1);
+        Add<GoldInventoryFlagsEvent>("native primary inventory mode reset", GoldInventoryCodec.FlagsOpcode,
+            () => HostEquipmentReferenceChecks.InventoryModeWireExample(RepositoryFiles.Root), verify: entry =>
+            {
+                var flags = (GoldInventoryFlagsEvent)entry;
+                Assert.AreEqual(1u, flags.InventoryId);
+                Assert.AreEqual(0x9fa5u, flags.Flags);
+                CollectionAssert.AreEqual(entry.Message.Payload, GoldInventoryCodec.CreateFlags(1, 1, 0x9fa5).Payload);
+            }, sender: 1, owns: true);
         Add<GoldUnknownEvent>("unknown packet", 0xffff, () => [], PayloadRule.RetainedSuffix);
         foreach (var op in new ushort[] { 0x173, 0x175 })
             Add<GoldObjectQuestEvent>("quest tag", op, () => Words(500, 0x1234ffff), verify: e => Assert.AreEqual((short)-1, ((GoldObjectQuestEvent)e).Value), owns: true);
@@ -501,6 +642,9 @@ internal static class PacketCatalog
                     Assert.AreEqual((byte)(size*2), snapshot.RemainingData[0]);
                 }, owns: true, shorter: Enumerable.Range(0, size*2+1).ToArray());
         }
+        Add<GoldObjectPositionEvent>("owned indoor relocation", 0x165,
+            () => GoldObjectPositionCodec.Create(1, 1, new(178947, 135783, 2, 2581), 0x42b40000).Payload,
+            PayloadRule.Exact, e => Assert.AreEqual(new GoldObjectPosition(178947, 135783, 2, 2581), ((GoldObjectPositionEvent)e).Position));
         Add<GoldObjectPositionEvent>("creature position correction", 0x179, () => Words(500, uint.MaxValue, 42, 257, 0x12345, 0x42b40000),
             PayloadRule.RetainedSuffix, e => Assert.AreEqual(-1, ((GoldObjectPositionEvent)e).Position.X), owns: true);
         Add<GoldScriptFunctionEvent>("script function replacement", 0x1c4,
@@ -542,6 +686,24 @@ internal static class PacketCatalog
         Add<GoldTriggerPatchEvent>("native initial-sector normalized trigger patch producer",0x1CE,
             () => HostSectorInitializationChecks.WireExample(RepositoryFiles.Root,0x1CE).Payload,PayloadRule.RetainedSuffix,
             e => { var patch=(GoldTriggerPatchEvent)e; Assert.AreEqual(1,patch.ActiveCount); Assert.AreEqual(3378,patch.Cells[0].X); });
+        Add<GoldWorldTriggerEvent>("native participant Init closed trigger", 0x1AE,
+            () => Convert.FromHexString("AD100000810000000000000054726737343000"), PayloadRule.RetainedSuffix,
+            e =>
+            {
+                var trigger = (GoldWorldTriggerEvent)e;
+                Assert.AreEqual(4269u, trigger.Reference);
+                Assert.AreEqual(0x81u, trigger.Value);
+                Assert.AreEqual("Trg740", trigger.Name);
+            }, sender: 2);
+        Add<GoldTriggerPatchEvent>("native participant Init trigger patch", 0x1CE,
+            () => GoldTriggerPatchCodec.CreateNormalized(2, 4270, [new(3222, 2589, 0), new(3222, 2590, 0)]).Payload,
+            PayloadRule.Structured, e =>
+            {
+                var patch = (GoldTriggerPatchEvent)e;
+                Assert.AreEqual(4270u, patch.TriggerReference);
+                Assert.AreEqual(2, patch.ActiveCount);
+                Assert.AreEqual(new GoldTriggerPatchCell(3222, 2590, 0), patch.Cells[1]);
+            }, sender: 2);
         foreach (var op in new ushort[] { 0x019, 0x01a })
             Add<GoldSessionLockEvent>("session lock notification", op, () => [], PayloadRule.RetainedSuffix,
                 e => Assert.AreEqual(op == 0x01a, ((GoldSessionLockEvent)e).IsLocked), owns: true);
@@ -581,6 +743,14 @@ internal static class PacketCatalog
             () => HostAmbientFactoryChecks.EnteredNpcWireExample(RepositoryFiles.Root, 1), PayloadRule.Structured,
             verify: entry => Assert.AreEqual(87u, ((GoldObjectEvent)entry).BaseState.ObjectReference), sender: 1,
             shorter: [49, 50, 51, 52, 129, 130, 131, 132]);
+        Add<GoldObjectEvent>("native entered mercenary shield allocated after weapon", 0x16E,
+            () => HostSectorInitNpcReplayTests.WeaponFirstWireExample(RepositoryFiles.Root, 1), PayloadRule.Structured,
+            verify: entry =>
+            {
+                var shield = (GoldObjectEvent)entry;
+                Assert.AreEqual(88u, shield.BaseState.ObjectReference);
+                Assert.AreEqual(1211u, shield.BaseState.ObjectType);
+            }, sender: 1, shorter: [49, 50, 51, 52, 129, 130, 131, 132]);
         Add<GoldObjectEvent>("native entered NPC generated Weapon", 0x16E,
             () => HostAmbientFactoryChecks.EnteredNpcWireExample(RepositoryFiles.Root, 2), PayloadRule.Structured,
             verify: entry =>
@@ -603,6 +773,57 @@ internal static class PacketCatalog
             e => { var fx = GoldObjectFxState.FromPayload(((GoldObjectEvent)e).ObjectState);
                 Assert.AreEqual(0x10000000u,fx.BaseState.Flags); Assert.AreEqual((ushort)2503,fx.BaseState.Sector); },
             sender: 1, shorter: new[] { 65, 66, 67, 68 }.Concat(Enumerable.Range(251, 224)).ToArray());
+        Add<GoldObjectEvent>("native entered-sector raised smoke", 0x16F,
+            () => HostEnteredSmokeChecks.WireExample(RepositoryFiles.Root), PayloadRule.Structured,
+            verify: e =>
+            {
+                var fx = GoldObjectFxState.FromPayload(((GoldObjectEvent)e).ObjectState);
+                var smoke = GoldParticleSnapshot.FromPayload(fx.ParticleState.Span);
+                Assert.AreEqual((ushort)2582, fx.BaseState.Sector);
+                Assert.AreEqual(282f, smoke.Position.Z);
+                Assert.AreEqual(0xD9C, smoke.DerivedState.Length);
+            }, sender: 1, shorter: new[] { 65, 66, 67, 68 }.Concat(Enumerable.Range(251, 3652)).ToArray());
+        Add<GoldObjectEvent>("native entered-sector small fire", 0x16F,
+            () => HostEnteredSmokeChecks.SmallFireWireExample(RepositoryFiles.Root), PayloadRule.Structured,
+            verify: entry =>
+            {
+                var effect = ((GoldObjectEvent)entry).FxState!;
+                var particle = GoldParticleSnapshot.FromPayload(effect.ParticleState.Span);
+                Assert.AreEqual(886u, effect.BaseState.ObjectType);
+                Assert.AreEqual(9f, particle.Position.Z);
+                Assert.AreEqual(280u, BinaryPrimitives.ReadUInt32LittleEndian(particle.BaseState.Span[GoldParticleBaseStateLayout.CapacityOffset..]));
+            }, sender: 1, shorter: new[] { 65, 66, 67, 68 }.Concat(Enumerable.Range(251, 3652)).ToArray());
+        Add<GoldObjectEvent>("native participant entered-sector small fire", 0x16F,
+            () => HostEnteredSmokeChecks.ParticipantSmallFireWireExample(RepositoryFiles.Root), PayloadRule.Structured,
+            verify: entry =>
+            {
+                var effect = ((GoldObjectEvent)entry).FxState!;
+                var particle = GoldParticleSnapshot.FromPayload(effect.ParticleState.Span);
+                Assert.AreEqual((byte)2, effect.BaseState.Owner);
+                Assert.AreEqual((ushort)2501, effect.BaseState.Sector);
+                Assert.AreEqual(171735, effect.BaseState.X);
+                Assert.AreEqual(132665, effect.BaseState.Y);
+                Assert.AreEqual(7f, particle.Position.Z);
+                Assert.AreEqual(280u, BinaryPrimitives.ReadUInt32LittleEndian(particle.BaseState.Span[GoldParticleBaseStateLayout.CapacityOffset..]));
+            }, sender: 2, shorter: new[] { 65, 66, 67, 68 }.Concat(Enumerable.Range(251, 3652)).ToArray());
+        Add<GoldObjectEvent>("native participant Init equipped NPC", 0x16F,
+            () => HostSectorInitializationChecks.ParticipantNpcWireExample(RepositoryFiles.Root, 0x16F), PayloadRule.Structured,
+            verify: e =>
+            {
+                var actor = (GoldObjectEvent)e;
+                Assert.AreEqual((byte)2, actor.BaseState.Owner);
+                Assert.AreEqual((ushort)2653, actor.BaseState.Sector);
+                Assert.IsTrue(actor.CreatureState!.EquipmentReferences.Contains(87u));
+            }, sender: 2, shorter: [65, 66, 67, 68, 145, 146, 147, 148, 469, 470, 471, 472]);
+        Add<GoldObjectEvent>("native participant Init equipped weapon", 0x16E,
+            () => HostSectorInitializationChecks.ParticipantNpcWireExample(RepositoryFiles.Root, 0x16E), PayloadRule.Structured,
+            verify: e =>
+            {
+                var item = (GoldObjectEvent)e;
+                Assert.AreEqual((byte)2, item.BaseState.Owner);
+                Assert.AreEqual(1712u, item.BaseState.ObjectType);
+                Assert.IsTrue(item.ItemState!.HasWeaponExtension);
+            }, sender: 2, shorter: [49, 50, 51, 52, 129, 130, 131, 132, 273, 274, 275, 276]);
         Add<GoldObjectEvent>("native complete startup special level NPC", 0x16F, () => StartupSpecialLevelChecks.WireExample(RepositoryFiles.Root), PayloadRule.Structured,
             verify: e => { var value=(GoldObjectEvent)e; Assert.AreEqual(355u,value.BaseState.ObjectType);
                 Assert.AreEqual(0x80000u,value.CreatureState!.Word1F4 & 0x80000u); },
@@ -670,15 +891,106 @@ internal static class PacketCatalog
         Add<GoldWorldBankEvent>("normalized host dialog association section fixture",0x1B3,
             () => DialogAssociationNormalizationChecks.BankThreeWireExample(RepositoryFiles.Root),PayloadRule.RetainedSuffix,
             e => { var bank=((GoldWorldBankEvent)e).Snapshot;
-                Assert.AreEqual(1,bank.Sections[5].Count); Assert.AreEqual(88,bank.Sections[5].ElementSize); });
+                Assert.AreEqual(1,bank.Sections[GoldWorldBankLayout.DialogAssociationBankSection].Count);
+                Assert.AreEqual(88,bank.Sections[GoldWorldBankLayout.DialogAssociationBankSection].ElementSize); });
+        Add<GoldWorldBankEvent>("native Bank 2 movement callback", GoldWorldBankLayout.Bank2Opcode,
+            () => ScriptResourceChecks.Bank(GoldWorldBankLayout.Bank2Opcode, 0,
+                [[.."activate_tp21"u8, ..new byte[115], ..Words(1, 9528855)]]).Payload,
+            PayloadRule.RetainedSuffix, entry =>
+            {
+                var row = ((GoldWorldBankEvent)entry).Snapshot.Sections[0].Records.Single();
+                Assert.AreEqual(1, row.Count);
+                Assert.AreEqual(9528855u, BinaryPrimitives.ReadUInt32LittleEndian(row.GetElement(0)));
+            });
+        Add<GoldWorldBankEvent>("native Bank 2 ground item callback", GoldWorldBankLayout.Bank2Opcode,
+            () => ScriptResourceChecks.Bank(GoldWorldBankLayout.Bank2Opcode, GoldObjectScriptCallbackCodec.BankSection,
+                [[..Words(270), .."Take:wegweiserF_MPStart2"u8, ..new byte[64 - "Take:wegweiserF_MPStart2"u8.Length]]]).Payload,
+            PayloadRule.RetainedSuffix, entry =>
+            {
+                var row = GoldObjectScriptCallbackCodec.Read(((GoldWorldBankEvent)entry).Snapshot).Single();
+                Assert.AreEqual(270u, row.ObjectReference);
+                Assert.AreEqual("Take:wegweiserF_MPStart2", row.Name);
+            });
+        Add<GoldWorldBankEvent>("native Bank 2 startup script names", GoldWorldBankLayout.Bank2Opcode,
+            () => ScriptResourceChecks.Bank(GoldWorldBankLayout.Bank2Opcode, GoldScriptResourceLayout.NameBankSection,
+                ScriptResourceChecks.NativeStartupNameRows()).Payload, PayloadRule.RetainedSuffix, entry =>
+            {
+                var bank = ((GoldWorldBankEvent)entry).Snapshot;
+                var rows = bank.Sections[GoldScriptResourceLayout.NameBankSection].Records;
+                var namedTrigger = GoldScriptNameRecord.FromPayload(rows[0].Data);
+                Assert.AreEqual(("Trgbuecher_03", 2282u, 1263u), (namedTrigger.Name, namedTrigger.TriggerReference, namedTrigger.ResourceId));
+                var local = GoldScriptNameRecord.FromPayload(rows[1].Data);
+                Assert.AreEqual(("LRes:obj_UW12_Door", 0u, 8310u), (local.Name, local.TriggerReference, local.ResourceId));
+            });
+        Add<GoldWorldBankEvent>("native Bank 3 object resource binding", GoldWorldBankLayout.Bank3Opcode,
+            () => ScriptResourceChecks.Bank(GoldWorldBankLayout.Bank3Opcode, GoldScriptResourceLayout.BindingBankSection,
+                [Words(8310, 591)]).Payload, PayloadRule.RetainedSuffix, entry =>
+            {
+                var row = ((GoldWorldBankEvent)entry).Snapshot.Sections[GoldScriptResourceLayout.BindingBankSection].Records.Single();
+                Assert.AreEqual(8310u, BinaryPrimitives.ReadUInt32LittleEndian(row.Data));
+                Assert.AreEqual(591u, BinaryPrimitives.ReadUInt32LittleEndian(row.Data[sizeof(uint)..]));
+            });
+        Add<GoldWorldBankEvent>("native Bank 4 dialog registration", GoldWorldBankLayout.Bank4Opcode,
+            () => ScriptResourceChecks.Bank(GoldWorldBankLayout.Bank4Opcode, SacredScriptDialogLayout.BankSection,
+                [[..Words(uint.MaxValue), .."auftrag210"u8, ..new byte[54], ..Words(0x6FD45517, 10, 924)]]).Payload,
+            PayloadRule.RetainedSuffix, entry =>
+            {
+                var row = ((GoldWorldBankEvent)entry).Snapshot.Sections[SacredScriptDialogLayout.BankSection].Records.Single();
+                var dialog = SacredScriptDialog.FromPayload(row.Data);
+                Assert.AreEqual("auftrag210", dialog.Name);
+                Assert.AreEqual(0x6FD45517u, dialog.Function);
+                Assert.AreEqual(10u, dialog.Icon);
+                Assert.AreEqual(924u, dialog.AttachedObjectReference);
+            });
         Add<GoldWorldBankEvent>("verified host trigger-cell patch section fixture",0x1B3,
             () => TriggerPatchBankSourceChecks.BankThreeWireExample(RepositoryFiles.Root).Payload,PayloadRule.RetainedSuffix,
             e => { var bank=((GoldWorldBankEvent)e).Snapshot;
                 Assert.AreEqual(5,bank.Sections[2].Count); Assert.AreEqual(8,bank.Sections[2].ElementSize); });
+        Add<GoldWorldBankEvent>("native Bank 3 deferred container", GoldWorldBankLayout.Bank3Opcode,
+            HostRestoreSourceChecks.NativeDeferredContainerBank, PayloadRule.RetainedSuffix, entry =>
+            {
+                var bank = ((GoldWorldBankEvent)entry).Snapshot;
+                var row = bank.Sections[GoldSectorObjectRestoreLayout.BankSection].Records.Single();
+                var deferred = SacredScriptSectorRestoreRecord.FromPayload(row.Data);
+                Assert.AreEqual((5972u, 4685, 6316, 0, -1), (deferred.Sector, deferred.X, deferred.Y, deferred.Surface, deferred.Facing));
+                Assert.AreEqual("Take:super_kiste", deferred.Callback);
+                Assert.AreEqual("TrgchestTrigger", deferred.TriggerName);
+            });
+        Add<GoldWorldBankEvent>("native startup trigger cell to grant", GoldWorldBankLayout.Bank3Opcode,
+            () => ScriptResourceChecks.Bank(GoldWorldBankLayout.Bank3Opcode, GoldWorldBankLayout.TriggerPatchMapBankSection,
+                [Convert.FromHexString("C08A3549DD080000")]).Payload, PayloadRule.RetainedSuffix, entry =>
+            {
+                var bank = ((GoldWorldBankEvent)entry).Snapshot;
+                var row = bank.Sections[GoldWorldBankLayout.TriggerPatchMapBankSection].Records.Single();
+                Assert.AreEqual(new GoldTriggerPatchCell(4685, 6316, 0).Key, BinaryPrimitives.ReadUInt32LittleEndian(row.Data));
+                Assert.AreEqual(2269u, BinaryPrimitives.ReadUInt32LittleEndian(row.Data[sizeof(uint)..]));
+            });
         Add<GoldWorldBankEvent>("native bank-one reader fixture",0x1B1,
             () => RemainingWorldBankChecks.BankOneWireExample(RepositoryFiles.Root),PayloadRule.RetainedSuffix,
             e => { var bank=((GoldWorldBankEvent)e).Snapshot;
                 Assert.AreEqual(128,bank.Globals!.FirstBlock.Length); Assert.AreEqual(10,bank.Sections.Count); });
+        Add<GoldWorldBankEvent>("native bank-one trigger patch position", 0x1B1,
+            () => TriggerPatchChecks.NativePositionBankExample(RepositoryFiles.Root), PayloadRule.RetainedSuffix,
+            entry =>
+            {
+                var bank = ((GoldWorldBankEvent)entry).Snapshot;
+                var row = bank.Sections[GoldSectorTriggerPosition.BankSection].Records.Single();
+                var position = GoldSectorTriggerPosition.FromPayload(row.Data);
+                Assert.AreEqual((5_972, 4_685, 6_316, 0), ((int)position.Sector, position.X, position.Y, (int)position.Surface));
+            });
+        Add<GoldWorldBankEvent>("native bank-one mercenary placement", 0x1B1,
+            () =>
+            {
+                using var proof = HostSectorInitializationChecks.Read(RepositoryFiles.Root, "native-host-bank1-sources");
+                var row = HostSectorInitializationChecks.Bytes(proof.RootElement.GetProperty("captures")[0], "mercenary_hex");
+                return ScriptResourceChecks.Bank(0x1b1, GoldWorldBankLayout.MercenaryPlacementBankSection, [row]).Payload;
+            }, PayloadRule.RetainedSuffix,
+            entry =>
+            {
+                var row = ((GoldWorldBankEvent)entry).Snapshot.Sections[GoldWorldBankLayout.MercenaryPlacementBankSection].Records.Single();
+                var placement = System.Runtime.InteropServices.MemoryMarshal.Read<SacredMercenaryPlacementLayout>(row.Data);
+                Assert.AreEqual((59u, 5_414, 5_168), (placement.Region, placement.TileX, placement.TileY));
+            });
         Add<GoldWorldBankEvent>("host replacement block in native bank-one reader control",0x1B1,
             () => RegionReplacementBankChecks.BankOneWireExample(RepositoryFiles.Root),PayloadRule.RetainedSuffix,
             e => Assert.IsTrue(((GoldWorldBankEvent)e).Snapshot.Globals!.SecondBlock.ToArray().All(value => value == 0)));
@@ -688,6 +1000,12 @@ internal static class PacketCatalog
         Add<GoldEquipmentRemovalEvent>("verified host Armor hand removal",0x11D,
             () => ScriptArmorRefreshChecks.RemovalWireExample(RepositoryFiles.Root), PayloadRule.Exact,
             e => { var removal=(GoldEquipmentRemovalEvent)e; Assert.AreEqual(2691u,removal.CreatureReference); });
+        Add<GoldEquipmentRemovalEvent>("weapon switch hand removal", 0x11D,
+            () => GoldEquipmentRemovalCodec.Create(1, 1, 1, GoldCreatureStateLayout.LeftHandEquipmentIndex, 0).Payload,
+            PayloadRule.Exact, e => Assert.AreEqual(0u, ((GoldEquipmentRemovalEvent)e).ExpectedItemReference));
+        Add<GoldEquipmentAssignmentEvent>("weapon switch hand assignment", 0x11E,
+            () => GoldEquipmentAssignmentCodec.Create(1, 1, 1, GoldCreatureStateLayout.RightHandEquipmentIndex, 900).Payload,
+            PayloadRule.Exact, e => Assert.AreEqual(900u, ((GoldEquipmentAssignmentEvent)e).ItemReference));
         Add<GoldObjectEvent>("verified host ShoulderArmor EquipItem",0x16E,
             () => ScriptArmorCommandChecks.ShoulderWireExample(RepositoryFiles.Root),PayloadRule.Structured,
             e => { var item=GoldItemState.FromPayload(((GoldObjectEvent)e).ObjectState);

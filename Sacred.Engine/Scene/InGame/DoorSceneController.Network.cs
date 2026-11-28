@@ -14,7 +14,7 @@ internal sealed partial class DoorSceneController
         _gameplay = world ?? _offlineObjects;
         _gameplayRevision = -1;
         _desiredModels.Clear(); _models.Clear(); _doorAnimations.Clear(); _loads.Clear(); _failedLoads.Clear();
-        _instances.Clear(); _animationStates.Clear();
+        _instances.Clear(); _animationStates.Clear(); _npcAnimations.Clear();
         PublishModels();
         EngineLog.WriteLine(world is null ? "World objects returned to offline gameplay." : "World objects follow the gameplay session interface.");
     }

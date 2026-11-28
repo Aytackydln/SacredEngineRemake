@@ -27,7 +27,7 @@ internal static class WorldCreatureAutomaticScriptLevel
             return WorldCreatureScriptLevel.ApplyRequested(actor,blueprint.Template,blueprint.Creation.LevelInput,
                 assets.Results,assets.Levels,assets.Progression,assets.LevelDefinitions,runtime.Difficulty,runtime.Owner,
                 context.Multiplayer,sectorMaximum,runtime.RequirePlayerCount());
-        var inputs = context.IsEnteringSector && context.CurrentSector is { } environment
+        var inputs = (context.IsEnteringSector || context.IsInitializingSector) && context.CurrentSector is { } environment
             ? runtime.EnteredAutomaticLevelInputs!(environment)
             : runtime.AutomaticLevelInputs!(actor.Base.Sector);
         if (inputs is null) throw new InvalidDataException("Automatic level provider returned no current snapshot.");

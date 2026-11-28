@@ -7,13 +7,28 @@ namespace Sacred.Network.Gameplay;
 public sealed class GoldScriptNameRecord
 {
     private readonly byte[] _bytes;
-    private GoldScriptNameRecord(byte[] bytes, bool complete = true) => (_bytes, HasCompleteBytes) = (bytes, complete);
+    private GoldScriptNameRecord(byte[] bytes, bool complete = true)
+    {
+        (_bytes, HasCompleteBytes) = (bytes, complete);
+        Name = GoldScriptNames.Read(bytes.AsSpan(0, GoldScriptResourceLayout.NameSize));
+    }
     public bool HasCompleteBytes { get; }
-    public string Name => GoldScriptNames.Read(_bytes.AsSpan(0, GoldScriptResourceLayout.NameSize));
+    public string Name { get; }
     public uint TriggerReference => BinaryPrimitives.ReadUInt32LittleEndian(_bytes.AsSpan(GoldScriptResourceLayout.TriggerReferenceOffset));
     public uint ResourceId => BinaryPrimitives.ReadUInt32LittleEndian(_bytes.AsSpan(GoldScriptResourceLayout.ResourceIdOffset));
     public byte[] ToPayload() => HasCompleteBytes ? _bytes.ToArray()
         : throw new InvalidDataException("Script name requires native caller-scratch provenance before bank serialization.");
+
+    /// <summary>Write the terminated identity with zero padding for a generated host bank.
+    /// Gold name lookup stops at NUL. Received raw rows still retain their original padding.</summary>
+    public byte[] ToNormalizedBankPayload(uint resource)
+    {
+        var bytes = new byte[GoldScriptResourceLayout.NameRecordSize];
+        GoldScriptNames.Encode(Name).CopyTo(bytes, 0);
+        BinaryPrimitives.WriteUInt32LittleEndian(bytes.AsSpan(GoldScriptResourceLayout.TriggerReferenceOffset), TriggerReference);
+        BinaryPrimitives.WriteUInt32LittleEndian(bytes.AsSpan(GoldScriptResourceLayout.ResourceIdOffset), resource);
+        return bytes;
+    }
     internal static GoldScriptNameRecord CreatePartialLocal(string name, uint resource)
     {
         var bytes = new byte[GoldScriptResourceLayout.NameRecordSize];

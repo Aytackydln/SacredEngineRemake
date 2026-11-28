@@ -1,5 +1,6 @@
 using Sacred.Core.GameBin.Scripts;
 using Sacred.Network.Gameplay;
+using Sacred.Network.Protocol;
 
 namespace Sacred.GameplayHost.Scripting;
 
@@ -17,7 +18,8 @@ public sealed class WorldScriptCreatedObject
     public SacredScriptCreateObject Creation { get; }
     public GoldObjectBaseState BaseState { get; internal set; }
     /// <summary>cChest's real cNode header; model loading and later ticks remain separate.</summary>
-    public WorldObjectNode Node { get; } = new() { Flags = 2, PeriodMilliseconds = 200000 };
+    public WorldObjectNode Node { get; internal init; } = new() { Flags = 2, PeriodMilliseconds = 200000 };
+    internal IReadOnlyList<GoldMessage> EnteredPublications { get; init; } = [];
     /// <summary>Actual current item-base values, separate from the retained file record.</summary>
     public ReadOnlyMemory<byte> CurrentValues { get; internal init; }
     /// <summary>Native +0x2C, static floor selected on elevated sector re-placement.</summary>

@@ -68,6 +68,20 @@ internal static class HostSectorEntryChecks
             Check(population.ExecutedCommands == 2 && population.ClearedSchedules == row.GetProperty("clears").GetInt32(), "native two filtered lists and timer/schedule gate");
             Check(context.ExecutedCommands == 7 && !context.IsInvalidated && context.AssociatedCreatureReference == 0, "whole callback command delivery");
         }
+        var weightedCommand = SacredCompiledScriptReader.Read(Bytes(proof, "code_hex")).First(command => command.Opcode == 51);
+        foreach (var (milliseconds, nativeReturns) in new[] { (7000u, true), (300999u, true), (301000u, false) })
+        {
+            var sector = new WorldScriptSectorEnvironment(source);
+            var environmentBefore = sector.ToPayload();
+            var population = new WorldParticipantPopulationCommand(definitions, balance) { ClockMilliseconds = () => milliseconds };
+            Check(population.SupportsEntry(weightedCommand, 2, sector) == nativeReturns, "Gold high-bandwidth timer runs before weighted placement");
+            if (!nativeReturns) continue;
+            var context = new WorldScriptExecutionContext(new(), [], ReadOnlyMemory<byte>.Empty, true)
+                { CurrentSector = sector, IsEnteringSector = true };
+            population.Execute(context, weightedCommand, 2);
+            Check(population.ExecutedCommands == 1 && population.ClearedSchedules == 0 &&
+                sector.ToPayload().SequenceEqual(environmentBefore), "timer return retains the spawn schedule and timestamp");
+        }
         return checks;
         void Check(bool value, string reason) { if (!value) throw new Exception("Host sector Enter: " + reason); checks++; }
     }

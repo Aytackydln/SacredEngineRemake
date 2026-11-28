@@ -8,6 +8,7 @@ using Sacred.Core.GameBin.WeaponModifiers;
 using Sacred.Core.Pak.Items;
 using Sacred.Core.Pak.Weapon;
 using Sacred.Core.Pax.Hero.Objects;
+using Sacred.Core.Pax.Hero.Inventory;
 using Sacred.GameplayHost.Equipment;
 using Sacred.GameplayHost.Runtime;
 using Sacred.GameplayHost.Scripting;
@@ -34,6 +35,32 @@ internal static class HostEquipmentReferenceChecks
         var modes = SacredSavedInventoryModeDefinitions.Read(executable);
         foreach (var mode in bindingProof.RootElement.GetProperty("inventory_modes").EnumerateArray())
             Check(modes.RequiresTransition(mode[0].GetUInt32()) == (mode[1].GetInt32() != 0), "actual native C2 inventory-mode predicate");
+        using var modeProof = Read("native-host-inventory-mode");
+        foreach (var row in modeProof.RootElement.GetProperty("cases").EnumerateArray())
+        {
+            var id = row.GetProperty("inventory_id").GetUInt16();
+            var flags = row.GetProperty("flags").GetUInt16();
+            var slot = row.GetProperty("slot").GetByte();
+            var bytes = new byte[SacredSavedInventoryLayout.MinimumSize];
+            BinaryPrimitives.WriteUInt16LittleEndian(bytes, id);
+            BinaryPrimitives.WriteUInt16LittleEndian(bytes.AsSpan(SacredSavedInventoryLayout.FlagsOffset), flags);
+            var primary = SacredSavedInventory.FromPayload(bytes);
+            var cleared = modes.RequiresTransition(row.GetProperty("resource").GetUInt32());
+            var final = cleared ? primary.WithoutVampireMode() : primary;
+            Check(primary.Flags == flags && final.Flags == row.GetProperty("flags_after").GetUInt16(), "native mode transition and source isolation");
+            var wire = Bytes(row, "wire_hex");
+            var sends = cleared && id <= 17 && row.GetProperty("multiplayer").GetBoolean() &&
+                row.GetProperty("connected").GetBoolean() && row.GetProperty("transport_ready").GetBoolean();
+            Check(sends == (wire.Length != 0), "native inventory ID and active connection gates");
+            if (sends)
+            {
+                var message = GoldInventoryCodec.CreateFlags(slot, final.InventoryId, final.Flags);
+                var header = BinaryPrimitives.ReadUInt32LittleEndian(wire);
+                Check(message.Opcode == BinaryPrimitives.ReadUInt16LittleEndian(wire.AsSpan(14)) &&
+                    message.Sender == ((header >> 22) & 31) && message.Origin == header >> 27 &&
+                    message.Payload.AsSpan().SequenceEqual(wire.AsSpan(16)), "native inventory notification header identities and payload");
+            }
+        }
         foreach (var row in bindingProof.RootElement.GetProperty("cases").EnumerateArray())
         {
             var mapping = row.GetProperty("mapping").EnumerateArray().ToDictionary(pair => pair[0].GetUInt32(), pair => pair[1].GetUInt32());
@@ -77,6 +104,14 @@ internal static class HostEquipmentReferenceChecks
         return checks;
         void Check(bool ok, string why) { if (!ok) throw new Exception("Host equipment references: " + why); checks++; }
         JsonDocument Read(string name) => JsonDocument.Parse(File.ReadAllText(Path.Combine(root, "docs/game-server/evidence", name + ".json")));
+    }
+    public static byte[] InventoryModeWireExample(string root)
+    {
+        using var proof = JsonDocument.Parse(File.ReadAllText(Path.Combine(root, "docs/game-server/evidence/native-host-inventory-mode.json")));
+        var row = proof.RootElement.GetProperty("cases").EnumerateArray().First(item =>
+            item.GetProperty("slot").GetByte() == 1 && item.GetProperty("inventory_id").GetUInt16() == 1 &&
+            item.GetProperty("flags").GetUInt16() == 0x9fa7 && item.GetProperty("queued").GetBoolean());
+        return Bytes(row, "wire_hex")[16..];
     }
     private static byte[] Bytes(JsonElement row, string key) => Convert.FromHexString(row.GetProperty(key).GetString()!);
 }

@@ -8,6 +8,7 @@ namespace Sacred.Network.Gameplay;
 /// at 0x4AB160 compares the first three words and tests bytes 8..15 for front insertion.</summary>
 public sealed class GoldSectorScriptPatch
 {
+    public const int BankSection = 5;
     public const int Size = 88;
     private readonly byte[] _bytes;
     private GoldSectorScriptPatch(byte[] bytes) => _bytes = bytes;

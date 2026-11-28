@@ -1,4 +1,3 @@
-using Sacred.Core.World;
 using Sacred.Network.Connection;
 using Sacred.Network.Gameplay;
 
@@ -26,9 +25,10 @@ internal static class WorldHostInitialInterest
                 throw new NotSupportedException("First-host interest cannot change its initial center during world preparation.");
             if (!interest.HasRequest)
             {
-                var index=SacredSectorIndex.Read(Path.Combine(installation,"World","sectors.keyx"));
+                var index=session.Startup.SectorIndex;
                 var request=GoldSectorInterestPlanner.Create(index,hero.Actor.Base.Sector,0,checked((uint)session.References.Available));
                 session.Replicas.BeginSectorInterest(request);
+                session.InitialWorldInterest = request;
                 try { await connection.SendAsync(request.CreateMessage(session.Admission.PlayerSlot),linked.Token).ConfigureAwait(false); }
                 catch { connection.Stop(); throw; }
             }

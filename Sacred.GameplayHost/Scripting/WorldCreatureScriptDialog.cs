@@ -1,5 +1,4 @@
 using System.Buffers.Binary;
-using System.Text;
 using Sacred.Core.GameBin.Scripts;
 
 namespace Sacred.GameplayHost.Scripting;
@@ -14,16 +13,17 @@ public static class WorldCreatureScriptDialog
         if (operand.Number == 0) return 0;
         for (var index = 0; index < table.Count; index++)
         {
-            var bytes = table.GetRecord(index);
+            var bytes = table.ReadRecord(index);
             if (operand.Number is not null)
             {
                 if (BinaryPrimitives.ReadUInt32LittleEndian(bytes) == operand.Number.Value) return index;
             }
             else
             {
-                var name = bytes.AsSpan(SacredScriptDialogLayout.NameOffset, SacredScriptDialogLayout.NameLength);
+                var name = bytes.Slice(SacredScriptDialogLayout.NameOffset, SacredScriptDialogLayout.NameLength);
                 var end = name.IndexOf((byte)0);
-                if (WorldScriptNameComparer.Instance.Equals(Encoding.Latin1.GetString(end < 0 ? name : name[..end]), operand.Name!)) return index;
+                if (operand.Name is { } requested &&
+                    WorldScriptNameComparer.Instance.EqualsLatin1(end < 0 ? name : name[..end], requested)) return index;
             }
         }
         return -1;

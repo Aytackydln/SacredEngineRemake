@@ -34,7 +34,7 @@ public sealed class WorldHostRegionInitialization
     internal WorldHostRegionInitialization(string installation, WorldHostStartupState startup, byte owner)
     {
         (_startup, _owner) = (startup, owner);
-        _index = SacredSectorIndex.Read(Path.Combine(installation, "World", "sectors.keyx"));
+        _index = startup.SectorIndex;
         _mapping = SacredRegionDefinitions.Load(installation);
         _bindings = new(startup.Execution.Functions.Select(function => function.Name).ToArray(), SacredRegionFunctionBindingDefinitions.Load(installation));
     }

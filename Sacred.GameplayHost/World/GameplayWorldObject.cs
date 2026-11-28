@@ -12,5 +12,6 @@ public sealed record GameplayWorldObject(StaticWorldObject Placement, ItemsPakEn
     public uint Reference => Placement.StaticId;
     public GoldReplicatedObject? Replica { get; init; }
     public GameplayDroppedItemPose? Drop { get; init; }
-    public bool CanInteract => Definition.ModelDesc.IsSelectable && (Drop is null || Drop.Value.IsPickable);
+    public bool IsPresentationOnly { get; init; }
+    public bool CanInteract => !IsPresentationOnly && Definition.ModelDesc.IsSelectable && (Drop is null || Drop.Value.IsPickable);
 }

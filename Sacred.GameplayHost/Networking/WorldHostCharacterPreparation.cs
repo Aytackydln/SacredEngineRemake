@@ -1,4 +1,5 @@
 using Sacred.Network.Gameplay;
+using Sacred.Assets.Executable;
 using Sacred.Core.GameBin.Scripts;
 using Sacred.Core.Pax.Hero.Objects;
 
@@ -17,13 +18,18 @@ public sealed class WorldHostCharacterPreparation
         Source = source;
         _isCurrent = isCurrent;
         EntryPosition = source.StartPositions.Select(slot, GoldSessionGameFlagsCodec.IsCampaignGame(gameFlags), levelMode);
-        var allocated = references.PeekAvailable(source.ObjectCount);
+        var defaults = SacredEquipmentDefaultDefinitions.Load(source.Installation);
+        var resource = source.Records.Hero.Creature.BaseState.Resource;
+        var defaultCount = Enumerable.Range(0, GoldCreatureStateLayout.EquipmentCount)
+            .Count(index => defaults.Resource(resource, (ushort)index) != 0);
+        // The nested constructor uses the head of the same grant queue.
+        var allocated = references.PeekAvailable(checked(source.ObjectCount + defaultCount))[defaultCount..];
         ReferencePlan = GoldSavedCharacterReferencePlan.Create(source.Records, slot, allocated);
         Import = GoldSavedCharacterImportPreparation.Create(ReferencePlan);
         Packets = GoldSavedCharacterPacketPreparation.Create(Import);
-        HeroConstruction = WorldHostHeroConstruction.Prepare(source, slot, GoldSessionGameFlagsCodec.Difficulty(gameFlags), references);
         AnimationRequest = SacredSavedAnimationRequest.Read(source.Records.Hero.Creature.PhysicalData);
         // Validate the complete plan/import/packet graph before draining any IDs.
+        HeroConstruction = WorldHostHeroConstruction.Prepare(source, slot, GoldSessionGameFlagsCodec.Difficulty(gameFlags), references, defaults);
         references.Consume(allocated);
     }
     public WorldHostSavedCharacterSource Source { get; }

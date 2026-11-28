@@ -1,4 +1,5 @@
 ﻿using System.Numerics;
+using Sacred.Core.Pak.Creature;
 
 namespace Sacred.Core.World.Sector;
 
@@ -23,14 +24,18 @@ public readonly record struct StaticWorldObject(
     int ChainDepth,
     int InsertionOrder)
 {
-    /// <summary>Full tile-space position from a compiled script's world-coordinate operand.</summary>
+    /// <summary>Full tile-space pivot from a world operand or the native creature tile conversion.</summary>
     public Vector2? PreciseWorldPosition { get; init; }
 
-    /// <summary>The compiled script supplied a tile cell rather than an exact world pivot.</summary>
+    /// <summary>Use the tile center for a model with no resolved native pivot.</summary>
     public bool UsesTileCellPosition { get; init; }
 
-    /// <summary>Instance facing override from a compiled CreateObj operand.</summary>
+    /// <summary>Instance facing override from a compiled CreateObj or CreateNPC operand.</summary>
     public ushort? ScriptFacingDegrees { get; init; }
+
+    /// <summary>Authored CreateNPC equipment types in script order.</summary>
+    public IReadOnlyList<uint>? ScriptEquipmentTypes { get; init; }
+    public SacredAuthoredNpcOverheads? ScriptNpcOverheads { get; init; }
 
     /// <summary>Script trigger identity shared by linked door models.</summary>
     public uint? DoorTriggerId { get; init; }
