@@ -38,6 +38,7 @@ public sealed class BottomHudAssets
             .Append(layout.QuickSlots.HandSlot.Region.TextureName)
             .Append(layout.QuickSlots.HandBackground.Region.TextureName)
             .Append(layout.QuickSlots.Weapon.InactiveBackground.TextureName)
+            .Append(layout.QuestCompass.TextureName)
             .Concat(layout.QuickSlots.CombatArtBackgrounds.Select(d => d.Region.TextureName))
             .Concat(new[] { layout.Panel.TextureName, DayNightDisc, DayNightMask })
             .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();

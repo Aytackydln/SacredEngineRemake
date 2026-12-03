@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.Linq;
 using Sacred.Network.Gameplay;
 
@@ -75,6 +76,14 @@ internal static class GameServerWorldBankDiagnostics
             EngineLog.WriteLine($"Network trigger work pending: opcode 0x{work.Message.Opcode:X4}, slot {work.Reference}, value 0x{work.Value:X8}, name '{work.Name}'. Native gap records or inventory/timed callbacks remain required.");
         foreach (var row in world.ScriptResources.Names)
             EngineLog.WriteLine($"Network script name '{row.Name}': trigger {row.TriggerReference}, resource {row.ResourceId}; object {world.FindScriptObject(row.ResourceId)?.ToString() ?? "unresolved"}.");
+        if (world.WorldBanks.Current.TryGetValue(GoldWorldBankLayout.Bank3Opcode, out var bank))
+            foreach (var row in bank.Sections[GoldScriptResourceLayout.BindingBankSection].Records)
+            {
+                var resource = BinaryPrimitives.ReadUInt32LittleEndian(row.Data);
+                var reference = BinaryPrimitives.ReadUInt32LittleEndian(row.Data[sizeof(uint)..]);
+                world.Objects.TryGetValue(reference, out var target);
+                EngineLog.WriteLine($"Network bank 3 binding: resource {resource}, object {reference}, type {target?.BaseState.ObjectType ?? 0}.");
+            }
         return $"{world.ScriptResources.Names.Count} native script names; {world.ScriptResources.ObjectBindings.Count} explicit resource/object bindings; {world.WorldTriggers.Records.Count} received trigger slots; {world.WorldTriggers.Pending.Count} pending trigger effects";
     }
 

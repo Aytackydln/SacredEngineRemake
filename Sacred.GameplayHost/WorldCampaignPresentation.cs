@@ -19,6 +19,6 @@ internal static class WorldCampaignPresentation
             if (depth == 0 && SacredMapAnnotationReader.TryReadLabel(command, out var label)) labels.Add(label);
         }
         return new(scripts.Files, scripts.Functions.Count, scripts.Positions.Count,
-            scripts.QuestCode.Length, scripts.QuestPoolCode.Length, labels.AsReadOnly());
+            scripts.QuestCode.Length, scripts.QuestPoolCode.Length, labels.AsReadOnly()) { ScriptProgram = scripts.Program };
     }
 }

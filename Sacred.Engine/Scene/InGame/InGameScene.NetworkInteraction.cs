@@ -1,10 +1,13 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
+using System.Numerics;
 using System.Threading.Tasks;
 using Sacred.Engine.Multiplayer;
 using Sacred.Network.Gameplay;
 using Sacred.Network.Protocol;
+using Sacred.World.Networking;
 
 namespace Sacred.Engine.Scene.InGame;
 
@@ -56,6 +59,34 @@ internal sealed partial class InGameScene
     private bool TrySetNetworkInteraction(string option, string value, out string message)
     {
         message = string.Empty;
+        if (option.Equals("server-attack-target", StringComparison.OrdinalIgnoreCase))
+        {
+            if (_networkPresentation is not { } presentation || !NetworkWorldReady || _networkMovement is null)
+                message = "Attack targeting waits for a bound participant world and model.";
+            else if (value.Equals("status", StringComparison.OrdinalIgnoreCase))
+                message = presentation.AttackTargetStatus;
+            else if (value.Split(' ', StringSplitOptions.RemoveEmptyEntries) is ["at", var x, var y, var mode] &&
+                mode is "approach" or "ctrl" &&
+                float.TryParse(x, NumberStyles.Float, CultureInfo.InvariantCulture, out var px) && float.IsFinite(px) &&
+                float.TryParse(y, NumberStyles.Float, CultureInfo.InvariantCulture, out var py) && float.IsFinite(py))
+            {
+                _networkMovement.TryAttackAt(new Vector2(px, py), Renderer.RenderWidth, Renderer.RenderHeight, mode == "ctrl");
+                message = presentation.AttackTargetStatus;
+            }
+            else
+            {
+                var nearest = value.Equals("nearest", StringComparison.OrdinalIgnoreCase);
+                if (!uint.TryParse(value, out var targetReference) && !nearest)
+                    message = "Use set server-attack-target <creature reference|nearest|status|at x y approach|at x y ctrl>.";
+                else
+                {
+                    var target = nearest ? presentation.SelectNearestAttackTarget() : presentation.SelectAttackTarget(targetReference);
+                    if (target is not null) _networkMovement.QueueMelee(target, inPlace: false);
+                    message = presentation.AttackTargetStatus;
+                }
+            }
+            return true;
+        }
         if (option.Equals("server-weapon-set", StringComparison.OrdinalIgnoreCase))
         {
             try

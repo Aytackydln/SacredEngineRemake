@@ -15,7 +15,7 @@ public sealed class WorldReceivedFxSystem
     private GoldConsumerCursor? _cursor;
     private long _session = -1;
     private long _localOrder;
-    public int ActiveCount => _playing.Values.Count(p => p.Started && p.Player.ActiveCount > 0);
+    public int ActiveCount => _playing.Values.Count(p => p.Started && (p.Player.ActiveCount > 0 || p.Scorch is not null));
     public long StartedCount { get; private set; }
     public IReadOnlyDictionary<long, string> Pending => _pending;
     /// <summary>Retiring mesh bursts can still need a model which was loading at receipt.</summary>
@@ -27,15 +27,48 @@ public sealed class WorldReceivedFxSystem
     /// <summary>Gold 541484..541556 creates 30C/event C locally when an ordinary corpse disappears.</summary>
     public bool EmitCorpseDisappearance(GoldReplicatedObject subject, WorldObjectFxAttachment anchor)
     {
-        if (anchor.InstanceVersion != subject.InstanceVersion ||
-            !SacredParticleCatalogue.LoadEmbedded().TryGetEventDefinition(0x30C, 0, out var recipe) ||
-            SnapshotVertices(anchor.ModelVertices, recipe) is not { Length: > 0 } vertices) return false;
-        var origin = new Vector3(anchor.Position * SacredNetworkPosition.NativeUnitsPerTile, anchor.Height);
+        if (anchor.InstanceVersion != subject.InstanceVersion) return false;
         var position = new GoldObjectPosition(subject.BaseState.X, subject.BaseState.Y,
             subject.BaseState.Surface, subject.BaseState.Sector);
-        _playing.Add(--_localOrder, new(0x30C, 0, position, origin, subject)
-        { Actor = anchor with { ModelVertices = vertices } });
-        Console.WriteLine($"Corpse disappearance FX queued: ref {subject.BaseState.ObjectReference}; posed vertices {vertices.Length}.");
+        return QueueDeathEffect(0x30C, subject.BaseState.ObjectReference, position, anchor, subject);
+    }
+
+    public bool EmitOfflineCorpseDisappearance(uint reference, WorldObjectFxAttachment anchor) =>
+        QueueDeathEffect(0x30C, reference, default, anchor, null);
+
+    /// <summary>Gold 5409A6..540B07: mesh burst 30D, event D, preset zero.</summary>
+    public bool EmitImmediateDeathEffect(uint reference, WorldObjectFxAttachment anchor) =>
+        QueueDeathEffect(0x30D, reference, default, anchor, null);
+
+    public bool EmitUndeadDust(uint reference, WorldObjectFxAttachment anchor) =>
+        QueueDeathEffect(0x30D, reference, default, anchor, null, 4, null);
+
+    public bool EmitDeathCloud(uint reference, WorldObjectFxAttachment anchor, uint color) =>
+        QueueDeathEffect(0x329, reference, default, anchor, null, 0, color);
+
+    public bool EmitDeathFlames(uint reference, WorldObjectFxAttachment anchor, bool blue) =>
+        QueueDeathEffect(0x358, reference, default, anchor, null, blue ? 8 : 7, null);
+
+    public bool EmitUndeadGoblinSparks(uint reference, WorldObjectFxAttachment anchor) =>
+        QueueDeathEffect(0x358, reference, default, anchor, null, 0, 0xFFFF4040);
+
+    private bool QueueDeathEffect(uint type, uint reference, GoldObjectPosition position,
+        WorldObjectFxAttachment anchor, GoldReplicatedObject? subject) =>
+        QueueDeathEffect(type, reference, position, anchor, subject, 0, null);
+
+    private bool QueueDeathEffect(uint type, uint reference, GoldObjectPosition position,
+        WorldObjectFxAttachment anchor, GoldReplicatedObject? subject, int preset, uint? color)
+    {
+        if (!SacredParticleCatalogue.LoadEmbedded().TryGetEventDefinition(type, preset, out var recipe)) return false;
+        var vertices = SnapshotVertices(anchor.ModelVertices, recipe);
+        if (recipe.ModelBurstCount > 0 && vertices is null) return false;
+        var origin = new Vector3(anchor.Position * SacredNetworkPosition.NativeUnitsPerTile, anchor.Height);
+        _playing.Add(--_localOrder, new(type, preset, position, origin, subject)
+        {
+            Actor = anchor with { ModelVertices = vertices }, Color = color,
+            Scorch = type == 0x358 && preset is 7 or 8 ? new(anchor.Position, anchor.Height) : null
+        });
+        Console.WriteLine($"Corpse disappearance FX queued: ref {reference}; resource {type:X}; posed vertices {vertices?.Length ?? 0}; preset {preset}; color {color:X8}.");
         return true;
     }
     /// <summary>Shared CPU playback for headless consumers and deterministic packet verification.</summary>
@@ -126,7 +159,7 @@ public sealed class WorldReceivedFxSystem
                 }
                 if (!playback.Player.Start(catalogue, playback.Type, false, anchor is not null,
                     position, height, eventPreset: playback.Preset, modelVertices: anchor?.ModelVertices,
-                    actorBlockRadius: anchor?.BlockRadius, emissionLine: anchor?.EmissionLine))
+                    actorBlockRadius: anchor?.BlockRadius, emissionLine: anchor?.EmissionLine, eventColor: playback.Color))
                 { _pending[order] = "Waiting for the received actor's posed geometry or decoded event inputs."; continue; }
                 playback.Started = true; StartedCount++; _pending.Remove(order);
                 playback.Player.GpuBackend = gpu;
@@ -144,7 +177,10 @@ public sealed class WorldReceivedFxSystem
             playback.Player.GpuBackend = gpu;
             playback.Player.Update(seconds, default, 0, mode, particles);
             playback.Player.CollectGpuBatches(batches);
-            if (playback.Player.ActiveCount == 0) { _playing.Remove(order); _pending.Remove(order); }
+            if (playback.Scorch is { } scorch && !scorch.Advance(seconds, catalogue.Projection, particles))
+                playback.Scorch = null;
+            if (playback.Player.ActiveCount == 0 && playback.Scorch is null)
+            { _playing.Remove(order); _pending.Remove(order); }
         }
     }
 
@@ -171,6 +207,8 @@ public sealed class WorldReceivedFxSystem
         public Vector3? NativeOrigin { get; init; }
         public GoldReplicatedObject? Subject { get; } = subject;
         public WorldObjectFxAttachment? Actor { get; set; }
+        public uint? Color { get; init; }
+        public WorldDeathScorch? Scorch { get; set; }
         public bool FollowSource { get; init; }
         public bool Retiring { get; set; }
         public float Ground { get; set; }

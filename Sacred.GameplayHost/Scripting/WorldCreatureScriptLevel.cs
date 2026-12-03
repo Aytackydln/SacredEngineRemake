@@ -13,6 +13,7 @@ namespace Sacred.GameplayHost.Scripting;
 /// low byte at values +80. Initial empty-equipment, KI-zero NPCs only.</summary>
 public static class WorldCreatureScriptLevel
 {
+    public const int SpecialHealthRequestLevel = 1000;
     /// <summary>Automatic caller 0x48475B: always apply the selected UInt16
     /// request with difficulty adjustment disabled, without an assigned marker.</summary>
     public static WorldCreatureInitialActor ApplyAutomaticRequested(WorldCreatureInitialActor actor,SacredCreatureTemplate template,
@@ -47,7 +48,7 @@ public static class WorldCreatureScriptLevel
         bool automatic)
     {
         if (input == 0 && !automatic) return actor;
-        var special = !assigned && !automatic && input == 1000;
+        var special = !assigned && !automatic && input == SpecialHealthRequestLevel;
         if (special)
         {
             input = 1; // Gold 0x4843C2 -> 0x549500(1,0) -> SetLevel(1,1,0).

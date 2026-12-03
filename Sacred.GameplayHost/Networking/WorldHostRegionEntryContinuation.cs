@@ -5,8 +5,7 @@ using Sacred.Network.Gameplay;
 
 namespace Sacred.GameplayHost.Networking;
 
-/// <summary>Continue the same actual first server instruction into EnterRegion.
-/// Region/sector overrides outside the reached same-region profile stay guarded.</summary>
+/// <summary>Continue the actual server instruction into EnterRegion.</summary>
 internal static class WorldHostRegionEntryContinuation
 {
     public static async Task<bool?> RunOwnedAsync(WorldHostInitializationSession session,
@@ -30,16 +29,22 @@ internal static class WorldHostRegionEntryContinuation
                 .FirstOrDefault(work=>work.State is GoldSectorWorkState.Queued or GoldSectorWorkState.Executing);
             if(!init.IsCompleted || !ReferenceEquals(current,init.Instruction) || current?.State!=GoldSectorWorkState.Executing || !current.ExecuteScripts)
                 throw new NotSupportedException("Region entry needs the same executing server instruction and completed Init.");
-            var selected=region.ScriptRegion(current.Entry.Sector);
-            if(region.ScriptRegion(hero.Actor.Base.Sector)!=selected)
-                throw new NotSupportedException("Region entry's differing hero-sector override requires its remaining native caller profile.");
+            if (init.RegionEntryCompleted) return false;
+            if (init.RegionEntrySelection is null)
+            {
+                var heroSector = session.Phase == WorldHostInitializationPhase.InitialWorldUploadApproved
+                    ? session.Replicas.Objects[session.Admission.PlayerSlot].BaseState.Sector : hero.Actor.Base.Sector;
+                // Gold 0x492D3F..0x492D6F uses the current hero's sector after
+                // validating the instructed sector. Keep that selection across retries.
+                init.RegionEntrySelection = region.ScriptRegion(heroSector);
+            }
             region.Entry ??= new(region.Lifecycle);
             init.EnterRegionBlocker=null;
             try
             {
                 var publications = context.Variables.Publications;
                 var firstPublication = publications.Count;
-                var result = region.Entry.TryEnter(selected,true,region.FindSectorFunction,region.FindEntryFunction,index=>
+                var result = region.Entry.TryEnter(init.RegionEntrySelection.Value,true,region.FindSectorFunction,region.FindEntryFunction,index=>
                 {
                     linked.Token.ThrowIfCancellationRequested();
                     if(index==0 || index>=context.Functions.Count)return true;
@@ -61,6 +66,7 @@ internal static class WorldHostRegionEntryContinuation
                     finally{context.IsEnteringRegion=false;}
                 });
                 await session.SendCallbackPublicationsAsync(publications, firstPublication, linked.Token).ConfigureAwait(false);
+                init.RegionEntryCompleted = result.HasValue;
                 return result;
             }
             finally

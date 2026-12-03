@@ -1,8 +1,7 @@
 using System;
 using System.Numerics;
-using ImGuiNET;
+using Sacred.Engine.Graphics.GameUi;
 using Sacred.Engine.Scene;
-using DearImGui = ImGuiNET.ImGui;
 
 namespace Sacred.Engine.Graphics.Hud;
 
@@ -10,14 +9,17 @@ namespace Sacred.Engine.Graphics.Hud;
 internal static class Dx12AllyHudPass
 {
     public static void Build(SceneState scene, Vector2 viewport, float hudScale,
-        Action<uint?, ImDrawListPtr, Vector2, Vector2> drawPortrait)
+        Action<uint?, GameUiDrawList, Vector2, Vector2> drawPortrait)
     {
         if (scene.EscapeMenu is { IsOpen: true } || scene.Allies.Count == 0) return;
-        var draw = DearImGui.GetBackgroundDrawList();
+        var draw = GameUiFrame.Current.Background;
         var scale = Math.Clamp(hudScale, .75f, 1.5f);
         var portraitSize = new Vector2(36, 42) * scale;
         var step = 49 * scale;
         var origin = new Vector2(15, 15) * scale;
+        // Both passes draw in output pixels, independent of the world render resolution.
+        if (scene.Debug.OverlaysVisible)
+            origin.Y = Dx12DebugOverlay.DebugOverlayBottom + 8 * scale;
         foreach (var ally in scene.Allies)
         {
             var portrait = origin + new Vector2(9, 0) * scale;
@@ -35,7 +37,7 @@ internal static class Dx12AllyHudPass
                 if (health > 0)
                     draw.AddRectFilled(new(origin.X, end.Y - portraitSize.Y * health), railEnd, 0xFF4546C7, 2);
             }
-            var label = new Vector2(end.X + 7 * scale, origin.Y + (portraitSize.Y - DearImGui.GetFontSize()) / 2);
+            var label = new Vector2(end.X + 7 * scale, origin.Y + (portraitSize.Y - GameUiFrame.Current.Body.FontSize) / 2);
             var textRight = Math.Min(viewport.X, label.X + 150 * scale);
             if (textRight > label.X)
             {

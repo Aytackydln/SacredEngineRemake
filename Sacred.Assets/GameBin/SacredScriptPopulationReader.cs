@@ -1,8 +1,12 @@
 using Sacred.Core.GameBin.Scripts;
+using Sacred.Core.World.Sector;
 
 namespace Sacred.Assets.GameBin;
 
-public readonly record struct SacredScriptPopulationType(uint Type, int Weight, int Group);
+public readonly record struct SacredScriptPopulationType(uint Type, int Weight, int Group)
+{
+    public bool IsHostile => Group != 0;
+}
 
 /// <summary>Literal FillRegion inputs. Reading the list does not place objects.</summary>
 public sealed record SacredScriptPopulation(IReadOnlyList<SacredScriptPopulationType> Types,
@@ -10,6 +14,8 @@ public sealed record SacredScriptPopulation(IReadOnlyList<SacredScriptPopulation
     int? SectorX, int? SectorY, int MinimumLevel, int MaximumLevel)
 {
     public const ushort Opcode = 51;
+
+    public bool Targets(SectorCoord sector) => SectorX is null || SectorX == sector.X && SectorY == sector.Y;
 }
 
 public static class SacredScriptPopulationReader

@@ -3,6 +3,7 @@ using System.Runtime.InteropServices;
 using Sacred.Core.CombatArts;
 using Sacred.Network.Gameplay;
 using Sacred.Particles;
+using Sacred.Particles.Particles;
 using Sacred.World.Geometry;
 using Sacred.World.Networking;
 
@@ -40,7 +41,11 @@ public sealed class WorldObjectFxSystem
                 { ReloadVersion = obj.FxReloadVersion, NotificationVersion = current?.Instance == obj.InstanceVersion ? current.NotificationVersion : 0 };
                 ReloadCount++;
             }
-            current.Fx = fx;
+            if (!ReferenceEquals(current.Fx, fx))
+            {
+                current.Fx = fx;
+                current.AuthoredHeight = ReadAuthoredHeight(current.Type, fx);
+            }
             current.Runtime = obj.SpecialFx;
             current.Attachment = fx.WearerReference == 0 ? null : attachment(fx.WearerReference);
             if (current.Started && fx.WearerReference != 0 &&
@@ -87,7 +92,7 @@ public sealed class WorldObjectFxSystem
             var nativeOffset = Vector3.TransformNormal(fx.WearingOffset, anchor?.Orientation ?? Matrix4x4.Identity);
             var offset = catalogue.Projection.Project(new(nativeOffset.X, nativeOffset.Y, 0));
             point += IsometricProjection.IsoToWorld(offset);
-            var height = (anchor?.Height ?? playback.GroundHeight) + nativeOffset.Z;
+            var height = playback.AuthoredHeight ?? ((anchor?.Height ?? playback.GroundHeight) + nativeOffset.Z);
             if (!float.IsFinite(point.X) || !float.IsFinite(point.Y) || !float.IsFinite(height) || !float.IsFinite(fx.Duration))
             { _pending[reference] = "FX state contains a non-finite placement or duration."; continue; }
             _pending.Remove(reference);
@@ -129,7 +134,7 @@ public sealed class WorldObjectFxSystem
                     playback.Started = true;
                     playback.WearerInstance = anchor?.InstanceVersion;
                     _pending.Remove(reference);
-                    Console.WriteLine($"Network FX ready: ref {reference}, resource {playback.Type}, native subtype {fx.FxType}, wearer {fx.WearerReference}.");
+                    Console.WriteLine($"Network FX ready: ref {reference}, resource {playback.Type}, native subtype {fx.FxType}, wearer {fx.WearerReference}, tile {point}, height {height}.");
                 }
             }
             if (playback.Surface is { } direct)
@@ -157,6 +162,23 @@ public sealed class WorldObjectFxSystem
         foreach (var playback in _playing.Values) playback.Player.CollectGpuBatches(batches);
     }
 
+    private static float? ReadAuthoredHeight(uint type, GoldObjectFxState fx)
+    {
+        if (fx.WearerReference != 0 || fx.CasterReference != 0 || fx.DestinationReference != 0 ||
+            !SacredParticleCatalogue.LoadEmbedded().TryGetDefinition(type, out var definition) ||
+            definition.NativeClass != "cParticleSystem_smoke") return null;
+
+        // The fixed smoke/fire CreateObj serializer stores the absolute height in the particle base.
+        try
+        {
+            var snapshot = GoldParticleSnapshot.FromPayload(fx.ParticleState.Span);
+            var height = snapshot.Position.Z;
+            return !snapshot.HasDerivedMarker && snapshot.DerivedState.Length == SacredSmokeParticleStateLayout.SerializedSize &&
+                float.IsFinite(height) ? height : null;
+        }
+        catch (InvalidDataException) { return null; }
+    }
+
     private sealed class Playback(long instance, uint type, GoldObjectFxState fx)
     {
         public long Instance { get; } = instance;
@@ -165,6 +187,7 @@ public sealed class WorldObjectFxSystem
         public long NotificationVersion { get; set; }
         public uint Type { get; } = type;
         public GoldObjectFxState Fx { get; set; } = fx;
+        public float? AuthoredHeight { get; set; } = ReadAuthoredHeight(type, fx);
         public WorldParticleEffectPlayer Player { get; } = new();
         public WorldObjectFxAttachment? Attachment { get; set; }
         public Vector2 Position { get; set; }

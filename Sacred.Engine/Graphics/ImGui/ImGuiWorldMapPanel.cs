@@ -7,10 +7,9 @@ namespace Sacred.Engine.Graphics.ImGui;
 
 internal static class ImGuiWorldMapPanel
 {
-    public static void Build(WorldMapFrame frame, int width, int height, ImFontPtr mapFont)
+    public static void Build(WorldMapFrame frame)
     {
         if (frame.Controls is not { } controls) return;
-        if (controls.RegionNamesVisible) ImGuiWorldMapLabels.Draw(frame, width, height, mapFont);
         if (!controls.DebugPanelVisible) return;
         ImGuiNET.ImGui.PushStyleColor(ImGuiCol.WindowBg, new Vector4(0.10f, 0.105f, 0.075f, 0.94f));
         ImGuiNET.ImGui.PushStyleColor(ImGuiCol.TitleBg, new Vector4(0.19f, 0.17f, 0.10f, 1));

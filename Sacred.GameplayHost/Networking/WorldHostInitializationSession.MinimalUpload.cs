@@ -23,6 +23,15 @@ public sealed partial class WorldHostInitializationSession
                 throw new InvalidOperationException("Host sector interest requires an approved upload and a confirmed previous neighborhood.");
             Replicas.BeginSectorInterest(request);
             await _connection.SendAsync(request.CreateMessage(Admission.PlayerSlot), _stop.Token).ConfigureAwait(false);
+            if (Phase == WorldHostInitializationPhase.InitialWorldUploadApproved)
+            {
+                try
+                {
+                    await WorldHostSectorDeparture.RunAsync(this, _connection, request,
+                        batch => _observeHostBatch?.Invoke(batch), _log, _stop.Token).ConfigureAwait(false);
+                }
+                catch { Startup!.Execution.IsInvalidated = true; _connection.Stop(); throw; }
+            }
         }
         finally { _gate.Release(); }
     }

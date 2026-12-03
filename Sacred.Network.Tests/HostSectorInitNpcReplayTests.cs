@@ -22,7 +22,7 @@ public sealed class HostSectorInitNpcReplayTests
         var sectors = SacredSectorIndex.Read(Path.Combine(installation, "World", "sectors.keyx"));
         var assets = WorldScriptCreatureAssets.Load(installation, SacredObjectTemplateArchive.Load(installation), sectors);
         foreach (var evidence in new[] { "native-host-sector-init-npcs", "native-host-sector-init-unarmed",
-            "native-host-entered-weapon-first", "native-host-entered-single-weapon" })
+            "native-host-entered-weapon-first", "native-host-entered-single-weapon", "native-bellevue-enter-passive" })
         {
             using var document = HostSectorInitializationChecks.Read(RepositoryFiles.Root, evidence);
             foreach (var row in document.RootElement.GetProperty("cases").EnumerateArray())
@@ -45,6 +45,7 @@ public sealed class HostSectorInitNpcReplayTests
                 var native = row.GetProperty("publications");
                 var body = HostSectorInitializationChecks.Bytes(native[0], "payload_hex");
                 var position = GoldObjectBaseState.FromPayload(body);
+                var passive = evidence == "native-bellevue-enter-passive";
                 Assert.IsTrue(sectors.TryGetSector(position.Sector, out var sector));
                 var tiles = assets.ReadOutdoorTiles!(position.Sector, sector);
                 var tileIndex = row.GetProperty("changed_tiles")[0].GetInt32();
@@ -54,7 +55,8 @@ public sealed class HostSectorInitNpcReplayTests
                 actor = owned ? WorldCreatureAmbientPlacement.Place(actor, placement) : WorldCreatureLoadedPlacement.PlaceActive(actor, placement);
                 Assert.AreEqual(actor.Base.ObjectReference, tileHead);
                 actor = WorldCreatureScriptPose.Apply(actor, facing);
-                actor = WorldCreatureScriptControl.Apply(actor, owned ? 0x4000u : 1u, owned ? -1 : 1, -1);
+                actor = WorldCreatureScriptControl.Apply(actor, passive ? 0x400u : owned ? 0x4000u : 1u,
+                    passive ? 0 : owned ? -1 : 1, -1);
                 var level = WorldCreatureAutomaticLevel.Select(new(4, [], 0, 0, 0, true, true, 1, 4), 1, true, false,
                     assets.Levels, assets.Progression, assets.AutomaticLevelDefinitions!.Tuning, assets.Results.StartupPrecision, random.Next);
                 actor = WorldCreatureScriptLevel.ApplyAutomaticRequested(actor, template, checked((ushort)level.RequestedLevel), assets.Results,
@@ -68,6 +70,7 @@ public sealed class HostSectorInitNpcReplayTests
                     actor = WorldCreatureInitialEquipmentInstallation.Apply(actor, item, type, assets.Equipment!, assets.EquipmentSlots!, equipment.Items, true);
                 }
                 if (owned) actor = actor with { Base = actor.Base with { Flags = actor.Base.Flags | 0x80000000u } };
+                if (passive) actor = actor with { RuntimeFlags = actor.RuntimeFlags | GoldCreatureStateLayout.AmbientOwnershipFlag };
                 actor = WorldCreatureEquippedResults.Apply(actor, template, assets.Results, assets.Equipment!, equipment.Items, 1, 1, true, 1);
                 var state = WorldCreatureInitialSerialization.Write(actor, descriptor, equipment.Items, assets.Objects.GetItem);
                 var messages = WorldCreatureInitialPublication.Prepare(actor, state, equipment.Items, assets.Objects.GetItem);
@@ -102,5 +105,13 @@ public sealed class HostSectorInitNpcReplayTests
         var state = proof.RootElement.GetProperty("cases")[0].GetProperty("publications")[publication];
         return GoldObjectStateCodec.Create(state.GetProperty("opcode").GetUInt16(), 1,
             HostSectorInitializationChecks.Bytes(state, "payload_hex")).Payload;
+    }
+
+    internal static byte[] EnteredGroundExitWireExample(string root)
+    {
+        using var proof = HostSectorInitializationChecks.Read(root, "native-bellevue-enter-passive");
+        var state = proof.RootElement.GetProperty("cases").EnumerateArray()
+            .First(row => row.GetProperty("type").GetUInt32() == 691).GetProperty("publications")[0];
+        return GoldObjectStateCodec.Create(0x16f, 1, HostSectorInitializationChecks.Bytes(state, "payload_hex")).Payload;
     }
 }

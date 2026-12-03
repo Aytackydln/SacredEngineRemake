@@ -1,16 +1,18 @@
 using System.Diagnostics;
 using Sacred.Assets.GameBin;
+using Sacred.Assets.GameBin.Balance;
 using Sacred.Core.GameBin.Scripts;
 using Sacred.Core.Pak.Items;
 using Sacred.Core.Runtime;
 using Sacred.Core.World;
 using Sacred.GameplayHost.Scripting;
 using Sacred.Network.Gameplay;
+using Sacred.Network.Protocol;
 using Sacred.World.Networking;
 
 namespace Sacred.GameplayHost.Networking;
 
-/// <summary>Runs the verified Init NPC constructor using the approved participant actor and shared grants.</summary>
+/// <summary>Runs the sector NPC constructors for the approved participant using the session's shared grants.</summary>
 internal sealed class WorldParticipantInitCreatures(WorldCreatureConstructionAssets assets, SacredSectorIndex index,
     GoldObjectReferencePool references, SacredRandomSequence random, SacredNetworkWorldBinding terrain,
     WorldParticipantAmbientPopulation population, GoldPlayerStatisticsState statistics, Action<string> log)
@@ -21,9 +23,34 @@ internal sealed class WorldParticipantInitCreatures(WorldCreatureConstructionAss
     private WorldScriptObjectWorld? _enteredObjects;
     private bool _publishing;
     private int _requestedAt = -1;
+    private uint _automaticLevelElapsed = statistics.AutomaticLevelElapsedMilliseconds;
     public bool HasPending => _commands.Count != 0;
+    public WorldActiveHeroEquipmentFit? EquipmentFit { get; init; }
+    internal IEnumerable<GoldObjectBaseState> EnteredObjects =>
+        (_factory?.EnteredObjects ?? []).Concat(_enteredObjects?.Objects.Select(obj => obj.BaseState) ?? []);
 
-    public bool CanRunEnteredCallback(WorldScriptExecutionContext context, WorldScriptSectorEnvironment sector)
+    internal void RetireEntered(WorldScriptExecutionContext context, ushort sector)
+    {
+        _factory?.RetireEnteredActors(context, sector);
+        _enteredObjects?.RetireEnteredDoors(sector);
+    }
+
+    public void AdvanceGameplay(float deltaSeconds)
+    {
+        // Gold 0x60E64E..0x60E692 ticks this statistic only with a current,
+        // unpaused hero in fight mode. 0x424AA3..0x424ADC truncates each tick.
+        if (!terrain.IsCurrentSession || terrain.Replicas.Session.IsPaused == true ||
+            !terrain.Replicas.Objects.TryGetValue(terrain.PlayerSlot, out var hero) ||
+            hero.BaseState.Owner != terrain.PlayerSlot || hero.Creature?.IsInFightMode != true ||
+            deltaSeconds <= 0 || !float.IsFinite(deltaSeconds)) return;
+        const uint maximum = 0x7ffffffe;
+        var milliseconds = deltaSeconds * 1000f;
+        if ((double)milliseconds < unchecked(maximum - _automaticLevelElapsed))
+            _automaticLevelElapsed = (uint)((double)_automaticLevelElapsed + milliseconds);
+    }
+
+    public bool CanRunEnteredCallback(WorldScriptExecutionContext context, WorldScriptSectorEnvironment sector,
+        WorldSectorPopulationCommand populationCommand, uint setting)
     {
         if (!terrain.IsCurrentSession || !terrain.Sectors.ContainsKey(sector.Sector)) return false;
         var index = WorldScriptSectorEntryCallback.Select(context, sector, _ => null);
@@ -31,15 +58,35 @@ internal sealed class WorldParticipantInitCreatures(WorldCreatureConstructionAss
         var function = context.RequireFunction(functionIndex);
         // Reserve an upper bound for the flat callback before any RNG or script
         // state changes. Counts include skipped branches and authored equipment.
-        var required = SacredCompiledScriptReader.Read(context.FunctionCode.Slice(function.Start, function.ByteLength))
-            .Sum(command => command.Opcode switch
+        var preview = sector.Snapshot();
+        var required = 0;
+        foreach (var command in SacredCompiledScriptReader.Read(context.FunctionCode.Slice(function.Start, function.ByteLength)))
+        {
+            if (WorldScriptSectorHandlers.HasLiteralMonsterParameters(command))
+            {
+                var (density, min, max) = WorldScriptSectorHandlers.ReadMonsterParameters(command, operand => operand.Integer!.Value);
+                preview.SetMonsterParameters(density, min, max);
+            }
+            required += command.Opcode switch
             {
                 SacredScriptCreateCreature.Opcode => SacredScriptOperandReader.Read(command)
                     .Count(operand => operand.Kind == SacredScriptArgumentKind.TypeId),
                 SacredScriptCommandHeaderLayout.CreateObjectOpcode => 1,
+                SacredScriptPopulation.Opcode => populationCommand.ReserveForEntry(command, setting, preview, () => _factory ??= CreateFactory()),
                 _ => 0
-            });
+            };
+        }
         return WaitForReferences(required);
+    }
+
+    public void Fill(WorldScriptExecutionContext context, SacredScriptPopulation input, WorldPopulationWeights weights,
+        SacredPopulationBalance balance, CancellationToken token)
+    {
+        _factory ??= CreateFactory();
+        population.EnteredEffects.Publish();
+        var messages = new List<GoldMessage>();
+        _factory.FillPopulation(context, input, weights, balance, messages, token);
+        foreach (var message in messages) population.Publications.Send(message, applyLocally: true);
     }
 
     public bool CanCreateEntered(SacredScriptCommand command) => SacredScriptOperandReader.Read(command).All(operand => operand.Kind is
@@ -89,6 +136,26 @@ internal sealed class WorldParticipantInitCreatures(WorldCreatureConstructionAss
         return true;
     }
 
+    public bool TryCreateFixedEnteredEffect(WorldScriptExecutionContext context, SacredScriptCommand command)
+    {
+        if (!context.IsEnteringSector || !SacredScriptCreateObjectReader.TryReadLiteralPlacement(command, out var creation) ||
+            !assets.Items.TryGetValue(creation.TypeId, out var descriptor) || descriptor.ModelDesc.Category != SacredItemCategory.Effect)
+            return false;
+        var sector = context.CurrentSector ?? throw new InvalidOperationException("Entered Effect has no executing sector.");
+        RequireCurrent(sector);
+        _factory ??= CreateFactory();
+        if (_factory.Effects is not { } effects || !effects.IsFixedEnteredEffect(creation.TypeId)) return false;
+        if (creation.WorldPosition is not { } position ||
+            _factory.Terrain!.GetPopulationTile(context, SacredWorldCoordinates.WorldToTile(position.X),
+                SacredWorldCoordinates.WorldToTile(position.Y)) is null)
+            throw new InvalidDataException("Entered fixed Effect requires its original terrain cell.");
+        _ = references.PeekAvailable(population.EnteredEffects.Count + 1);
+        population.EnteredEffects.Publish();
+        effects.CreateEntered(context, command, _factory);
+        population.Publications.Send(effects.Created[^1].Publication, applyLocally: true);
+        return true;
+    }
+
     public void Stage(WorldScriptExecutionContext context, SacredScriptCommand command)
     {
         if (SacredScriptOperandReader.Read(command).Any(operand => operand.Kind is not
@@ -100,15 +167,16 @@ internal sealed class WorldParticipantInitCreatures(WorldCreatureConstructionAss
         _commands.Add((command, environment.Snapshot()));
     }
 
-    public bool Complete(WorldScriptExecutionContext context, WorldScriptSectorEnvironment sector, uint runtimeFlags)
+    public bool CompleteBatch(WorldScriptExecutionContext context, WorldScriptSectorEnvironment sector, uint runtimeFlags, int count)
     {
         if (_publishing)
         {
             if (!population.Publications.IsComplete) return false;
             _publishing = false;
+            return true;
         }
-        if (_commands.Count == 0) return true;
-        var required = _commands.Sum(work => SacredScriptOperandReader.Read(work.Command)
+        var commands = _commands.GetRange(0, count);
+        var required = commands.Sum(work => SacredScriptOperandReader.Read(work.Command)
             .Count(operand => operand.Kind == SacredScriptArgumentKind.TypeId && operand.Integer is > 0));
         if (!WaitForReferences(required)) return false;
         _factory ??= CreateFactory();
@@ -116,13 +184,13 @@ internal sealed class WorldParticipantInitCreatures(WorldCreatureConstructionAss
         context.CurrentSectorRuntimeFlags = runtimeFlags;
         try
         {
-            foreach (var work in _commands)
+            foreach (var work in commands)
             {
                 context.CurrentSector = work.Environment;
                 _factory.PreflightInitCreature(context, work.Command, required);
             }
             var start = _factory.Prepared.Count;
-            foreach (var work in _commands)
+            foreach (var work in commands)
             {
                 context.CurrentSector = work.Environment;
                 _factory.Create(context, work.Command);
@@ -138,7 +206,7 @@ internal sealed class WorldParticipantInitCreatures(WorldCreatureConstructionAss
             context.IsInitializingSector = false;
             context.CurrentSectorRuntimeFlags = null;
         }
-        _commands.Clear();
+        _commands.RemoveRange(0, count);
         _publishing = true;
         return false;
     }
@@ -165,7 +233,9 @@ internal sealed class WorldParticipantInitCreatures(WorldCreatureConstructionAss
             EnteredPlayerCount = () => replicas.Session.Lobby.Control.Roster.NativePlayerCount,
             RequireParticipantInitialization = RequireCurrent,
             AutomaticLevelInputs = _ => throw new InvalidOperationException("Participant NPC generation requires the current Init callback."),
-            EnteredAutomaticLevelInputs = ReadLevels
+            EnteredAutomaticLevelInputs = ReadLevels,
+            EffectProjection = WorldStartupEffectProjection.ComparedGold,
+            ActiveHeroEquipmentFit = () => EquipmentFit?.Read() is { } values ? (terrain.LocalHero.BaseState.ObjectType, values) : null
         };
         return new(WorldScriptCreatureAssets.Load(assets.Installation, assets.ObjectTemplates.Value, index),
             references, population.AllocationCounter, runtime, random, log);
@@ -188,9 +258,9 @@ internal sealed class WorldParticipantInitCreatures(WorldCreatureConstructionAss
             .Select(slot => replicas.Objects.GetValueOrDefault((uint)slot)?.Values?.Level).ToArray();
         var level = terrain.LocalHero.Values!.Level;
         var environment = sector.Value;
-        // This is the first admission pass before the local gameplay loop. The
-        // constructor clears progress byte 28, and this profile excludes horses.
-        return new(level, members, statistics.AutomaticLevelElapsedMilliseconds, 0, 0,
+        // The participant starts with the constructor's cleared progress byte.
+        // The compared Init and Enter profiles exclude horses.
+        return new(level, members, _automaticLevelElapsed, 0, 0,
             true, true, environment.MonsterMinLevel, environment.MonsterMaxLevel);
     }
 }

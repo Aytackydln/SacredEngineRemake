@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using Sacred.Assets.Executable;
+using Sacred.Assets.Paks.Models;
 using Sacred.Core.Pak.Items;
 using Sacred.GameplayHost.Runtime;
 using Sacred.GameplayHost.Scripting;
@@ -23,7 +24,8 @@ public sealed partial class AssetManager
 
         var equipmentModels = await Task.WhenAll(attachments.Select(attachment =>
             LoadPlayerAttachmentModelAsync(attachment.Item.ModelName, default))).ConfigureAwait(false);
-        var idle = await _modelsPak.LoadModelAnimationAsync(item.ModelName, 0).ConfigureAwait(false)
+        var idle = await _modelsPak.LoadCharacterAnimationAsync(item.ModelName, CharacterMotionKind.Idle,
+                CharacterMotionWeaponStyle.BareHanded).ConfigureAwait(false)
             ?? await _modelsPak.LoadDefaultCharacterAnimationAsync(item.ModelName).ConfigureAwait(false);
         if (attachments.Count != 0)
             EngineLog.WriteLine($"Authored NPC appearance: {item.ItemIndex}, {attachments.Count} equipment models.");

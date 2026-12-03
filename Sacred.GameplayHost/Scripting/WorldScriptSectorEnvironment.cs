@@ -14,16 +14,18 @@ public sealed class WorldScriptSectorEnvironment
     {
         Sector = checked((ushort)sector.Id);
         Coordinate = SacredSectorCoordinates.ToGrid(sector);
+        IsDungeon = sector.Zone == WorldZone.Cave;
         var environment = sector.Environment;
         MemoryMarshal.Write(_bytes, in environment);
     }
     public ushort Sector { get; }
     public SectorCoord Coordinate { get; }
+    internal bool IsDungeon { get; }
     public SectorEnvironmentLayout Value => MemoryMarshal.Read<SectorEnvironmentLayout>(_bytes);
     public byte[] ToPayload() => _bytes.ToArray();
-    private WorldScriptSectorEnvironment(ushort sector, SectorCoord coordinate, byte[] bytes) =>
-        (Sector, Coordinate, _bytes) = (sector, coordinate, bytes);
-    internal WorldScriptSectorEnvironment Snapshot() => new(Sector, Coordinate, ToPayload());
+    private WorldScriptSectorEnvironment(ushort sector, SectorCoord coordinate, bool isDungeon, byte[] bytes) =>
+        (Sector, Coordinate, IsDungeon, _bytes) = (sector, coordinate, isDungeon, bytes);
+    internal WorldScriptSectorEnvironment Snapshot() => new(Sector, Coordinate, IsDungeon, ToPayload());
     internal void SetPopulationTimestamp(uint milliseconds) => BinaryPrimitives.WriteUInt32LittleEndian(_bytes.AsSpan(0x9A), milliseconds);
     internal void SetMonsterParameters(int count, int minimumLevel, int maximumLevel)
     {

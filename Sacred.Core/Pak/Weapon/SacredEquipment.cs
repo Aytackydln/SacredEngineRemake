@@ -62,6 +62,7 @@ public readonly struct SacredEquipmentLayout
     /// <summary>Weapon/animation usage code. Gold's hand-slot predicates use 7/13 for bows
     /// and 12/14 for crossbows/muskets (left hand); other weapon usages use the right hand.
     /// Native item descriptions also use this shared byte for Weapon Skill and two-handed text.
+    /// Gold 0x427ED0 and 0x54A2A0 use these four codes with category 5 to select ranged attacks.
     /// CreateNPC 0x484C43 first checks actor motion 0x8B for usage 12/14;
     /// 0x484C9C then checks motion 0x72 for all usages 7/12/13/14 before
     /// replacing authored equipment through its actor-resource selector.</summary>
@@ -212,6 +213,8 @@ public readonly record struct SacredEquipment(
     /// descriptor through BaseItemId; that does not make them actor defaults.</summary>
     public bool IsAppearanceFallback => BaseItemId == 0 && Item.ModelDesc.IsEquipmentFallback;
     public SacredEquipmentHandedness InferredHandedness => Classification.InferHandedness(UsageIdentifier, Height);
+    public bool IsRangedAttackWeapon => Item.ModelDesc.Category == SacredItemCategory.Weapon &&
+        UsageIdentifier is 7 or 12 or 13 or 14;
 
     public bool? InferredTwoHanded => InferredHandedness switch
     {

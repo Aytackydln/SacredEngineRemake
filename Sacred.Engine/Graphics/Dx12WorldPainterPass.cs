@@ -14,6 +14,7 @@ namespace Sacred.Engine.Graphics;
 /// <summary>Interleaves sprite batches and models in Sacred's Objects queue.</summary>
 internal sealed class Dx12WorldPainterPass(Dx12SpritePass sprites, Dx12ModelPass models)
 {
+    private const uint UiBrightnessFlag = 4096;
     private readonly List<Submission> _submissions = new();
     private readonly List<StaticSpriteDrawRange> _ranges = new();
     private readonly SceneModel[] _oneModel = new SceneModel[1];
@@ -89,11 +90,13 @@ internal sealed class Dx12WorldPainterPass(Dx12SpritePass sprites, Dx12ModelPass
                 var sprite = submission.Sprite;
                 var queue = sprite.IsParticleSprite ? (int)WorldRenderLayer.Objects : sprite.QueueIndex;
                 if (queue < (int)firstLayer || queue > (int)lastLayer) continue;
-                AddSubmission(queue,
-                    // Native renderObjects emits its entire temporary-animation
-                    // patch list before walking the Objects queue.
-                    sprite.IsGroundDecal ? float.NegativeInfinity : sprite.ParticleDepthKey ?? sprite.TileDepth, sprite.TileWorldX,
-                    sprite.ChainDepth, sprite.InsertionOrder,
+                var creatureMarker = sprite.IsGroundDecal && (sprite.ParticleBlendFlags & UiBrightnessFlag) != 0;
+                // Creature rings belong immediately before the models on their tile.
+                // Rear scenery can extend across their tile without covering the rings.
+                var diagonal = creatureMarker ? sprite.TileDepth
+                    : sprite.IsGroundDecal ? float.NegativeInfinity : sprite.ParticleDepthKey ?? sprite.TileDepth;
+                var chain = creatureMarker ? int.MaxValue - 1 : sprite.ChainDepth;
+                AddSubmission(queue, diagonal, sprite.TileWorldX, chain, sprite.InsertionOrder,
                     new Submission(null, range with { StartInstance = submission.Instance, InstanceCount = 1 },
                         sprite.HasLightHalo ? sprite.StaticObjectId : null));
             }

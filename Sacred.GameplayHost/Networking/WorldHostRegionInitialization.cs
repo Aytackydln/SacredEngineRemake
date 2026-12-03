@@ -20,11 +20,14 @@ public sealed class WorldHostRegionInitialization
     private readonly byte _owner;
     private readonly List<GoldMessage> _publications = [];
     private uint? _pendingSector;
+    private int? _livePublicationStart;
     public WorldScriptRegionInitialization Lifecycle { get; } = new();
     public GoldWorldRegionTable Regions { get; private set; } = GoldWorldRegionTable.CreateInitial();
     public IReadOnlyList<GoldMessage> Publications => _publications.AsReadOnly();
     public string? Blocker { get; private set; }
     public WorldHostSectorInitialization? InitialSector { get; internal set; }
+    internal Dictionary<ushort, WorldScriptSectorEnvironment> SectorEnvironments { get; } = [];
+    internal string? SectorEntryBlocker { get; set; }
     internal uint? FindSectorFunction(string name) => _bindings.Find(name);
     public WorldScriptRegionEntry? Entry { get; internal set; }
     internal ushort ScriptRegion(uint sector) => _index.TryGetSector(sector,out var source)
@@ -39,7 +42,19 @@ public sealed class WorldHostRegionInitialization
         _bindings = new(startup.Execution.Functions.Select(function => function.Name).ToArray(), SacredRegionFunctionBindingDefinitions.Load(installation));
     }
 
-    public bool? TryInitialize(uint sector, CancellationToken token)
+    public bool? TryInitialize(uint sector, CancellationToken token) => TryInitialize(sector, token, publishLive: false);
+
+    internal async Task<bool?> InitializeLiveAsync(WorldHostInitializationSession session, uint sector, CancellationToken token)
+    {
+        _livePublicationStart ??= _publications.Count;
+        var result = TryInitialize(sector, token, publishLive: true);
+        if (result is null) return null;
+        await session.SendCallbackPublicationsAsync(_publications, _livePublicationStart.Value, token).ConfigureAwait(false);
+        _livePublicationStart = null;
+        return result;
+    }
+
+    private bool? TryInitialize(uint sector, CancellationToken token, bool publishLive)
     {
         token.ThrowIfCancellationRequested();
         if (_startup.Execution.IsInvalidated || !_startup.Execution.StartupCompleted)
@@ -51,7 +66,7 @@ public sealed class WorldHostRegionInitialization
             {
                 Regions = Regions.WithFlags(raw, mask, true);
                 _publications.Add(GoldWorldRegionFlagsCodec.Create(_owner, raw, mask, true));
-            }, _bindings.Find, FindFunction, index => Invoke(index, token));
+            }, _bindings.Find, FindFunction, index => Invoke(index, token, publishLive));
         Blocker = null;
         var result = Lifecycle.HasPendingCallback ? Lifecycle.Continue(services) : Lifecycle.TryInitialize(sector, true, true, services);
         _pendingSector = result is null ? sector : null;
@@ -77,10 +92,29 @@ public sealed class WorldHostRegionInitialization
             if (WorldScriptNameComparer.Instance.Equals(_startup.Execution.Functions[index].Name, name)) return index;
         return -1;
     }
-    private bool Invoke(ushort index, CancellationToken token)
+    private bool Invoke(ushort index, CancellationToken token, bool publishLive)
     {
-        var completed = WorldScriptRegionCallbackProfile.TryInvoke(_startup.Execution, index, token, out var blocker);
+        var triggers = _startup.Triggers.Publications;
+        var creatures = _startup.Objects.Creatures?.Prepared;
+        var quests = _startup.Execution.Quests?.ActivationPublications;
+        var scriptMessages = _startup.Execution.RegionScriptPublications;
+        var triggerIndex = triggers.Count;
+        var actorIndex = creatures?.Count ?? 0;
+        var questIndex = quests?.Count ?? 0;
+        var scriptIndex = scriptMessages.Count;
+        var completed = WorldScriptRegionCallbackProfile.TryInvoke(_startup.Execution, index, token, out var blocker,
+            publishLive ? AppendCommandPublications : null);
         Blocker = blocker;
         return completed;
+
+        void AppendCommandPublications()
+        {
+            while (triggerIndex < triggers.Count) _publications.Add(triggers[triggerIndex++]);
+            if (creatures is not null)
+                while (actorIndex < creatures.Count) _publications.AddRange(creatures[actorIndex++].Publications);
+            if (quests is not null)
+                while (questIndex < quests.Count) _publications.Add(quests[questIndex++]);
+            while (scriptIndex < scriptMessages.Count) _publications.Add(scriptMessages[scriptIndex++]);
+        }
     }
 }

@@ -29,7 +29,7 @@ public static class WorldScriptStartupInspection
     {
         ArgumentNullException.ThrowIfNull(scripts);
         ArgumentNullException.ThrowIfNull(log);
-        var definitions = WorldScriptDefinitions.Read(File.ReadAllBytes(scripts.Files.DefPosPath));
+        var definitions = WorldScriptDefinitions.Read(scripts.Program.Definitions.Span);
         var creatures = objects?.Creatures;
         WorldScriptExecutionContext? context = null;
         context = new WorldScriptExecutionContext(definitions, scripts.Functions, scripts.FunctionCode, multiplayer: true,

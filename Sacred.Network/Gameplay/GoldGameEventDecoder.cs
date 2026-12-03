@@ -250,6 +250,7 @@ public static class GoldGameEventDecoder
                 return new GoldWorldEnvironmentEvent(message with { Payload = payload.ToArray() });
             case GoldObjectLifecycleLayout.RemoveOpcode:
             case GoldObjectLifecycleLayout.ImmediateRemoveOpcode:
+            case GoldObjectLifecycleLayout.ReleaseOpcode:
             case GoldObjectLifecycleLayout.OwnerOpcode:
                 return GoldObjectLifecycleCodec.Decode(message);
             case GoldWorldRegionFlagsCodec.SetOpcode:

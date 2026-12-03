@@ -5,7 +5,6 @@ using ImGuiNET;
 using Sacred.Engine.Graphics.Frames;
 using Sacred.Engine.Platform;
 using Sacred.Shaders;
-using Sacred.UI.Menus;
 using Vortice.Direct3D12;
 
 namespace Sacred.Engine.Graphics.ImGui;
@@ -34,11 +33,6 @@ internal sealed unsafe partial class Dx12ImGuiRenderer : IDisposable
     private ID3D12RootSignature? _rootSignature;
     private ID3D12PipelineState? _pipeline;
     private bool _frameBegun;
-    private bool _backgroundRecorded;
-    private nint _backgroundDrawList;
-    private ImFontPtr _escapeMenuNativeFont;
-    private ImFontPtr _escapeMenuHighResolutionFont;
-
     public bool IsFrameBegun => _frameBegun;
 
     public Dx12ImGuiRenderer(
@@ -49,8 +43,7 @@ internal sealed unsafe partial class Dx12ImGuiRenderer : IDisposable
         int srvDescriptorSize,
         int fontSrvSlot,
         int frameCount,
-        InputState input,
-        string gameDirectory)
+        InputState input)
     {
         _device = device;
         _commandList = commandList;
@@ -67,7 +60,7 @@ internal sealed unsafe partial class Dx12ImGuiRenderer : IDisposable
         _context = ImGuiNET.ImGui.CreateContext();
         ImGuiNET.ImGui.SetCurrentContext(_context);
         ConfigureStyle();
-        ConfigureFonts(gameDirectory);
+        ConfigureFonts();
 
         var io = ImGuiNET.ImGui.GetIO();
         io.BackendFlags |= ImGuiBackendFlags.RendererHasVtxOffset;
@@ -84,9 +77,6 @@ internal sealed unsafe partial class Dx12ImGuiRenderer : IDisposable
 
     public ImFontPtr TitleFont { get; private set; }
     public ImFontPtr BodyFont { get; private set; }
-    public ImFontPtr MapFont { get; private set; }
-    public ImFontPtr EscapeMenuFont { get; private set; }
-    public ImFontPtr ItemDescriptionFont { get; private set; }
 
     public void SetPipeline(Dx12CreatedPipelineGroup pipeline)
     {
@@ -110,8 +100,6 @@ internal sealed unsafe partial class Dx12ImGuiRenderer : IDisposable
         ImGuiNET.ImGui.SetCurrentContext(_context);
         var io = ImGuiNET.ImGui.GetIO();
         io.DisplaySize = new Vector2(renderWidth, renderHeight);
-        EscapeMenuFont = EscapeMenuLayout.GetScale(io.DisplaySize) > 1
-            ? _escapeMenuHighResolutionFont : _escapeMenuNativeFont;
         io.DisplayFramebufferScale = Vector2.One;
         io.DeltaTime = Math.Max(deltaSeconds, 1.0f / 1000.0f);
         io.AddMousePosEvent(_input.MousePosition.X, _input.MousePosition.Y);
@@ -139,26 +127,11 @@ internal sealed unsafe partial class Dx12ImGuiRenderer : IDisposable
 
     public void Record(Dx12FrameContext frame, float uiPaperWhiteNits)
     {
-        if (!_frameBegun && !_backgroundRecorded)
-            return;
-
-        var drawData = _backgroundRecorded ? ImGuiNET.ImGui.GetDrawData() : PrepareDrawData(frame);
-        if (HasDrawData(drawData))
-            RecordDrawData(drawData, _frames[frame.Index], uiPaperWhiteNits, false, _backgroundRecorded);
-        _backgroundRecorded = false;
-        _input.SetUiCapture(ImGuiNET.ImGui.GetIO().WantCaptureMouse, ImGuiNET.ImGui.GetIO().WantCaptureKeyboard);
-    }
-
-    /// <summary>Draws map lettering before native overlays; Record completes the controls afterward.</summary>
-    public void RecordBackground(Dx12FrameContext frame, float uiPaperWhiteNits)
-    {
-        if (!_frameBegun)
-            return;
-
+        if (!_frameBegun) return;
         var drawData = PrepareDrawData(frame);
         if (HasDrawData(drawData))
-            RecordDrawData(drawData, _frames[frame.Index], uiPaperWhiteNits, true, false);
-        _backgroundRecorded = true;
+            RecordDrawData(drawData, _frames[frame.Index], uiPaperWhiteNits);
+        _input.SetUiCapture(ImGuiNET.ImGui.GetIO().WantCaptureMouse, ImGuiNET.ImGui.GetIO().WantCaptureKeyboard);
     }
 
     private static bool HasDrawData(ImDrawDataPtr drawData) =>
@@ -168,7 +141,6 @@ internal sealed unsafe partial class Dx12ImGuiRenderer : IDisposable
     {
         EnsureFontTexture(frame);
         ImGuiNET.ImGui.SetCurrentContext(_context);
-        _backgroundDrawList = (nint)ImGuiNET.ImGui.GetBackgroundDrawList(ImGuiNET.ImGui.GetMainViewport()).NativePtr;
         ImGuiNET.ImGui.Render();
         _frameBegun = false;
 
@@ -196,24 +168,11 @@ internal sealed unsafe partial class Dx12ImGuiRenderer : IDisposable
         _textureUploader.CreateShaderResourceView(_fontTexture, _fontCpuHandle);
     }
 
-    private void ConfigureFonts(string gameDirectory)
+    private void ConfigureFonts()
     {
         var atlas = ImGuiNET.ImGui.GetIO().Fonts;
         BodyFont = AddFontOrDefault(atlas, Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Fonts), "consola.ttf"), 17.0f);
         TitleFont = AddFontOrDefault(atlas, Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Fonts), "seguisb.ttf"), 20.0f);
-        // Gold's map selects font slot 3: Carolingia. Use the installed game's face.
-        var mapFontPath = Path.Combine(gameDirectory, "font", "CAROLING.TTF");
-        MapFont = AddFontOrDefault(atlas, mapFontPath, 32.0f);
-        // cUI_EscMenu's layout remains 20 pixels in the 1024x768 canvas. Bake enough
-        // glyph detail for a 3x output scale; AddText still receives the actual scaled
-        // layout size. Enlarging a 20-pixel atlas made high-resolution menu text soft.
-        _escapeMenuNativeFont = AddFontOrDefault(atlas, mapFontPath, EscapeMenuLayout.FontSize);
-        _escapeMenuHighResolutionFont = AddFontOrDefault(atlas, mapFontPath, EscapeMenuLayout.FontSize * 3);
-        // Retain the native atlas at small output sizes to avoid minifying the large
-        // glyphs through a single bilinear sample. BeginFrame selects by output size.
-        EscapeMenuFont = _escapeMenuNativeFont;
-        ItemDescriptionFont = AddFontOrDefault(atlas, Path.Combine(gameDirectory, "font", "AntiquaSSK.TTF"), 36.0f);
-        EngineLog.WriteLine($"World map font loaded: {mapFontPath}.");
     }
 
     private static ImFontPtr AddFontOrDefault(ImFontAtlasPtr atlas, string path, float size)

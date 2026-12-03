@@ -21,6 +21,8 @@ public sealed class SacredScriptQuestDefinition
     public int EnterFunction => BinaryPrimitives.ReadInt32LittleEndian(_bytes.AsSpan(SacredScriptQuestLayout.EnterFunctionOffset));
     public int SetupFunction => BinaryPrimitives.ReadInt32LittleEndian(_bytes.AsSpan(SacredScriptQuestLayout.SetupFunctionOffset));
     public int ActivationFunction => BinaryPrimitives.ReadInt32LittleEndian(_bytes.AsSpan(SacredScriptQuestLayout.ActivationFunctionOffset));
+    public int SuccessFunction => BinaryPrimitives.ReadInt32LittleEndian(_bytes.AsSpan(SacredScriptQuestLayout.SuccessFunctionOffset));
+    public int FailureFunction => BinaryPrimitives.ReadInt32LittleEndian(_bytes.AsSpan(SacredScriptQuestLayout.FailureFunctionOffset));
     public uint Flags => BinaryPrimitives.ReadUInt32LittleEndian(_bytes.AsSpan(SacredScriptQuestLayout.FlagsOffset));
     public byte[] ToPayload() => _bytes.ToArray();
     public static SacredScriptQuestDefinition FromPayload(ReadOnlySpan<byte> bytes)

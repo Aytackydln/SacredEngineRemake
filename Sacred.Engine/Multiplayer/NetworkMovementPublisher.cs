@@ -17,6 +17,7 @@ internal sealed class NetworkMovementPublisher(GameServerClientController client
     private uint _lastFacing = world.LocalHero.FacingBits ?? world.LocalHero.BaseState.Word28;
     public string? Error { get; private set; }
     public int SentCount { get; private set; }
+    internal bool IsStopped => Error is null && !_started && (_send is null || _send.IsCompletedSuccessfully);
 
     public bool TryRelocate(GoldObjectPosition destination, Vector2 facing)
     {

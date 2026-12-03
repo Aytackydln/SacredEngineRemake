@@ -1,18 +1,24 @@
 using System.Buffers.Binary;
 using System.Security.Cryptography;
+using System.Text.Json;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Sacred.Assets.Executable;
 using Sacred.Assets.GameBin;
+using Sacred.Assets.Paks.Items;
 using Sacred.Assets.World;
 using Sacred.Assets.World.Static;
 using Sacred.Core.GameBin.Scripts;
 using Sacred.Core.Pak.Creature;
+using Sacred.Core.Pak.Items;
 using Sacred.Core.World;
+using Sacred.GameplayHost;
 using Sacred.GameplayHost.Networking;
 using Sacred.GameplayHost.Scripting;
+using Sacred.GameplayHost.World;
 using Sacred.Network.Gameplay;
 using Sacred.Network.Protocol;
 using Sacred.Network.Tests.Infrastructure;
+using Sacred.World.Networking;
 
 namespace Sacred.Network.Tests;
 
@@ -145,6 +151,13 @@ public sealed class HostSectorEntryInstalledTests
         CollectionAssert.AreEqual(bindings.Select(value => value.Resource).Order().ToArray(),
             bindings.Select(value => value.Resource).ToArray());
         Assert.IsTrue(bindings.All(value => startupObjectsByReference.ContainsKey(value.Object)));
+        using var nativeBindings = JsonDocument.Parse(File.ReadAllText(Path.Combine(RepositoryFiles.Root,
+            "docs/game-server/evidence/native-first-host-resource-targets.json")));
+        var nativeTargets = nativeBindings.RootElement.GetProperty("bindings").EnumerateArray()
+            .Select(row => (Resource: row[0].GetUInt32(), Type: row[1].GetUInt32())).ToArray();
+        CollectionAssert.AreEqual(nativeTargets, bindings.Select(row =>
+            (row.Resource, Type: startupObjectsByReference[row.Object].BaseState.ObjectType)).ToArray(),
+            "Gold first-host resource order and target types must survive remapping to the session's actual grants.");
         var boundItem = preparedItems.First(item => bindings.Contains((item.BaseState.ScriptResourceId, item.BaseState.ObjectReference)));
         var resourceKeys = bindings.Select(value => value.Resource).ToHashSet();
         CollectionAssert.AreEqual(session.Startup.Objects.Creatures!.Resources.Names.Where(row =>
@@ -207,7 +220,12 @@ public sealed class HostSectorEntryInstalledTests
         }
         var sectors = messages.Skip(firstBank + 4).TakeWhile(message => message.Opcode != GoldWorldEntryCodec.HostStartOpcode)
             .Select(GoldGameEventDecoder.Decode).ToArray();
+        var fillActors = sectors.OfType<GoldObjectEvent>().Where(value => value.CreatureState is { } creature &&
+            (creature.Word2B7 & GoldCreatureStateLayout.SectorFillFlag) != 0).ToArray();
+        Assert.IsTrue(fillActors.All(actor => actor.BaseState.Owner == 1 &&
+            session.References.IsAllocated(actor.ObjectReference) && session.Replicas.SectorWork.IsSectorComplete(actor.BaseState.Sector)));
         var scriptedAmbient = sectors.OfType<GoldObjectEvent>().Where(value => value.CreatureState is { } creature &&
+            (creature.Word2B7 & GoldCreatureStateLayout.SectorFillFlag) == 0 &&
             (creature.Word200 & GoldCreatureStateLayout.AmbientOwnershipFlag) != 0).ToArray();
         Assert.AreEqual(connectionSetting == 2 ? 67 : 0, scriptedAmbient.Length);
         if (connectionSetting == 2)
@@ -285,6 +303,16 @@ public sealed class HostSectorEntryInstalledTests
         Assert.AreEqual(boundItem.BaseState.ObjectReference,
             session.Replicas.ScriptResources.ObjectBindings[boundItem.BaseState.ScriptResourceId]);
         Assert.IsTrue(session.Replicas.Objects.ContainsKey(trader.ObjectReference));
+        using var archive = SacredGameplayWorldFactory.Load(installation);
+        using var binding = await SacredNetworkWorldBinding.LoadAsync(archive, session.Replicas, peer.Token);
+        binding.IsMinimalHostApproved = () => true;
+        var catalog = new ItemCatalog(ItemsPakArchive.Load(Path.Combine(installation, "pak", "Items.pak"))
+            .ToDictionary(item => (uint)item.ItemIndex));
+        using var projection = new SacredNetworkObjectWorld(binding, catalog, null, _ => { });
+        projection.Update(binding.VisibleWorld, null);
+        Assert.IsNotNull(projection.Objects[trader.ObjectReference].Replica?.Creature);
+        Assert.IsFalse(projection.Objects.Values.Any(obj => obj.IsPresentationOnly && obj.Definition.ModelDesc.IsCreature),
+            "Script-only creatures must never appear in multiplayer before their session actor is registered.");
         Assert.IsTrue(session.Replicas.Objects.ContainsKey(door.ObjectReference));
         Assert.AreEqual(door.ObjectReference, session.Replicas.WorldTriggers.Records[doorName.TriggerReference].Referent);
         Assert.IsTrue(session.Replicas.Objects.ContainsKey(compared.ObjectReference));
@@ -1044,6 +1072,11 @@ public sealed class HostSectorEntryInstalledTests
             Assert.AreEqual(4, (int)creatures.Terrain!.Tiles.GetTile(cell.X, cell.Y)!.Value.PathFlags & 4);
         }
 
+    }
+
+    private sealed class ItemCatalog(IReadOnlyDictionary<uint, ItemsPakEntry> items) : IGameplayResourceCatalog
+    {
+        public ItemsPakEntry? GetItem(uint typeId) => items.GetValueOrDefault(typeId);
     }
 
     private static GoldMessage Words(ushort opcode, uint[] values)

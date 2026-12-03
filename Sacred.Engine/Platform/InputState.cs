@@ -9,6 +9,7 @@ public sealed class InputState
     private readonly HashSet<VirtualKey> _pressed = [];
     private readonly Queue<char> _textInput = new();
     private Vector2? _leftClickPosition;
+    private bool _leftClickControl;
     private bool _leftMouseButtonReleased;
     private bool _rightMouseButtonPressed;
     private bool _rightMouseButtonReleased;
@@ -80,7 +81,10 @@ public sealed class InputState
         UsingController = false;
 
         if (down && !IsLeftMouseButtonDown)
+        {
             _leftClickPosition = MousePosition;
+            _leftClickControl = IsDown(VirtualKey.Control);
+        }
         else if (!down && IsLeftMouseButtonDown)
             _leftMouseButtonReleased = true;
 
@@ -98,6 +102,12 @@ public sealed class InputState
         position = clickPosition;
         _leftClickPosition = null;
         return true;
+    }
+
+    internal bool TryConsumeLeftClick(out Vector2 position, out bool control)
+    {
+        control = _leftClickControl;
+        return TryConsumeLeftClick(out position);
     }
 
     public bool ConsumeLeftMouseButtonReleased()

@@ -9,10 +9,10 @@ namespace Sacred.GameplayHost.Networking;
 internal sealed class WorldParticipantSectorTriggers(GoldWorldReplica replicas) : IWorldScriptTriggerRegistry
 {
     private readonly List<(SacredScriptTriggerCreation? Creation, SacredScriptTriggerPatch? Patch)> _commands = [];
-    private int _requiredReferences;
     private bool _requested;
     private bool _sending;
     public bool HasPending => _commands.Count != 0;
+    public Action? Staged { get; init; }
     public IReadOnlyDictionary<uint, GoldWorldTriggerState> Records => replicas.WorldTriggers.Records;
     public IReadOnlyDictionary<uint, uint> Patches => replicas.WorldBanks.TriggerPatches.Mappings;
     public IReadOnlyList<(ushort Sector, SacredScriptPosition Position)> PendingPositions =>
@@ -25,7 +25,7 @@ internal sealed class WorldParticipantSectorTriggers(GoldWorldReplica replicas) 
             creation.Name.Length >= 64 || creation.Name.Any(value => value == 0 || value > byte.MaxValue))
             throw new NotSupportedException("Participant Init requires its authored closed trigger and current slot.");
         _commands.Add((creation, null));
-        _requiredReferences++;
+        Staged?.Invoke();
     }
 
     public void StagePatch(WorldScriptExecutionContext context, SacredScriptTriggerPatch patch)
@@ -39,22 +39,24 @@ internal sealed class WorldParticipantSectorTriggers(GoldWorldReplica replicas) 
             !_commands.Any(command => command.Creation is { } creation && WorldScriptNameComparer.Instance.Equals(creation.Name, patch.Name)))
             throw new InvalidDataException($"Trigger patch '{patch.Name}' has no received or queued trigger.");
         _commands.Add((null, patch));
+        Staged?.Invoke();
     }
 
     public void Patch(SacredScriptTriggerPatch patch, Action<SacredScriptPosition>? markTile) =>
         throw new InvalidOperationException("Participant trigger patches require the active Init callback.");
 
-    public bool Complete(WorldParticipantPublications publications)
+    public bool CompleteBatch(WorldParticipantPublications publications, int count)
     {
         if (_sending)
         {
             if (!publications.IsComplete || replicas.WorldBanks.TriggerPatches.PendingTileCount != 0) return false;
             _sending = false;
+            return true;
         }
-        if (_commands.Count == 0) return true;
         var owner = replicas.LocalPlayerSlot;
         var grants = replicas.TriggerReferences;
-        if (grants.Available < _requiredReferences)
+        var commands = _commands.GetRange(0, count);
+        if (grants.Available < commands.Count(command => command.Creation is not null))
         {
             if (!_requested)
             {
@@ -66,7 +68,7 @@ internal sealed class WorldParticipantSectorTriggers(GoldWorldReplica replicas) 
         }
         if (replicas.WorldTriggers.Pending.Count != 0)
             throw new NotSupportedException("Participant trigger creation requires committed preceding trigger effects.");
-        foreach (var command in _commands)
+        foreach (var command in commands)
         {
             if (command.Creation is { } creation)
             {
@@ -81,8 +83,7 @@ internal sealed class WorldParticipantSectorTriggers(GoldWorldReplica replicas) 
                 publications.Send(GoldTriggerPatchCodec.CreateNormalized(owner, reference, cells), applyLocally: true);
             }
         }
-        _commands.Clear();
-        _requiredReferences = 0;
+        _commands.RemoveRange(0, count);
         _requested = false;
         _sending = true;
         return false;

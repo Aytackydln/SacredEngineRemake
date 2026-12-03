@@ -1,4 +1,5 @@
 using Sacred.GameplayHost.Runtime;
+using Sacred.Core.Runtime;
 
 namespace Sacred.GameplayHost.Scripting;
 
@@ -12,6 +13,7 @@ public sealed record WorldScriptCreatureRuntime(
     Func<uint> Clock)
 {
     internal uint? SessionGameFlags { get; init; }
+    internal Func<ushort, bool, (WorldCreatureAutomaticLevelInputs Inputs, uint ElapsedUpperBound)>? LiveRegionLevelInputs { get; init; }
     /// <summary>Missing live player statistics must not become an absent-player
     /// profile. Consumers demand this only when their reached calculation needs it.</summary>
     public uint RequirePlayerCount() => Players ?? throw new NotSupportedException("Host creature calculation requires the actual current native player-count input.");
@@ -26,4 +28,5 @@ public sealed record WorldScriptCreatureRuntime(
     internal Func<WorldScriptSectorEnvironment, WorldCreatureAutomaticLevelInputs>? EnteredAutomaticLevelInputs { get; init; }
     internal Func<uint?>? EnteredPlayerCount { get; init; }
     internal Action<WorldScriptSectorEnvironment>? RequireParticipantInitialization { get; init; }
+    internal Func<(uint Resource, SacredActorValuesLayout Values)?>? ActiveHeroEquipmentFit { get; set; }
 }

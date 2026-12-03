@@ -1,9 +1,10 @@
 namespace Sacred.Core.Runtime;
 
-/// <summary>Gold +20C presentation clock: hover 61258A, age 537ECD, alpha 599D42.</summary>
+/// <summary>Gold +20C presentation clock: hover 61258A, player attack 56B610, age 537ECD, alpha 599D42.</summary>
 public static class SacredCreatureHealthDisplay
 {
     public const float HoverSeconds = 1;
+    public const float PlayerAttackSeconds = 7;
     public const float FadeSeconds = .5f;
     public static float Hover(float remaining) => MathF.Max(remaining, HoverSeconds);
     public static float Advance(float remaining, float seconds) =>

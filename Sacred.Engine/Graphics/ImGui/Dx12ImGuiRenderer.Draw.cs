@@ -37,9 +37,7 @@ internal sealed unsafe partial class Dx12ImGuiRenderer
     private void RecordDrawData(
         ImDrawDataPtr drawData,
         ImGuiFrameResources resources,
-        float uiPaperWhiteNits,
-        bool backgroundOnly,
-        bool skipBackground)
+        float uiPaperWhiteNits)
     {
         if (_rootSignature is null || _pipeline is null)
             throw new InvalidOperationException("The ImGui DX12 pipeline has not been assigned.");
@@ -81,13 +79,6 @@ internal sealed unsafe partial class Dx12ImGuiRenderer
         for (var listIndex = 0; listIndex < drawData.CmdListsCount; listIndex++)
         {
             var drawList = drawData.CmdLists[listIndex];
-            var isBackground = (nint)drawList.NativePtr == _backgroundDrawList;
-            if ((backgroundOnly && !isBackground) || (skipBackground && isBackground))
-            {
-                globalIndexOffset += drawList.IdxBuffer.Size;
-                globalVertexOffset += drawList.VtxBuffer.Size;
-                continue;
-            }
             for (var commandIndex = 0; commandIndex < drawList.CmdBuffer.Size; commandIndex++)
             {
                 var command = drawList.CmdBuffer[commandIndex];

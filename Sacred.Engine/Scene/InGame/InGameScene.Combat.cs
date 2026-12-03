@@ -35,9 +35,11 @@ internal sealed partial class InGameScene
         code ??= (uint)selected < (uint)slots.Count && selected < visibleSlots ? slots[selected] : null;
         code ??= _scene.EquipmentUi.CombatArts.SelectedCode;
         var accepted = request.Cast ? _combatActions.Cast(_player.CombatContext, code, request.SelfTarget, request.Target)
-            : _combatActions.Attack(_player.CombatContext);
+            : request.Contact is not null ? _combatActions.Attack(_player.CombatContext, request) :
+                _combatActions.Attack(_player.CombatContext);
         if (!accepted) return false;
-        _inputController.SuspendGameplayInput();
+        _player.CombatReady = true;
+        _inputController.BeginCombatAnimation();
         var facing = request.Target - _camera.WorldCenter;
         if (facing.LengthSquared() > .000001f) _camera.RotateToward(Vector2.Normalize(facing));
         return true;
@@ -46,6 +48,35 @@ internal sealed partial class InGameScene
     private bool TrySetCombatOption(string option, string value, out string message)
     {
         message = string.Empty;
+        if (option.Equals("offline-combat", StringComparison.OrdinalIgnoreCase))
+        {
+            if (_networkPresentation is not null || _inputController.OfflineCombat is not { } combat ||
+                _player.CombatContext is not { } player)
+                message = "Offline combat waits for the loaded single-player character.";
+            else if (value.Equals("list", StringComparison.OrdinalIgnoreCase))
+            {
+                foreach (var (creature, model) in combat.Enemies(player))
+                    EngineLog.WriteLine($"Offline combat enemy {creature.Reference}, type {creature.Placement.TypeId}, tile {model.Position.X:0.###}/{model.Position.Y:0.###}. Model {creature.Definition.ModelName}.");
+                message = combat.Status;
+            }
+            else if (value.Equals("hover off", StringComparison.OrdinalIgnoreCase))
+            { combat.DebugHover(null); message = "Offline creature hover returned to pointer input."; }
+            else if (value.StartsWith("hover ", StringComparison.OrdinalIgnoreCase) && uint.TryParse(value[6..], out var hover))
+            { combat.DebugHover(hover); message = $"Offline hover {hover}."; }
+            else if (value.StartsWith("attack ", StringComparison.OrdinalIgnoreCase) && uint.TryParse(value[7..], out var target))
+                message = _inputController.RequestOfflineCreature(target) ? combat.Status : $"Offline attack target {target} is unavailable.";
+            else if (value.StartsWith("hold ", StringComparison.OrdinalIgnoreCase) && uint.TryParse(value[5..], out var heldTarget))
+                message = _inputController.DebugHoldCreature(heldTarget) ? $"Offline attack held on {heldTarget}." : $"Offline attack target {heldTarget} is unavailable.";
+            else if (value.Equals("release", StringComparison.OrdinalIgnoreCase))
+            { _inputController.ClearHeldAttack(); message = "Offline attack released."; }
+            else if (value.StartsWith("seed ", StringComparison.OrdinalIgnoreCase) && uint.TryParse(value[5..], out var seed))
+            { combat.SetRandomSeed(seed); message = $"Offline combat RNG seed {seed}."; }
+            else if (value.Equals("status", StringComparison.OrdinalIgnoreCase))
+                message = $"{combat.Diagnostics} Player ring alpha {_particles.CreatureMarkers.Markers.FirstOrDefault(marker => marker.Reference == 0)?.HealthColor >> 24 ?? 0}. " +
+                    $"{_particles.CreatureMarkers.Markers.Count(marker => marker.Reference != 0 && marker.ShowHealth)} health rings.";
+            else message = "Use set offline-combat <list|status|hover ref|hover off|attack ref|hold ref|release|seed value>.";
+            return true;
+        }
         if (option.ToLowerInvariant() is not ("player-level" or "combat-arts" or "cast" or "attack")) return false;
         if (_networkPresentation is not null)
         { message = "Local combat testing and progression edits are available after disconnecting from GameServer."; return true; }
@@ -63,9 +94,9 @@ internal sealed partial class InGameScene
             case "cast" when value.Equals("status", StringComparison.OrdinalIgnoreCase):
                 message = _combatActions.Diagnostics; break;
             case "cast" when value.Equals("clear", StringComparison.OrdinalIgnoreCase):
-                _combatActions.Reset(); message = "local combat motion and effects cleared"; break;
+                _inputController.ClearHeldAttack(); _combatActions.Reset(); message = "local combat motion and effects cleared"; break;
             case "cast" when value.Equals("stop", StringComparison.OrdinalIgnoreCase):
-                _combatActions.StopMotion(); message = "local combat motion stopped"; break;
+                _inputController.ClearHeldAttack(); _combatActions.StopMotion(); message = "local combat motion stopped"; break;
             case "cast":
                 var parts = value.Split('@');
                 ushort? code = parts[0].Equals("selected", StringComparison.OrdinalIgnoreCase) ? null :
@@ -86,7 +117,9 @@ internal sealed partial class InGameScene
                 message = _combatActions.Status;
                 break;
             case "attack":
-                RequestPlayerCombat(new(false, _camera.WorldCenter + _camera.CharacterFacingUnitVector));
+                var attackPoint = _camera.WorldCenter + _camera.CharacterFacingUnitVector;
+                if (!_inputController.RequestOfflineGroundAttack(attackPoint))
+                    RequestPlayerCombat(new(false, attackPoint));
                 message = _combatActions.Status;
                 break;
         }

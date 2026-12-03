@@ -97,6 +97,7 @@ internal sealed partial class SacredGameRuntime : IDisposable
         var networkStart = FrameProfiler.Begin();
         _gameServer.Update();
         _gameServerFiles.Update();
+        _serverJoin?.AdvanceGameplay(deltaSeconds);
         UpdateServerJoin();
         _gameServer.AdvanceGameplay(deltaSeconds);
         FrameProfiler.End(FrameStage.ServerNetwork, networkStart);
@@ -577,7 +578,6 @@ internal sealed partial class SacredGameRuntime : IDisposable
                 }
 
                 _inGameScene.Teleport(teleport.Position);
-                EngineLog.WriteLine($"Cheat: teleported to {teleport.Position.X:0.##}, {teleport.Position.Y:0.##}.");
                 return;
             case NoClipCheatCommand noClip:
                 if (_inGameScene is null)

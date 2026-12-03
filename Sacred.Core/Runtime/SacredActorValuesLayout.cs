@@ -73,15 +73,15 @@ public readonly struct SacredActorValuesLayout
     [FieldOffset(130)] public readonly float FireDamageMinimum;
     [FieldOffset(134)] public readonly float MagicDamageMinimum;
     [FieldOffset(138)] public readonly float PoisonDamageMinimum;
-    // Native accumulator names retained until their application stages are traced.
-    [FieldOffset(142), BinaryUnknown] public readonly float BonusPh;
-    [FieldOffset(146), BinaryUnknown] public readonly float BonusFe;
-    [FieldOffset(150), BinaryUnknown] public readonly float BonusMa;
-    [FieldOffset(154), BinaryUnknown] public readonly float BonusGi;
-    [FieldOffset(158), BinaryUnknown] public readonly float BonusWPh;
-    [FieldOffset(162), BinaryUnknown] public readonly float BonusWFe;
-    [FieldOffset(166), BinaryUnknown] public readonly float BonusWMa;
-    [FieldOffset(170), BinaryUnknown] public readonly float BonusWGi;
+    // Gold 0x569E9C adds each base and weapon factor before scaling both damage endpoints.
+    [FieldOffset(142)] public readonly float BonusPh;
+    [FieldOffset(146)] public readonly float BonusFe;
+    [FieldOffset(150)] public readonly float BonusMa;
+    [FieldOffset(154)] public readonly float BonusGi;
+    [FieldOffset(158)] public readonly float BonusWPh;
+    [FieldOffset(162)] public readonly float BonusWFe;
+    [FieldOffset(166)] public readonly float BonusWMa;
+    [FieldOffset(170)] public readonly float BonusWGi;
     [FieldOffset(174), BinaryUnknown] public readonly float BonusMPh;
     [FieldOffset(178), BinaryUnknown] public readonly float BonusMFe;
     [FieldOffset(182), BinaryUnknown] public readonly float BonusMMa;
@@ -90,12 +90,13 @@ public readonly struct SacredActorValuesLayout
     [FieldOffset(194), BinaryUnknown] public readonly float BonusMAir;
     [FieldOffset(198), BinaryUnknown] public readonly float BonusMEarth;
     [FieldOffset(202), BinaryUnknown] public readonly float BonusMLost;
-    [FieldOffset(206), BinaryUnknown] public readonly float BonusRPh;
-    [FieldOffset(210), BinaryUnknown] public readonly float BonusRFe;
-    [FieldOffset(214), BinaryUnknown] public readonly float BonusRMa;
-    [FieldOffset(218), BinaryUnknown] public readonly float BonusRGi;
-    [FieldOffset(222), BinaryUnknown] public readonly float BonusAttack;
-    [FieldOffset(226), BinaryUnknown] public readonly float BonusDefense;
+    // Fight values multiply each protection channel, then apply and truncate modified ratings.
+    [FieldOffset(206)] public readonly float BonusRPh;
+    [FieldOffset(210)] public readonly float BonusRFe;
+    [FieldOffset(214)] public readonly float BonusRMa;
+    [FieldOffset(218)] public readonly float BonusRGi;
+    [FieldOffset(222)] public readonly float BonusAttack;
+    [FieldOffset(226)] public readonly float BonusDefense;
     [FieldOffset(230), BinaryUnknown] public readonly float BonusSpellRegeneration;
     [FieldOffset(234), BinaryUnknown] public readonly float BonusCombatArtRegeneration;
 }

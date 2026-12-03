@@ -47,7 +47,10 @@ internal static class NativeAuraAndCastEventReader
                     BitConverter.UInt32BitsToSingle((uint)memory.Integer(memory.BaseAddress + duration, 4)) : null,
                 EmissionClock = profile.Clock, RetireAfterDuration = profile.Retire,
                 EmissionMode = family.ParameterSlotCount == 2 ? 2 : 1,
-                UsesEventCornerColor = family.Constructor == 0x783EE0
+                UsesEventCornerColor = family.Constructor == 0x783EE0,
+                // Cloud start strips the event's alpha so stdRender can use the particle's energy.
+                EventCornerColorMask = family.Constructor == 0x783EE0
+                    ? (uint)code.At(0x78422C).GetImmediate(1) : uint.MaxValue
             };
         }
     }

@@ -65,7 +65,7 @@ internal static class HostLoadedContainerChecks
             Check(row.GetProperty("members").GetArrayLength() == 0 && activation.Nodes.Count == 1, "Container is not a creature member or inactive-sector NPC");
         }
         }
-        foreach (var name in new[] { "native-host-pending-ground-container", "native-host-linked-container-reload" })
+        foreach (var name in new[] { "native-host-pending-ground-container", "native-host-linked-container-reload", "native-portal-container-reload" })
         using (var pending = HostSectorInitializationChecks.Read(root, name))
         foreach (var row in pending.RootElement.GetProperty("cases").EnumerateArray())
         {
@@ -73,32 +73,45 @@ internal static class HostLoadedContainerChecks
             var before = Bytes(actor, "before_hex"); var after = Bytes(actor, "after_hex");
             var basis = new GoldObjectBaseState(Word(before, 12), Word(before, 16), Word(before, 20), Short(before, 24),
                 Int(before, 28), Int(before, 32), before[36], Word(before, 40), Word(before, 52), before[56], before[57], Word(before, 60));
-            var tile = WldxTileRecord.FromBytes(new byte[WldxTileRecord.Size]);
+            var tile = WldxTileRecord.FromBytes(pending.RootElement.TryGetProperty("reload_tile_hex", out var tileBytes)
+                ? Convert.FromHexString(tileBytes.GetString()!) : new byte[WldxTileRecord.Size]);
             var next = WorldScriptGroundObjectSectorReload.Next(basis, tile, 0);
             var actual = before.ToArray(); BinaryPrimitives.WriteUInt32LittleEndian(actual.AsSpan(48), next);
             Check(actual.AsSpan().SequenceEqual(after), "complete native ground reload preserves pending publication bit and all other object bytes");
         }
-        using var elevated = HostSectorInitializationChecks.Read(root, "native-host-elevated-container-reload");
-        var reloadedSurfaces = ReadSurfaces(elevated.RootElement);
-        foreach (var row in elevated.RootElement.GetProperty("cases").EnumerateArray())
+        foreach (var name in new[] { "native-host-elevated-container-reload", "native-portal-barrel-reload" })
+        using (var elevated = HostSectorInitializationChecks.Read(root, name))
         {
-            uint head = 0;
-            foreach (var obj in row.GetProperty("objects").EnumerateArray())
+            var reloadedSurfaces = ReadSurfaces(elevated.RootElement);
+            foreach (var row in elevated.RootElement.GetProperty("cases").EnumerateArray())
             {
-                var before = Bytes(obj, "before_hex");
-                var basis = new GoldObjectBaseState(Word(before, 12), Word(before, 16), Word(before, 20), Short(before, 24),
-                    Int(before, 28), Int(before, 32), before[36], Word(before, 40), Word(before, 52), before[56], before[57], Word(before, 60));
-                var x = SacredWorldCoordinates.WorldToTile(basis.X);
-                var y = SacredWorldCoordinates.WorldToTile(basis.Y);
-                var floor = reloadedSurfaces.Child(reloadedSurfaces.FindParent(x, y), basis.Surface);
-                var tile = reloadedSurfaces.GetTile(x, y, floor)!.Value;
-                Check(tile.Properties.Behavior == WldxTileBehavior.MovementBlockerB, "actual elevated blocker tile");
-                var links = WorldScriptElevatedObjectSectorReload.Reinsert(basis, Word(before, 44), tile, head, floor);
-                BinaryPrimitives.WriteUInt32LittleEndian(before.AsSpan(44), links.Floor);
-                BinaryPrimitives.WriteUInt32LittleEndian(before.AsSpan(48), links.NextOnTile);
-                head = links.TileHead;
-                Check(head == basis.ObjectReference && before.AsSpan().SequenceEqual(Bytes(obj, "after_hex")),
-                    "native elevated reload preserves pending publication state on the blocker tile");
+                uint head = 0;
+                foreach (var obj in row.GetProperty("objects").EnumerateArray())
+                {
+                    var before = Bytes(obj, "before_hex");
+                    var basis = new GoldObjectBaseState(Word(before, 12), Word(before, 16), Word(before, 20), Short(before, 24),
+                        Int(before, 28), Int(before, 32), before[36], Word(before, 40), Word(before, 52), before[56], before[57], Word(before, 60));
+                    var x = SacredWorldCoordinates.WorldToTile(basis.X);
+                    var y = SacredWorldCoordinates.WorldToTile(basis.Y);
+                    if (basis.Surface == 0)
+                    {
+                        var ground = reloadedSurfaces.GetTile(x, y, 0)!.Value;
+                        Check(ground.Properties.Behavior == WldxTileBehavior.MovementBlockerA, "actual ground blocker before first-floor placement");
+                        basis = WorldScriptElevatedObjectSectorReload.ResolveGroundSurface(basis, ground, reloadedSurfaces, x, y);
+                        Check(basis.Surface == 1, "native ground-to-first-floor selection");
+                    }
+                    var floor = reloadedSurfaces.Child(reloadedSurfaces.FindParent(x, y), basis.Surface);
+                    var tile = reloadedSurfaces.GetTile(x, y, floor)!.Value;
+                    if (name == "native-host-elevated-container-reload")
+                        Check(tile.Properties.Behavior == WldxTileBehavior.MovementBlockerB, "actual elevated blocker tile");
+                    var links = WorldScriptElevatedObjectSectorReload.Reinsert(basis, Word(before, 44), tile, head, floor);
+                    BinaryPrimitives.WriteUInt32LittleEndian(before.AsSpan(44), links.Floor);
+                    BinaryPrimitives.WriteUInt32LittleEndian(before.AsSpan(48), links.NextOnTile);
+                    before[36] = basis.Surface;
+                    head = links.TileHead;
+                    Check(head == basis.ObjectReference && before.AsSpan().SequenceEqual(Bytes(obj, "after_hex")),
+                        "native elevated reload preserves pending publication state on the blocker tile");
+                }
             }
         }
         return checks;

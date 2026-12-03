@@ -27,14 +27,7 @@ public sealed class WorldCampaignScripts
             var equipmentPools = Path.Combine(gameDirectory, "bin", "wea.bin");
             if (File.Exists(equipmentPools)) EquipmentPoolArchive = SacredScriptEquipmentPoolArchive.Load(equipmentPools);
         }
-        StartupCode = File.ReadAllBytes(files.StartCodePath);
-        FunctionCode = File.ReadAllBytes(files.FunctionCodePath);
-        Vectors = File.ReadAllBytes(files.VectorsPath);
-        Functions = SacredScriptFunctionReader.Read(Vectors.Span, FunctionCode.Length);
-        Quests = SacredScriptQuestReader.Read(Vectors.Span);
-        var definitions = File.ReadAllBytes(files.DefPosPath);
-        Positions = SacredDefPosPosition.ReadMany(definitions);
-        Dialogs = SacredScriptDialogReader.Read(definitions);
+        Program = SacredCampaignProgram.Load(files);
         QuestCode = File.ReadAllBytes(files.QuestCodePath);
         QuestPoolCode = File.ReadAllBytes(files.QuestPoolCodePath);
         // Literal declarations are source metadata, including conditional blocks; they are not an executed startup snapshot.
@@ -46,18 +39,19 @@ public sealed class WorldCampaignScripts
     }
 
     public SacredCampaignFiles Files { get; }
+    public SacredCampaignProgram Program { get; }
     public SacredScriptInitializationDefinitions? Initialization { get; }
     public SacredScriptEquipmentPoolArchive? EquipmentPoolArchive { get; }
     public SacredRegionDefinitions? Regions { get; }
     public SacredPopulationDefinitions? PopulationDefinitions { get; }
     public SacredPopulationBalance? PopulationBalance { get; }
-    public ReadOnlyMemory<byte> StartupCode { get; }
-    public ReadOnlyMemory<byte> FunctionCode { get; }
-    public ReadOnlyMemory<byte> Vectors { get; }
-    public IReadOnlyList<SacredScriptFunction> Functions { get; }
-    public IReadOnlyList<SacredScriptQuestDefinition> Quests { get; }
-    public IReadOnlyList<SacredDefPosPosition> Positions { get; }
-    public IReadOnlyList<SacredScriptDialog> Dialogs { get; }
+    public ReadOnlyMemory<byte> StartupCode => Program.StartupCode;
+    public ReadOnlyMemory<byte> FunctionCode => Program.FunctionCode;
+    public ReadOnlyMemory<byte> Vectors => Program.Vectors;
+    public IReadOnlyList<SacredScriptFunction> Functions => Program.Functions;
+    public IReadOnlyList<SacredScriptQuestDefinition> Quests => Program.Quests;
+    public IReadOnlyList<SacredDefPosPosition> Positions => Program.Positions;
+    public IReadOnlyList<SacredScriptDialog> Dialogs => Program.Dialogs;
     public ReadOnlyMemory<byte> QuestCode { get; }
     public ReadOnlyMemory<byte> QuestPoolCode { get; }
     public IReadOnlyList<SacredBaseTriggerDefinition> BaseTriggerDeclarations { get; }

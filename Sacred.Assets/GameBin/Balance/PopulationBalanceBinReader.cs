@@ -3,7 +3,13 @@ using Sacred.Core.GameBin.Balance;
 
 namespace Sacred.Assets.GameBin.Balance;
 
-public sealed record SacredPopulationBalance(float FirstThresholdSeconds, float SubsequentThresholdSeconds);
+public sealed record SacredPopulationBalance(float FirstThresholdSeconds, float SubsequentThresholdSeconds)
+{
+    public float SinglePlayerAnimalDensity { get; init; }
+    public float SinglePlayerEnemyDensity { get; init; }
+    public float MultiplayerAnimalDensityExponent { get; init; }
+    public float MultiplayerEnemyDensityExponent { get; init; }
+}
 
 public static class PopulationBalanceBinReader
 {
@@ -17,6 +23,18 @@ public static class PopulationBalanceBinReader
         var first = BinaryPrimitives.ReadSingleLittleEndian(file.AsSpan(4 + SacredPopulationBalanceLayout.FirstThresholdOffset));
         var subsequent = BinaryPrimitives.ReadSingleLittleEndian(file.AsSpan(4 + SacredPopulationBalanceLayout.SubsequentThresholdOffset));
         if (!float.IsFinite(first) || !float.IsFinite(subsequent)) throw new InvalidDataException("Invalid population timing values.");
-        return new(first, subsequent);
+        var animals = BinaryPrimitives.ReadSingleLittleEndian(file.AsSpan(4 + SacredPopulationBalanceLayout.SinglePlayerAnimalDensityOffset));
+        var enemies = BinaryPrimitives.ReadSingleLittleEndian(file.AsSpan(4 + SacredPopulationBalanceLayout.SinglePlayerEnemyDensityOffset));
+        if (!float.IsFinite(animals) || !float.IsFinite(enemies) || animals < 0 || enemies < 0)
+            throw new InvalidDataException("Invalid original single-player population density.");
+        var multiplayerAnimals = BinaryPrimitives.ReadSingleLittleEndian(file.AsSpan(4 + SacredPopulationBalanceLayout.MultiplayerAnimalDensityExponentOffset));
+        var multiplayerEnemies = BinaryPrimitives.ReadSingleLittleEndian(file.AsSpan(4 + SacredPopulationBalanceLayout.MultiplayerEnemyDensityExponentOffset));
+        if (!float.IsFinite(multiplayerAnimals) || !float.IsFinite(multiplayerEnemies))
+            throw new InvalidDataException("Invalid original multiplayer population density.");
+        return new(first, subsequent)
+        {
+            SinglePlayerAnimalDensity = animals, SinglePlayerEnemyDensity = enemies,
+            MultiplayerAnimalDensityExponent = multiplayerAnimals, MultiplayerEnemyDensityExponent = multiplayerEnemies
+        };
     }
 }

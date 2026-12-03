@@ -5,7 +5,7 @@ using System.Linq;
 using System.Numerics;
 using System.Runtime.InteropServices;
 using System.Threading.Tasks;
-using ImGuiNET;
+using Sacred.Engine.Graphics.GameUi;
 using Sacred.Assets.Paks.Texture;
 using Sacred.Core.Pak.Weapon;
 using Sacred.Engine.Assets;
@@ -49,15 +49,23 @@ internal sealed class Dx12EquipmentPreviewPass : IDisposable
             .DistinctBy(e => e.IdemId).OrderBy(e => e.IdemId).ToArray();
         if (!_requested.Select(e => e.IdemId).SequenceEqual(requested.Select(e => e.IdemId)))
         {
-            _requested = requested; _loaded = []; _revision++;
+            _requested = requested;
+            var retained = _loaded.ToDictionary(asset => asset.Equipment.IdemId);
             // AssetManager's model path is also used by background world requests;
             // keep its awaits off the game's synchronization context.
-            _loading = Task.WhenAll(requested.Select(e => Task.Run(() => EquipmentPreviewAsset.LoadAsync(_assets, e))));
+            _loading = Task.WhenAll(requested.Select(e => retained.TryGetValue(e.IdemId, out var asset)
+                ? Task.FromResult<EquipmentPreviewAsset?>(asset)
+                : Task.Run(() => EquipmentPreviewAsset.LoadAsync(_assets, e))));
         }
         if (_loading is { IsCompletedSuccessfully: true })
         {
-            _loaded = _loading.Result.OfType<EquipmentPreviewAsset>().ToArray();
-            _loading = null; _revision++;
+            var loaded = _loading.Result.OfType<EquipmentPreviewAsset>().ToArray();
+            _loading = null;
+            if (!_loaded.Select(asset => asset.Equipment.IdemId).SequenceEqual(loaded.Select(asset => asset.Equipment.IdemId)))
+            {
+                _loaded = loaded;
+                _revision++;
+            }
         }
         if (_loaded.Length == 0) return;
         _pipeline ??= Dx12RendererPipelineFactory.Create(_graphics.Device,
@@ -69,11 +77,11 @@ internal sealed class Dx12EquipmentPreviewPass : IDisposable
         Record(frame);
     }
 
-    public void Draw(ImDrawListPtr draw, SacredEquipment item, Vector2 origin, float scale, bool hand,
+    public void Draw(GameUiDrawList draw, SacredEquipment item, Vector2 origin, float scale, bool hand,
         float horizontalOffset = 0)
     {
         var frame = _frames[_graphics.CurrentFrame.Index];
-        // Never show an old item's layer while the current loadout is loading.
+        // Draw by the current item's definition even while a replacement atlas is loading.
         if (frame.Revision != _revision || !frame.Images.TryGetValue(item.IdemId, out var image)) return;
         var minimum = origin + (EquipmentPreviewAsset.Anchor(item, hand) + image.Asset.Minimum +
             new Vector2(horizontalOffset, 0)) * scale;

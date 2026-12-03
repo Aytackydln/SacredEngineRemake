@@ -112,7 +112,9 @@ public sealed class SacredNetworkWorldBinding : IDisposable
     public bool TryGetTraversalPosition(Vector2 tiles, byte surface, out GoldObjectPosition position)
     {
         position = default;
-        if (!IsCurrentSession || !float.IsFinite(tiles.X) || !float.IsFinite(tiles.Y)) return false;
+        var worldSize = SacredSectorCoordinates.GridWidth * Sector.TileCount;
+        if (!IsCurrentSession || !float.IsFinite(tiles.X) || !float.IsFinite(tiles.Y) ||
+            tiles.X < 0 || tiles.Y < 0 || tiles.X >= worldSize || tiles.Y >= worldSize) return false;
         var x = checked((int)MathF.Round(tiles.X * SacredNetworkPosition.NativeUnitsPerTile));
         var y = checked((int)MathF.Round(tiles.Y * SacredNetworkPosition.NativeUnitsPerTile));
         var sectorX = (int)MathF.Floor((float)x / (SacredNetworkPosition.NativeUnitsPerTile * Sector.TileCount));

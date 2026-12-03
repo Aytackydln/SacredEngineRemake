@@ -37,7 +37,7 @@ internal sealed class InGameMapInputController
         // TAB is state-driven, but discard its edge so it cannot become a stale press.
         _input.ConsumePressed(VirtualKey.Tab);
 
-        if (_input.ConsumePressed(VirtualKey.M))
+        if (_input.ConsumePressed(VirtualKey.M) && !_input.UiWantsKeyboard)
         {
             SetMinimapVisible(false);
             EngineLog.WriteLine("World map requested by keyboard.");
@@ -52,7 +52,7 @@ internal sealed class InGameMapInputController
                 _ignoreSelectUntilReleased = false;
 
             _selectWasDown = selectDown;
-            SetMinimapVisible(_input.IsDown(VirtualKey.Tab) || _input.IsMiddleMouseButtonDown);
+            SetMinimapVisible(IsMinimapHeld());
             return false;
         }
 
@@ -84,11 +84,13 @@ internal sealed class InGameMapInputController
 
         _selectWasDown = selectDown;
         SetMinimapVisible(
-            _input.IsDown(VirtualKey.Tab) ||
-            _input.IsMiddleMouseButtonDown ||
+            IsMinimapHeld() ||
             (selectDown && _selectOpenedMinimap));
         return false;
     }
+
+    private bool IsMinimapHeld() => (!_input.UiWantsKeyboard && _input.IsDown(VirtualKey.Tab)) ||
+        (!_input.UiWantsMouse && _input.IsMiddleMouseButtonDown);
 
     public void OnActivated()
     {

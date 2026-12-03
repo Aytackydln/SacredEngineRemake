@@ -1,6 +1,6 @@
 using System.Collections.Generic;
 using System.Numerics;
-using ImGuiNET;
+using Sacred.Engine.Graphics.GameUi;
 using Sacred.Inventory.Actors;
 using Sacred.UI.Inventory;
 
@@ -10,7 +10,7 @@ namespace Sacred.Engine.Graphics.Hud;
 internal static class Dx12EquipmentSlotsPanel
 {
     public static void Build(EquipmentPanelAssets assets, EquipmentPanelLayout layout, SacredGameActor actor,
-        int? selectedSlot, Dx12EquipmentPreviewPass previews, ImDrawListPtr draw,
+        int? selectedSlot, Dx12EquipmentPreviewPass previews, GameUiDrawList draw,
         IReadOnlyDictionary<string, int> textures, Vector2 origin, float scale)
     {
         var artwork = new Dx12UiArtwork(draw, textures, origin, scale);
@@ -24,7 +24,7 @@ internal static class Dx12EquipmentSlotsPanel
             if (selectedSlot == slot.Index)
             {
                 var minimum = origin + slot.Position * scale;
-                draw.AddRect(minimum, minimum + slot.Art.Size * scale, 0xFF32B9DA, 0, ImDrawFlags.None, scale);
+                draw.AddRect(minimum, minimum + slot.Art.Size * scale, 0xFF32B9DA, 0, scale);
             }
         }
     }

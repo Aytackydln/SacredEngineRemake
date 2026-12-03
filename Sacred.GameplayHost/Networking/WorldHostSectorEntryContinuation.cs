@@ -28,8 +28,7 @@ internal static class WorldHostSectorEntryContinuation
                 .FirstOrDefault(work => work.State is GoldSectorWorkState.Queued or GoldSectorWorkState.Executing);
             if (!init.IsCompleted || !ReferenceEquals(current, init.Instruction) || current?.State != GoldSectorWorkState.Executing || !current.ExecuteScripts)
                 throw new NotSupportedException("Sector entry needs the same executing server instruction and completed Init.");
-            var selected = region.ScriptRegion(current.Entry.Sector);
-            if (region.Entry is null || region.Entry.IsPending || !region.Lifecycle.Records.TryGetValue(selected, out var row) || (row.Tag & 0xff00) == 0)
+            if (!init.RegionEntryCompleted || region.Entry is null || region.Entry.IsPending)
                 throw new NotSupportedException("Sector entry requires completed EnterRegion on the same instruction.");
             init.SectorEntry ??= new(startup);
             if (!session.Replicas.SectorWork.Runtime.Flags.TryGetValue(current.Entry.Sector, out var flags))
@@ -38,12 +37,25 @@ internal static class WorldHostSectorEntryContinuation
             context.CurrentSectorRuntimeFlags = flags;
             try
             {
-                result = init.SectorEntry.TryRun(context, init.Environment, session.NetworkSpeedSettings, region.FindSectorFunction, linked.Token);
+                result = init.SectorEntry.TryRun(context, init.Environment, session.NetworkSpeedSettings, region.FindSectorFunction,
+                    session.References.Available, linked.Token);
+                if (!result && session.References.Available < init.SectorEntry.NeededReferences &&
+                    init.SectorEntry.RequestedAtIssued != session.References.Issued)
+                {
+                    init.SectorEntry.RequestedAtIssued = session.References.Issued;
+                    await connection.SendAsync(GoldReferenceCodec.CreateRequest(1000, session.Admission.PlayerSlot), linked.Token).ConfigureAwait(false);
+                }
                 await session.SendCallbackPublicationsAsync(init.SectorEntry.Publications,
                     init.SectorEntry.SentPublications, linked.Token).ConfigureAwait(false);
                 init.SectorEntry.SentPublications = init.SectorEntry.Publications.Count;
             }
-            catch { context.IsInvalidated = true; connection.Stop(); throw; }
+            catch (Exception error)
+            {
+                session.LogSectorEntryFailure(current.Entry.Sector, error);
+                context.IsInvalidated = true;
+                connection.Stop();
+                throw;
+            }
             finally { context.CurrentSectorRuntimeFlags = null; }
             hero.RequireCurrent();
             if (!session.IsCurrent) throw new InvalidOperationException("Host receipt ended during sector entry.");

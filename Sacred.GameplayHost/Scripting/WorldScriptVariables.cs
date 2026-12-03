@@ -41,6 +41,14 @@ public sealed class WorldScriptVariables
         if (index < 0) _records.Add(GoldScriptVariableRecord.Create(Encoding.Latin1.GetBytes(name), value));
         else _records[index] = _records[index].WithValue(value);
     }
+
+    internal GoldMessage SetAndPublish(string name, int value, byte owner)
+    {
+        var index = FindIndex(name);
+        Set(name, value);
+        return index < 0 ? GoldScriptVariableCodec.Create(owner, owner, _records[^1]) :
+            GoldScriptVariableCodec.Create(owner, owner, _records[index], (uint)index);
+    }
     /// <summary>Gold 0x49C930 only changes an existing variable when the wrapped sum is not less
     /// than its previous signed value. It does not implement general signed arithmetic.</summary>
     public void Add(string name, int amount)

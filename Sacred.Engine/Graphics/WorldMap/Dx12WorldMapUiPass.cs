@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Numerics;
 using System.Threading.Tasks;
-using ImGuiNET;
+using Sacred.Engine.Graphics.GameUi;
 using Sacred.Engine.Assets;
 using Sacred.Engine.Rendering;
 using Sacred.UI.Maps;
@@ -38,7 +38,7 @@ internal sealed class Dx12WorldMapUiPass : IDisposable
         var placement = new WorldMapUiViewport(viewport);
         var scale = placement.Scale;
         // Draw after the map labels, before minimap previews and interactive controls.
-        var background = ImGuiNET.ImGui.GetBackgroundDrawList();
+        var background = GameUiFrame.Current.Background;
         if (layout.Frame is { } border)
         {
             var bounds = layout.GetMapBounds(viewport);
@@ -53,7 +53,7 @@ internal sealed class Dx12WorldMapUiPass : IDisposable
                     quad.Piece.UvMinimum, quad.Piece.UvMaximum);
             }
         }
-        var draw = ImGuiNET.ImGui.GetForegroundDrawList();
+        var draw = GameUiFrame.Current.Foreground;
         DrawRegion(draw, layout.LeftPanel, layout.LeftPanelPosition, viewport);
         DrawRegion(draw, layout.RightPanel, layout.RightPanelPosition, viewport);
         foreach (var button in layout.Buttons)
@@ -64,7 +64,7 @@ internal sealed class Dx12WorldMapUiPass : IDisposable
         }
     }
 
-    private void DrawRegion(ImDrawListPtr draw, UiTextureRegion region, Vector2 position, Vector2 viewport,
+    private void DrawRegion(GameUiDrawList draw, UiTextureRegion region, Vector2 position, Vector2 viewport,
         uint tint = 0xFFFFFFFF)
     {
         var minimum = WorldMapUiLayout.ToScreen(position, viewport);

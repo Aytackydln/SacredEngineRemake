@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Numerics;
 using Sacred.Engine.Graphics.Frames;
-using Sacred.Engine.Graphics.ImGui;
 using Sacred.Engine.Graphics.Lighting;
 using Sacred.Engine.Graphics.Minimap;
 using Sacred.Engine.Graphics.Models;
@@ -42,7 +41,6 @@ internal sealed class Dx12WorldCommandRecorder
     private readonly Dx12ModelPass _models;
     private readonly Dx12WorldPainterPass _worldPainter;
     private readonly Dx12DebugOverlay _debugOverlay;
-    private readonly Dx12ImGuiRenderer _imgui;
     private readonly Dx12MinimapPass _minimap;
     private readonly WorldQuadShaderConstantsUpdater _worldQuadConstants = new();
 
@@ -59,7 +57,6 @@ internal sealed class Dx12WorldCommandRecorder
         Dx12LightHaloPass lightHalos,
         Dx12ModelPass models,
         Dx12DebugOverlay debugOverlay,
-        Dx12ImGuiRenderer imgui,
         Dx12MinimapPass minimap)
     {
         _commandList = commandList;
@@ -75,7 +72,6 @@ internal sealed class Dx12WorldCommandRecorder
         _models = models;
         _worldPainter = new Dx12WorldPainterPass(sprites, models);
         _debugOverlay = debugOverlay;
-        _imgui = imgui;
         _minimap = minimap;
     }
 
@@ -403,7 +399,6 @@ internal sealed class Dx12WorldCommandRecorder
 
     public void RecordUi(
         SceneState scene,
-        Dx12FrameContext frame,
         ID3D12RootSignature rootSignature,
         ID3D12PipelineState terrainPipeline,
         Dx12SceneColorProfile displayProfile,
@@ -424,7 +419,6 @@ internal sealed class Dx12WorldCommandRecorder
                 outputWidth,
                 outputHeight,
                 displayProfile.UiWhiteScale);
-        _imgui.Record(frame, displayProfile.UiWhiteScale);
     }
 
     private unsafe void RecordTerrainLayer(

@@ -14,14 +14,9 @@ internal static class HostSectorCompletionChecks
         foreach (var row in proof.RootElement.GetProperty("weather").EnumerateArray())
         {
             var environment = MemoryMarshal.Read<SectorEnvironmentLayout>(HostSectorInitializationChecks.Bytes(row, "environment_hex"));
-            var required = WorldSectorEntryWeather.RequiresCreatureCreation(environment);
-            Check(required == row.GetProperty("effect_required").GetBoolean(), "whole native weather handler's nonzero mask/all-four-entry gate");
-            if (required)
-            {
-                try { WorldSectorEntryWeather.Enter(environment); throw new Exception("Unsupported weather factory was bypassed."); }
-                catch (NotSupportedException) { checks++; }
-            }
-            else { WorldSectorEntryWeather.Enter(environment); Check(row.GetProperty("returned").GetBoolean(), "native complete handler returns without mutation or forwarding"); }
+            Check(WorldSectorEntryWeather.CountButterflyEntries(environment) ==
+                (row.GetProperty("effect_required").GetBoolean() ? 1 : 0),
+                "native butterfly selection scans all four entries when the weather mask is nonzero");
         }
         foreach (var row in proof.RootElement.GetProperty("tails").EnumerateArray())
         {

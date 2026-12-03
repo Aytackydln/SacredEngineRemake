@@ -15,6 +15,10 @@ public enum SacredScriptArgumentKind : byte
     /// <summary>CreateNPC NUL-terminated OnSee name. Gold 0x482835 prefixes
     /// See:, then 0x483917 appends it after the death callback and sets behavior bit 0x400000.</summary>
     CreatureSeeCallbackName = 0x60,
+    /// <summary>CreateObj sets delivery flag 1 (Gold 0x48620C). No payload.</summary>
+    ObjectDeliveryFlag1 = 0x61,
+    /// <summary>CreateObj sets delivery flag 2 (Gold 0x486218). The active-hero delivery path tests both flags.</summary>
+    ObjectDeliveryFlag2 = 0x62,
     /// <summary>CreateNPC: selects aggression input 1 (Gold 0x482895). This tag has no payload.</summary>
     CreatureAggressive = 0x08,
     /// <summary>Opcode 106: NUL-terminated name searched in the 80-byte dialog-registration table (Gold 0x4652F8).</summary>
@@ -98,7 +102,7 @@ public enum SacredScriptArgumentKind : byte
     PopulationDensity = 0x35,
     /// <summary>FillRegion: signed value copied to each generated creature +0x255.</summary>
     PopulationCreatureValue = 0x36,
-    /// <summary>FillRegion: resource type, signed weight and group (three Int32 values).</summary>
+    /// <summary>FillRegion: resource type, signed weight and hostility (three Int32 values).</summary>
     PopulationWeightedType = 0x19,
     /// <summary>CreateObj NUL-terminated take callback suffix; native registration prepends "Take:".</summary>
     ObjectTakeScript = 0x41,
@@ -161,6 +165,8 @@ public enum SacredScriptArgumentKind : byte
     SpawnEquipmentThirdPool = 0x89,
     /// <summary>Opcode 115: a single unsigned byte, retained as the equipment generator's return selector.</summary>
     SpawnEquipmentSelector = 0x8B,
+    /// <summary>CreateObj sets the operand flag which bypasses direct hero inventory delivery (Gold 0x4861F8 and 0x4866E8).</summary>
+    ObjectSkipDirectDelivery = 0x8E,
     /// <summary>CreateObj consumes four bytes but reads the signed low Int16
     /// as height. The compared entered fixed Effect supplies zero.</summary>
     HeightOffset = 0x7E

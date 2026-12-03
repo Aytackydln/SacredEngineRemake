@@ -39,8 +39,9 @@ public static class SacredSavedCreatureLayout
     public const int SpellSelectorOffset = Block1F0Offset + 0xC6;
     /// <summary>Native +0x2B7 flags; CalcResults clears bit 0x40 before equipment traversal.</summary>
     public const int Flags2B7Offset = Block1F0Offset + 0xC7;
-    /// <summary>Native +20C health-display seconds. Hover raises it to one second (61258A);
-    /// creature update decrements it (537ECD). This field is absent from the network prefix.</summary>
+    /// <summary>Native +20C health-display seconds. Hover raises it to one second (61258A).
+    /// A player-sourced attack sets the defender's clock to seven seconds (56B610).
+    /// Creature update decrements it (537ECD). This field is absent from the network prefix.</summary>
     public const int HealthDisplaySecondsOffset = Block1F0Offset + 0x1C;
     /// <summary>Native +0x1F8 locomotion selector: 1 walking, 2 running (Gold Shift-key producer 0x4F5193).</summary>
     public const int LocomotionActionOffset = Block1F0Offset + 8;

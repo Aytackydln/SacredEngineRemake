@@ -4,6 +4,7 @@ using System.Runtime.InteropServices;
 using System.Text.Json;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Sacred.Core.GameBin.Balance;
+using Sacred.Core.Runtime;
 using Sacred.Network.Gameplay;
 using Sacred.Network.Tests.Infrastructure;
 using Sacred.World.Networking;
@@ -66,7 +67,7 @@ public sealed class CreatureHealthVisibilityTests
     }
 
     [TestMethod]
-    public void HealthUpdatesDoNotCreateVisibilityAndDeadOrHiddenHoveredActorsHaveNoRing()
+    public void HostedActorsShowHealthWhileDeadOrHealthSuppressedActorsHaveNoRing()
     {
         var world = World(); var display = new SacredNetworkCreatureMarkers();
         void Update(bool hover) => display.Update(world, 2, [new(world.Objects[500], Vector2.Zero, 0, 40, hover)], Tuning, Levels, 1, 0);
@@ -75,9 +76,63 @@ public sealed class CreatureHealthVisibilityTests
         world.Apply(Event(0x17D, Words(500, 2))); Update(true); Assert.AreEqual(0, display.Markers.Count);
         world.Apply(Event(0x128, Words(500, 50)));
         var bytes = world.Objects[500].Creature!.ToPayload();
-        BinaryPrimitives.WriteUInt32LittleEndian(bytes.AsSpan(GoldObjectStateLayout.FlagsOffset), GoldObjectStateLayout.HiddenFlag);
+        BinaryPrimitives.WriteUInt32LittleEndian(bytes.AsSpan(GoldObjectStateLayout.FlagsOffset), 0x90400000);
+        world.Apply(GoldGameEventDecoder.Decode(GoldObjectStateCodec.Create(0x16B, 2, bytes)));
+        Update(true); Assert.IsTrue(display.Markers.Single().ShowHealth);
+        BinaryPrimitives.WriteUInt32LittleEndian(bytes.AsSpan(GoldObjectStateLayout.FlagsOffset),
+            0x90400000 | GoldObjectStateLayout.SuppressEnemyHealthFlag);
         world.Apply(GoldGameEventDecoder.Decode(GoldObjectStateCodec.Create(0x16B, 2, bytes)));
         Update(true); Assert.AreEqual(0, display.Markers.Count);
+    }
+
+    [TestMethod]
+    public void LocalCombatPresentationKeepsTheRingWithoutChangingReplicatedFightMode()
+    {
+        var world = World();
+        var hero = world.Objects[2];
+        var display = new SacredNetworkCreatureMarkers();
+        void Update(bool ready, float seconds) => display.Update(world, 2,
+            [new(hero, Vector2.Zero, 0, 40) { CombatReady = ready }], Tuning, Levels, 1, seconds);
+        Update(true, 0);
+        Assert.IsTrue(display.Markers.Single().ShowHealth);
+        Assert.IsFalse(world.Objects[2].Creature!.IsInFightMode);
+        Update(false, .75f);
+        Assert.AreEqual(128u, display.Markers.Single().HealthColor >> 24);
+        Update(false, .25f);
+        Assert.AreEqual(0, display.Markers.Count);
+    }
+
+    [TestMethod]
+    public void ActiveQuestTargetHasItsOwnMarkerAndLosesItOnDeath()
+    {
+        var world = World();
+        var display = new SacredNetworkCreatureMarkers();
+        void Update(bool quest) => display.Update(world, 2,
+            [new WorldCreatureMarkerActor(world.Objects[501], Vector2.Zero, 0, 40) { QuestTarget = quest }],
+            Tuning, Levels, 1, 0);
+
+        Update(true);
+        Assert.IsTrue(display.Markers.Single().QuestTarget);
+        Assert.IsFalse(display.Markers.Single().ShowHealth);
+        Update(false);
+        Assert.AreEqual(0, display.Markers.Count);
+        world.Apply(Event(0x17D, Words(501, 2)));
+        Update(true);
+        Assert.AreEqual(0, display.Markers.Count);
+    }
+
+    [TestMethod]
+    public void EnemyHoverProtectionUsesActorMultipliersAndNativeRelativeOpacity()
+    {
+        var actor = new byte[SacredActorValuesLayout.Size];
+        Words(0x42A00000, 0x41A00000, 0, 0x42700000).CopyTo(actor, 94); // 80, 20, 0, 60
+        Words(0x3FC00000, 0x3F000000, 0x3F800000, 0x3F800000).CopyTo(actor, 206); // 1.5, .5, 1, 1
+        var protection = SacredCreatureProtection.Effective(MemoryMarshal.Read<SacredActorValuesLayout>(actor));
+
+        Assert.AreEqual(new Vector4(120, 10, 0, 60), protection);
+        Assert.AreEqual(new Vector4(255, 21, 0, 127), SacredCreatureProtection.HoverIconAlpha(protection));
+        Assert.AreEqual(new Vector4(21, 253, 254, 0), SacredCreatureProtection.HoverIconAlpha(new(10, 120, 120.25f, 0)));
+        Assert.AreEqual(Vector4.Zero, SacredCreatureProtection.HoverIconAlpha(Vector4.Zero));
     }
 
     private static GoldWorldReplica World()

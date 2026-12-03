@@ -15,6 +15,16 @@ public static class GoldScriptDefinitionCodec
     public const ushort UpdateOpcode = 0x1BF;
     public const ushort DeleteOpcode = 0x1C0;
     public const uint AppendIndex = uint.MaxValue;
+
+    public static GoldMessage CreateUpdate(byte owner, uint index, SacredScriptDefinition definition)
+    {
+        ArgumentNullException.ThrowIfNull(definition);
+        var payload = new byte[sizeof(uint) + SacredDefPosPositionLayout.SerializedSize];
+        BinaryPrimitives.WriteUInt32LittleEndian(payload, index);
+        definition.ToPayload().CopyTo(payload, sizeof(uint));
+        return new(UpdateOpcode, owner, owner, 0, payload);
+    }
+
     public static GoldScriptDefinitionEvent Decode(GoldMessage message)
     {
         ArgumentNullException.ThrowIfNull(message);

@@ -56,6 +56,26 @@ public sealed class WorldEquipmentInitialFactory
         return item;
     }
 
+    internal uint CreateSelectionProbe(ItemsPakEntry descriptor, ReadOnlySpan<byte> values, double clock)
+    {
+        Validate(descriptor, values, clock);
+        if (!_references.TryAllocateProbe(out var reference)) return 0;
+        _ = Construct(descriptor, values, clock, networking: true, owned: false, reference);
+        return reference;
+    }
+
+    internal bool RetireSelectionProbe(uint reference)
+    {
+        if (!_references.IsAllocatedProbe(reference) || !_items.TryGetValue(reference, out var item) ||
+            item.PacketReady || item.Physical.Base.Sector != 0 || item.Physical.AttachmentParent != 0 ||
+            (item.Physical.Base.Flags & (0x10000u | GoldPhysicalStateLayout.ModelLoadedFlag)) != 0x10000u ||
+            !Activation.DeactivateInitial(item.Node)) return false;
+        _items.Remove(reference);
+        _graphicObjects.Remove(reference);
+        _references.ReturnProbe(reference);
+        return true;
+    }
+
     internal static bool Supports(SacredItemCategory category) => category is
         SacredItemCategory.Weapon or SacredItemCategory.Shield or SacredItemCategory.Helmet or SacredItemCategory.ChestArmor or
         SacredItemCategory.ShoulderArmor or SacredItemCategory.FootArmor or SacredItemCategory.ArmArmor or SacredItemCategory.Wings or
@@ -101,6 +121,14 @@ public sealed class WorldEquipmentInitialFactory
         foreach (var item in _items.Values) Activation.DeactivateInitial(item.Node);
         _items.Clear();
         _graphicObjects.Clear();
+    }
+
+    internal void RetireAttached(uint reference, uint parent)
+    {
+        if (!_items.TryGetValue(reference, out var item) || item.Physical.AttachmentParent != parent) return;
+        Activation.DeactivateInitial(item.Node);
+        _items.Remove(reference);
+        _graphicObjects.Remove(reference);
     }
 
     private static bool ForwardsHeading(SacredItemCategory category) => category is not

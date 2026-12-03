@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using System.Text;
+using Sacred.Core.GameBin.Scripts;
 using Sacred.Network.Protocol;
 
 namespace Sacred.Network.Gameplay;
@@ -39,6 +40,22 @@ public static class GoldMovementTriggerInsertionCodec
 {
     public const ushort Opcode = 0x1C3;
     public const int Size = 232;
+    public static GoldMessage Create(byte owner, uint sector, SacredBaseTriggerDefinition definition)
+    {
+        ArgumentNullException.ThrowIfNull(definition);
+        var wire = new byte[Size];
+        BinaryPrimitives.WriteUInt32LittleEndian(wire, sector);
+        BinaryPrimitives.WriteInt32LittleEndian(wire.AsSpan(4), Math.Min(definition.First.X, definition.Last.X));
+        BinaryPrimitives.WriteInt32LittleEndian(wire.AsSpan(8), Math.Min(definition.First.Y, definition.Last.Y));
+        BinaryPrimitives.WriteInt32LittleEndian(wire.AsSpan(12), definition.Surface);
+        BinaryPrimitives.WriteInt32LittleEndian(wire.AsSpan(16), Math.Max(definition.First.X, definition.Last.X));
+        BinaryPrimitives.WriteInt32LittleEndian(wire.AsSpan(20), Math.Max(definition.First.Y, definition.Last.Y));
+        if (definition.NameBytes.Length is 0 or >= GoldMovementTriggerLayout.NameSize)
+            throw new InvalidDataException("Gold movement-trigger name must fit its native sector storage.");
+        definition.NameBytes.CopyTo(wire.AsSpan(24));
+        definition.NameBytes.CopyTo(wire.AsSpan(104));
+        return new(Opcode, owner, owner, 0, wire);
+    }
     public static GoldMovementTriggerInsertionEvent Decode(GoldMessage message)
     {
         ArgumentNullException.ThrowIfNull(message);

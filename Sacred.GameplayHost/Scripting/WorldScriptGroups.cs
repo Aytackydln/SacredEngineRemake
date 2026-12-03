@@ -28,4 +28,13 @@ public sealed class WorldScriptGroups
         if (!members.Contains(actor.Base.ObjectReference)) members.Add(actor.Base.ObjectReference);
         return actor with { ScriptGroup = key };
     }
+
+    internal void Remove(WorldCreatureInitialActor actor)
+    {
+        if (!_members.TryGetValue(actor.ScriptGroup, out var members)) return;
+        members.Remove(actor.Base.ObjectReference);
+        if (members.Count != 0) return;
+        _members.Remove(actor.ScriptGroup);
+        _views.Remove(actor.ScriptGroup);
+    }
 }

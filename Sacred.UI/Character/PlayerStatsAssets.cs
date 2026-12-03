@@ -23,7 +23,10 @@ public sealed class PlayerStatsAssets
         var layout = new PlayerStatsLayout(definitions);
         var textures = new Dictionary<string, TextureAsset>(StringComparer.OrdinalIgnoreCase);
         var names = layout.Backgrounds.Select(b => b.Art.TextureName)
-            .Concat(layout.Decorations.Select(d => d.Art.TextureName)).Distinct(StringComparer.OrdinalIgnoreCase);
+            .Concat(layout.Decorations.Select(d => d.Art.TextureName))
+            .Concat(layout.ElementIcons.Values.Select(icon => icon.TextureName))
+            .Append(layout.CloseButton.TextureName)
+            .Distinct(StringComparer.OrdinalIgnoreCase);
         foreach (var name in names) textures.Add(name, await loadTexture(name).ConfigureAwait(false));
         return new(layout, textures);
     }

@@ -1,4 +1,5 @@
 using System;
+using System.Numerics;
 using Sacred.UI.Inventory;
 
 namespace Sacred.Engine.Scene.InGame;
@@ -11,12 +12,24 @@ internal static class InventoryPanelCheats
         if (option.Equals("inventory-hover", StringComparison.OrdinalIgnoreCase))
         {
             if (value is "off" or "auto" or "clear") state.ItemHover.Override(null);
+            else if (value.StartsWith("backpack ", StringComparison.OrdinalIgnoreCase))
+            {
+                var cell = value[9..].Split(',');
+                if (cell.Length != 2 || !int.TryParse(cell[0], out var x) || !int.TryParse(cell[1], out var y) ||
+                    state.Backpack.HitTest(new Vector2(x + 0.5f, y + 0.5f) * state.Backpack.CellSize) is not { } item)
+                { message = "inventory-hover: backpack x,y needs an occupied cell"; return true; }
+                state.SetOpen(true);
+                state.SetTab(InventoryTab.Inventory);
+                state.ItemHover.OverrideBackpack(item);
+                message = $"Item hover: backpack {x},{y}, object {item.Placement.ObjectReference}.";
+                return true;
+            }
             else if (int.TryParse(value, out var slot) && state.Actor is { } actor && (uint)slot < (uint)actor.EquipmentSlots.Count)
             {
                 state.SetOpen(true);
                 state.ItemHover.Override(slot);
             }
-            else { message = "inventory-hover: equipment slot index, off or auto"; return true; }
+            else { message = "inventory-hover: equipment slot index, backpack x,y, off or auto"; return true; }
             message = $"Item hover: {state.ItemHover.Slot?.ToString() ?? "none"}.";
             return true;
         }
@@ -37,7 +50,8 @@ internal static class InventoryPanelCheats
         }
         message = $"inventory {(state.IsOpen ? "open" : "closed")}; {state.Actor?.CharacterClass}; " +
             $"tab {state.ActiveTab}; combat arts {state.CombatArts.Available.Count}; " +
-            $"{state.Layout?.Slots.Count ?? 0} armor/accessory controls; stats artwork unbound; " +
+            $"backpack {state.Backpack.Width}x{state.Backpack.Height}, {state.Backpack.Items.Count} items; " +
+            $"{state.Layout?.Slots.Count ?? 0} armor/accessory controls; " +
             $"selected {state.SelectedSlot?.ToString() ?? "none"}";
         return true;
     }

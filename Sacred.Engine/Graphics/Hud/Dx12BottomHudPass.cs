@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
 using System.Threading.Tasks;
-using ImGuiNET;
+using Sacred.Engine.Graphics.GameUi;
 using Sacred.Engine.Assets;
 using Sacred.Engine.Scene;
 using Sacred.Inventory.Actors;
@@ -29,7 +29,8 @@ internal sealed class Dx12BottomHudPass : IDisposable
     private readonly Dx12ActorPortraitPass _portraits;
     private readonly Dx12NpcOverheadPass _npcOverheads;
     private readonly Dx12ItemHoverPass _itemHover;
-    public ImFontPtr ItemDescriptionFont { private get; set; }
+    private readonly bool _showEnemyInfo;
+    private static GameUiFont ItemDescriptionFont => GameUiFrame.Current.Item;
 
     public Dx12BottomHudPass(AssetManager assets, string gameDirectory,
         Dx12DeviceContext graphics, Dx12TextureUploader uploader)
@@ -42,11 +43,16 @@ internal sealed class Dx12BottomHudPass : IDisposable
         _portraits = new(assets, gameDirectory, graphics, uploader);
         _npcOverheads = new(assets, gameDirectory, graphics, uploader);
         _itemHover = new(assets, gameDirectory, graphics, uploader);
+        _showEnemyInfo = Dx12EnemyHoverPanel.ReadEnabled(gameDirectory);
     }
     public void BuildNpcOverheads(SceneState scene)
     {
         _npcOverheads.Build(scene);
         Dx12CombatTextPass.Build(scene, _graphics.OutputWidth, _graphics.OutputHeight);
+        scene.CombatText.DrawnCreatureResistanceIcons = 0;
+        if (_showEnemyInfo && scene.Hud is { Visible: true } && scene.EscapeMenu is not { IsOpen: true } &&
+            !scene.Minimap.IsVisible)
+            _inventory.DrawEnemyHover(scene.CombatText, ItemDescriptionFont, new(_graphics.OutputWidth, _graphics.OutputHeight));
         Dx12NetworkNoticesPass.Build(scene, _graphics.OutputWidth, _graphics.OutputHeight);
     }
 
@@ -58,14 +64,16 @@ internal sealed class Dx12BottomHudPass : IDisposable
         state.Layout = layout;
         var viewport = new Vector2(_graphics.OutputWidth, _graphics.OutputHeight);
         // Background draw data is recorded with the output UI, behind any diagnostic windows.
-        var draw = ImGuiNET.ImGui.GetBackgroundDrawList();
+        var draw = GameUiFrame.Current.Background;
         var actor = scene.EquipmentUi.Actor;
         layout.QuickSlots.SetSlots(assets.SlotDefinitions.GetSlotCount(actor?.Progression.Level ?? 0),
             state.SelectedWeaponSlot, state.SelectedCombatArtSlot);
         if (actor is not null)
             _previews.Prepare(actor.EquipmentSlots.Where(s => s.Equipment.HasValue).Select(s => s.Equipment!.Value)
                 .Concat(HudWeaponSet.Equipment(state.WeaponSets ?? []))
-                .Concat(_itemHover.SocketEquipment(actor)));
+                .Concat(scene.EquipmentUi.Backpack.Items.Select(item => item.Instance.Definition))
+                .Concat(_itemHover.SocketEquipment(actor))
+                .Concat(scene.EquipmentUi.Backpack.Items.SelectMany(item => _itemHover.SocketEquipment(item.Instance))));
         foreach (var wing in layout.QuickSlots.Wings)
             DrawRegion(draw, wing.Region, wing.Position, viewport);
         DrawRegion(draw, layout.Panel, layout.PanelPosition, viewport);
@@ -91,14 +99,17 @@ internal sealed class Dx12BottomHudPass : IDisposable
         _inventory.DrawQuickSlotArts(scene.EquipmentUi.CombatArts, layout.QuickSlots, viewport);
         DrawDial(draw, BottomHudAssets.DayNightDisc, state.DayFraction, viewport);
         DrawDial(draw, BottomHudAssets.DayNightMask, 0, viewport);
+        if (scene.MainQuestDirection is { } direction)
+            Dx12QuestCompass.Draw(draw, layout.QuestCompass, _slots[layout.QuestCompass.TextureName], direction, viewport);
         foreach (var decoration in layout.Decorations)
             DrawRegion(draw, decoration.Region, decoration.Position, viewport);
         foreach (var button in layout.Buttons)
         {
-            var down = state.PressedButton == button.Button && state.HoveredButton == button.Button;
+            var down = state.PressedButton == button.Button && state.HoveredButton == button.Button ||
+                button.Button == HudButton.Inventory && scene.EquipmentUi.IsOpen;
             DrawRegion(draw, down ? button.Down : button.Up, button.Position, viewport);
         }
-        _inventory.Build(scene.EquipmentUi, _previews, viewport);
+        _inventory.Build(scene.EquipmentUi, _previews, ItemDescriptionFont, viewport);
         _portraits.Build(scene);
         _itemHover.Build(scene, _previews, ItemDescriptionFont, viewport);
     }
@@ -133,14 +144,14 @@ internal sealed class Dx12BottomHudPass : IDisposable
         }
     }
 
-    private void DrawRegion(ImDrawListPtr draw, UiTextureRegion region, Vector2 position, Vector2 viewport)
+    private void DrawRegion(GameUiDrawList draw, UiTextureRegion region, Vector2 position, Vector2 viewport)
     {
         var minimum = BottomHudLayout.ToScreen(position, viewport);
         draw.AddImage((nint)_slots[region.TextureName], minimum,
             minimum + region.Size * BottomHudLayout.GetScale(viewport), region.UvMinimum, region.UvMaximum);
     }
 
-    private void DrawDial(ImDrawListPtr draw, string name, float fraction, Vector2 viewport)
+    private void DrawDial(GameUiDrawList draw, string name, float fraction, Vector2 viewport)
     {
         var r = BottomHudLayout.DialRadius;
         Vector2 Corner(float x, float y) => BottomHudLayout.ToScreen(DayNightDial.Transform(new(x, y), fraction), viewport);

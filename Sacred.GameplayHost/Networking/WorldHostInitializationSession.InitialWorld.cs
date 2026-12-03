@@ -1,5 +1,7 @@
 using System.Buffers.Binary;
+using System.Runtime.InteropServices;
 using Sacred.Core.GameBin.Scripts;
+using Sacred.Core.Runtime;
 using Sacred.Core.World;
 using Sacred.GameplayHost.Scripting;
 using Sacred.Network.Gameplay;
@@ -115,6 +117,9 @@ public sealed partial class WorldHostInitializationSession
                 RequireCurrent();
                 Replicas.SeedCharacter(character);
                 if (!TrySeedApprovedInitialWorld(Replicas)) throw new IOException("Initial world approval ended during local replica binding.");
+                var savedFit = MemoryMarshal.Read<SacredActorValuesLayout>(source.Records.Hero.Creature.Values.Block08);
+                startup.Objects.Creatures!.BindActiveHeroEquipmentFit(new(Replicas, savedFit),
+                    Replicas.Objects[slot].BaseState.ObjectType);
                 SetPhase(WorldHostInitializationPhase.InitialWorldUploadApproved);
                 _log($"Initial world upload approved for slot {slot}, local actor {Replicas.LocalPlayerSlot}, confirmed sectors {Replicas.Sectors.Count}.");
             }

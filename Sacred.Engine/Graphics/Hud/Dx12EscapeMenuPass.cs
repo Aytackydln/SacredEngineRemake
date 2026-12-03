@@ -1,7 +1,7 @@
 using System;
 using System.Numerics;
 using System.Threading.Tasks;
-using ImGuiNET;
+using Sacred.Engine.Graphics.GameUi;
 using Sacred.Engine.Assets;
 using Sacred.Engine.Scene;
 using Sacred.UI.Menus;
@@ -27,7 +27,7 @@ internal sealed class Dx12EscapeMenuPass : IDisposable
         _load = EscapeMenuAssets.LoadAsync(gameDirectory, name => assets.LoadTextureAsync(name));
     }
 
-    public void Build(SceneState scene, ImFontPtr font)
+    public void Build(SceneState scene, GameUiFont font)
     {
         if (scene.EscapeMenu is not { } menu) return;
         var ready = EnsureTexture();
@@ -35,7 +35,7 @@ internal sealed class Dx12EscapeMenuPass : IDisposable
         if (!menu.IsOpen) return;
         var viewport = new Vector2(_graphics.OutputWidth, _graphics.OutputHeight);
         var scale = EscapeMenuLayout.GetScale(viewport);
-        var draw = ImGuiNET.ImGui.GetForegroundDrawList();
+        var draw = GameUiFrame.Current.Foreground;
         // Gold uses ARGB 0x6F000000. Cover the output viewport, including widescreen margins.
         draw.AddRectFilled(Vector2.Zero, viewport, ready && !_assets!.Layout.HasExport ? 0x9F000000u : 0x6F000000u);
         var origin = EscapeMenuLayout.ToScreen(Vector2.Zero, viewport);

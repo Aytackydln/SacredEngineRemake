@@ -22,6 +22,7 @@ using Sacred.Core.Pak.Items;
 using Sacred.Core.Pak.Weapon;
 using Sacred.Engine.Graphics.Sprites;
 using Sacred.GameplayHost.World;
+using Sacred.GameplayHost.Scripting;
 using Sacred.Granny.Abstractions;
 using Sacred.Granny.Animation;
 using Sacred.Granny.Assets;
@@ -96,9 +97,14 @@ public sealed partial class AssetManager : IDisposable, IGameplayResourceCatalog
     public IReadOnlyList<SacredSetEntry> ItemSets { get; }
     public GameResStore Resources { get; }
     public CreaturePakArchive? CreatureTemplates { get; init; }
+    internal Lazy<WorldCreatureScalarResultAssets?>? OfflineCombatResults { get; init; }
+    internal Lazy<Sacred.Assets.Paks.Weapon.SacredObjectTemplateArchive>? OfflineEquipmentRecords { get; init; }
+    internal Sacred.Assets.GameBin.Balance.SacredOrdinaryAttackBalance? OrdinaryAttackBalance { get; init; }
     public SacredMovementCalculator? MovementCalculator { get; init; }
     public SacredCastingCalculator? CastingCalculator { get; init; }
     public SacredAttackSpeedCalculator? AttackSpeedCalculator { get; init; }
+    public Sacred.Assets.Executable.SacredMeleeReachDefinitions? MeleeReach { get; init; }
+    internal SacredCreatureSelectionDefinitions? CreatureSelection { get; init; }
     public SacredNpcConversationDefinitions? NpcConversations { get; init; }
     public SacredCreatureMarkerBalance? CreatureMarkerBalance { get; init; }
     public SacredCreatureBalance? CreatureBalance { get; init; }
@@ -159,6 +165,11 @@ public sealed partial class AssetManager : IDisposable, IGameplayResourceCatalog
         var actor = new SacredGameActor(definition.CharacterClass, template);
         actor.Progression.SetLevel(20);
         if (MovementCalculator is { } movement) actor.ConfigureMovement(movement);
+        if (AttackSpeedCalculator is { } attackSpeed)
+        {
+            var currentTemplate = GetItem(definition.BaseItemId) is { } item ? CreatureTemplates?.ResolveTemplate(item) : null;
+            actor.ConfigureAttackSpeed(attackSpeed, currentTemplate?.ItemType ?? template?.ItemType ?? 0);
+        }
         SacredActorAppearance.Configure(actor, _equipmentByModelId.Values);
         actor.Progression.ConfigureCombatArts(_combatArts.Entries);
         foreach (var (slot, itemId) in definition.Items)
@@ -1218,7 +1229,9 @@ public sealed partial class AssetManager : IDisposable, IGameplayResourceCatalog
             modelName, CharacterMotionKind.Defend, weaponStyle, cancellationToken);
         var attackTask = _modelsPak.LoadCharacterAnimationAsync(
             modelName, CharacterMotionKind.Attack, weaponStyle, cancellationToken);
-        await Task.WhenAll(idleTask, walkTask, runTask, defendTask, attackTask).ConfigureAwait(false);
+        var fightingIdleTask = _modelsPak.LoadCharacterAnimationAsync(
+            modelName, CharacterMotionKind.FightingIdle, weaponStyle, cancellationToken);
+        await Task.WhenAll(idleTask, walkTask, runTask, defendTask, attackTask, fightingIdleTask).ConfigureAwait(false);
 
         var idle = await idleTask.ConfigureAwait(false) ??
             await _modelsPak.LoadDefaultCharacterAnimationAsync(modelName, cancellationToken).ConfigureAwait(false);
@@ -1230,7 +1243,8 @@ public sealed partial class AssetManager : IDisposable, IGameplayResourceCatalog
             await walkTask.ConfigureAwait(false) ?? idle,
             await runTask.ConfigureAwait(false) ?? await walkTask.ConfigureAwait(false) ?? idle,
             await defendTask.ConfigureAwait(false) ?? idle,
-            await attackTask.ConfigureAwait(false) ?? idle);
+            await attackTask.ConfigureAwait(false) ?? idle)
+        { FightingIdle = await fightingIdleTask.ConfigureAwait(false) };
     }
 
     public void Dispose()

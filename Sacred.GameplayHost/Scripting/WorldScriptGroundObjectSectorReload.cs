@@ -13,8 +13,14 @@ public static class WorldScriptGroundObjectSectorReload
 
     public static uint Next(GoldObjectBaseState basis, WldxTileRecord tile, uint currentHead)
     {
-        if (!Supports(basis) || tile.Properties.Behavior != WldxTileBehavior.None)
-            throw new NotSupportedException("Sector reload requires the compared ordinary placed ground object and tile.");
+        // The unpublished ground container in the portal destination takes the
+        // same 0x637AF0 reinsertion on a blocker-B tile.
+        var supportedTile = tile.Properties.Behavior == WldxTileBehavior.None ||
+            basis.Flags == 0x10201 && tile.Properties.Behavior == WldxTileBehavior.MovementBlockerB;
+        if (!Supports(basis) || !supportedTile)
+            throw new NotSupportedException($"Ground object reload requires its compared placement. " +
+                $"Ref {basis.ObjectReference}, type {basis.ObjectType}, sector {basis.Sector}, position {basis.X},{basis.Y},{basis.Surface}, " +
+                $"flags 0x{basis.Flags:X}, tile behavior {tile.Properties.Behavior}.");
         return currentHead != basis.ObjectReference ? currentHead : 0;
     }
 }

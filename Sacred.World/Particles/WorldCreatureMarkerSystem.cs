@@ -5,7 +5,10 @@ using Sacred.World.Geometry;
 namespace Sacred.World.Particles;
 
 public sealed record WorldCreatureMarker(uint Reference, Vector2 Position, float Height, float Radius,
-    float HealthFraction, uint HealthColor, uint BorderColor, bool ShowHealth, bool Champion, bool Elite);
+    float HealthFraction, uint HealthColor, uint BorderColor, bool ShowHealth, bool Champion, bool Elite)
+{
+    public bool QuestTarget { get; init; }
+}
 
 /// <summary>Creature ground symbols participate in world painter ordering, underneath the actor mesh.</summary>
 public sealed class WorldCreatureMarkerSystem
@@ -30,6 +33,7 @@ public sealed class WorldCreatureMarkerSystem
             }
             if (marker.Champion) Add(definition.ChampionTexture, marker.Radius * definition.SpecialRadiusScale, 0xFFFF0000, 2, rotation: -rotation);
             if (marker.Elite) Add(definition.EliteTexture, marker.Radius * definition.SpecialRadiusScale, 0xFFFF0000, 3, rotation: -rotation);
+            if (marker.QuestTarget) Add(definition.BorderTexture, marker.Radius * 1.3f, 0xFFFFCB60, 4);
 
             void Add(string texture, float radius, uint color, int order, bool arc = false, float rotation = 0)
             {

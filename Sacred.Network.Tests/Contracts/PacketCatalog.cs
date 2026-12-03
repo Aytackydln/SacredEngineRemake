@@ -34,6 +34,12 @@ internal static class PacketCatalog
             var publication = proof.RootElement.GetProperty("cases")[0].GetProperty("publications")[index];
             return HostSectorInitializationChecks.Bytes(publication, "payload_hex");
         }
+        Add<GoldObjectReleaseEvent>("native departing sector object release", 0x168,
+            () =>
+            {
+                using var proof = HostSectorInitializationChecks.Read(RepositoryFiles.Root, "native-sector-object-release");
+                return HostSectorInitializationChecks.Bytes(proof.RootElement, "payload_hex");
+            }, verify: entry => Assert.AreEqual(37u, ((GoldObjectReleaseEvent)entry).ObjectReference), sender: 1, owns: true);
         Add<GoldScriptGroupEvent>("native entered door sector group insertion", 0x18F,
             () => EnteredDoorPayload(0), PayloadRule.RetainedSuffix, verify: entry =>
             {
@@ -185,6 +191,16 @@ internal static class PacketCatalog
                 Assert.AreEqual(0x00400000u, actor.BaseState.Flags);
                 Assert.IsTrue(actor.CreatureState!.EquipmentReferences.ToArray().All(reference => reference == 0));
             }, sender: 1, shorter: [65,66,67,68,145,146,147,148,469,470,471,472]);
+        Add<GoldObjectEvent>("native entered NPC on ground exit tile", 0x16F,
+            () => HostSectorInitNpcReplayTests.EnteredGroundExitWireExample(RepositoryFiles.Root), PayloadRule.Structured,
+            verify: entry =>
+            {
+                var actor = (GoldObjectEvent)entry;
+                Assert.AreEqual(691u, actor.BaseState.ObjectType);
+                Assert.AreEqual((ushort)2787, actor.BaseState.Sector);
+                Assert.AreEqual((byte)0, actor.BaseState.Surface);
+                Assert.AreEqual(0x90400000u, actor.BaseState.Flags);
+            }, sender: 1, shorter: [65,66,67,68,145,146,147,148,469,470,471,472]);
         Add<GoldSectorInterestEvent>("native first-host interest request",0x148,
             ()=>HostSectorInitializationChecks.InterestWireExample(RepositoryFiles.Root,false),
             verify:e=>{var request=((GoldSectorInterestEvent)e).Request;Assert.AreEqual((ushort)1,request.CurrentSector);Assert.AreEqual(768u,request.FreeReferenceCount);},sender:1);
@@ -302,6 +318,19 @@ internal static class PacketCatalog
             () => Words(500, 182808, 135052, 0, 2582, 104, 0x3FB33333, 1114353424),
             verify: e => { var attack = (GoldCreatureAttackEvent)e; Assert.IsFalse(attack.IsBow);
                 Assert.AreEqual(104u, attack.Motion); Assert.AreEqual(1.4f, attack.Speed); }, owns: true);
+        Add<GoldCreatureAttackEvent>("owned player melee send", 0x17C,
+            () => GoldCombatCodec.CreateOwnedMelee(2, new(-126, 135586, 1, 2581), 104, 1.55f,
+                BitConverter.SingleToUInt32Bits(213.5f)).Payload,
+            verify: e =>
+            {
+                var attack = (GoldCreatureAttackEvent)e;
+                CollectionAssert.AreEqual(Words(2, unchecked((uint)-126), 135586, 1, 2581, 104,
+                    BitConverter.SingleToUInt32Bits(1.55f), BitConverter.SingleToUInt32Bits(213.5f)), attack.Message.Payload);
+            }, sender: 2, owns: true);
+        Add<GoldCreatureDamageEvent>("ordinary player melee contact", 0x17A,
+            () => GoldCombatCodec.CreateMeleeDamage(2, 500, 35, 101).Payload,
+            verify: e => CollectionAssert.AreEqual(Words(500, 35, 101, 2, 0, 0), e.Message.Payload),
+            sender: 2, owns: true);
         Add<GoldCreatureDamageEvent>("numeric impact consumer", 0x17A, () => Words(500, 0xFFFF000C, 1, 2, 1, 0x12345678),
             verify: e => { var hit = (GoldCreatureDamageEvent)e; Assert.AreEqual((ushort)12, hit.Damage); Assert.AreEqual(0x12345678u, hit.ImpactEffectData); }, owns: true);
         Add<GoldCreatureDamageEvent>("fire hit flash creation", 0x17A, () => Words(500, 12, 0, 2, 1, 0xABCD0002),
@@ -686,6 +715,12 @@ internal static class PacketCatalog
         Add<GoldTriggerPatchEvent>("native initial-sector normalized trigger patch producer",0x1CE,
             () => HostSectorInitializationChecks.WireExample(RepositoryFiles.Root,0x1CE).Payload,PayloadRule.RetainedSuffix,
             e => { var patch=(GoldTriggerPatchEvent)e; Assert.AreEqual(1,patch.ActiveCount); Assert.AreEqual(3378,patch.Cells[0].X); });
+        Add<GoldWorldTriggerEvent>("native region initialization trigger", 0x1AE,
+            () => HostSectorInitializationChecks.RegionTriggerWireExample(RepositoryFiles.Root, 0), PayloadRule.RetainedSuffix,
+            e => { var trigger = (GoldWorldTriggerEvent)e; Assert.AreEqual("Trgnogo1603", trigger.Name); });
+        Add<GoldTriggerPatchEvent>("native trigger patch outside the initializing region's loaded neighborhood", 0x1CE,
+            () => HostSectorInitializationChecks.RegionTriggerWireExample(RepositoryFiles.Root, 1), PayloadRule.RetainedSuffix,
+            e => { var patch = (GoldTriggerPatchEvent)e; Assert.AreEqual(new GoldTriggerPatchCell(2982, 2137, 0), patch.Cells[0]); });
         Add<GoldWorldTriggerEvent>("native participant Init closed trigger", 0x1AE,
             () => Convert.FromHexString("AD100000810000000000000054726737343000"), PayloadRule.RetainedSuffix,
             e =>
@@ -703,6 +738,16 @@ internal static class PacketCatalog
                 Assert.AreEqual(4270u, patch.TriggerReference);
                 Assert.AreEqual(2, patch.ActiveCount);
                 Assert.AreEqual(new GoldTriggerPatchCell(3222, 2590, 0), patch.Cells[1]);
+            }, sender: 2);
+        Add<GoldTriggerPatchEvent>("native eastward participant Init trigger 782 patch", 0x1CE,
+            () => GoldTriggerPatchCodec.CreateNormalized(2, 4270, [new(3475, 2568, 0), new(3475, 2569, 0)]).Payload,
+            PayloadRule.Structured, e =>
+            {
+                var patch = (GoldTriggerPatchEvent)e;
+                Assert.AreEqual(4270u, patch.TriggerReference);
+                Assert.AreEqual(2, patch.ActiveCount);
+                Assert.AreEqual(new GoldTriggerPatchCell(3475, 2568, 0), patch.Cells[0]);
+                Assert.AreEqual(new GoldTriggerPatchCell(3475, 2569, 0), patch.Cells[1]);
             }, sender: 2);
         foreach (var op in new ushort[] { 0x019, 0x01a })
             Add<GoldSessionLockEvent>("session lock notification", op, () => [], PayloadRule.RetainedSuffix,
@@ -824,6 +869,16 @@ internal static class PacketCatalog
                 Assert.AreEqual(1712u, item.BaseState.ObjectType);
                 Assert.IsTrue(item.ItemState!.HasWeaponExtension);
             }, sender: 2, shorter: [49, 50, 51, 52, 129, 130, 131, 132, 273, 274, 275, 276]);
+        Add<GoldObjectEvent>("native participant transition unarmed Init NPC", 0x16F,
+            () => HostSectorInitializationChecks.ParticipantTransitionNpcWire(RepositoryFiles.Root), PayloadRule.Structured,
+            verify: e =>
+            {
+                var actor = (GoldObjectEvent)e;
+                Assert.AreEqual((byte)2, actor.BaseState.Owner);
+                Assert.AreEqual((ushort)2583, actor.BaseState.Sector);
+                Assert.AreEqual(577u, actor.BaseState.ObjectType);
+                Assert.AreEqual(0x400000u, actor.BaseState.Flags);
+            }, sender: 2, shorter: [65, 66, 67, 68, 145, 146, 147, 148, 469, 470, 471, 472]);
         Add<GoldObjectEvent>("native complete startup special level NPC", 0x16F, () => StartupSpecialLevelChecks.WireExample(RepositoryFiles.Root), PayloadRule.Structured,
             verify: e => { var value=(GoldObjectEvent)e; Assert.AreEqual(355u,value.BaseState.ObjectType);
                 Assert.AreEqual(0x80000u,value.CreatureState!.Word1F4 & 0x80000u); },

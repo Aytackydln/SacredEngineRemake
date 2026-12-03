@@ -56,6 +56,9 @@ public sealed class WorldCollisionResolver(
         return ResolveMovement(start, intendedEnd, IsFlightBlockedFromCache);
     }
 
+    public bool HasClearFlightPath(Vector2 start, Vector2 end) =>
+        !TryFindFirstHit(start, end - start, IsFlightBlockedFromCache, out _);
+
     private Vector2 ResolveMovement(
         Vector2 start,
         Vector2 intendedEnd,

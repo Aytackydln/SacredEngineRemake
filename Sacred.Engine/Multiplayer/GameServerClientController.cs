@@ -6,6 +6,7 @@ using System.Net;
 using System.Threading.Tasks;
 using Sacred.Core.Pax.Hero;
 using Sacred.Core.World;
+using Sacred.GameplayHost.Networking;
 using Sacred.GameplayHost.World;
 using Sacred.Network.Admission;
 using Sacred.Network.Connection;
@@ -125,6 +126,11 @@ internal sealed partial class GameServerClientController : IDisposable
         return _sectorInterest.Request(sector);
     }
 
+    internal void TrackParticipantSectorDeparture(WorldParticipantSectorExecutor executor)
+    {
+        if (_sectorInterest is { } interest) interest.ParticipantDeparture = executor.Depart;
+    }
+
     public Task SendPeerReadyAsync()
     {
         if (IsMinimalHostApproved)
@@ -169,6 +175,7 @@ internal sealed partial class GameServerClientController : IDisposable
             throw new InvalidOperationException("Movement requires an active hero still owned by this participant.");
         if (hero.Creature?.IsSleeping == true)
             throw new InvalidOperationException("Movement waits for the native wake state.");
+        if (IsMinimalHostApproved) return _hostSession!.SendApprovedOwnedMovementAsync(message);
         return _connection!.SendAsync(message).AsTask();
     }
 

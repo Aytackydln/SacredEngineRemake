@@ -1,6 +1,7 @@
 using System;
 using Sacred.Core.Pak.Creature;
 using Sacred.Engine.Assets;
+using Sacred.GameplayHost.World;
 using Sacred.Granny.Animation;
 using Sacred.Granny.Assets;
 using Sacred.Granny.Meshes;
@@ -35,6 +36,7 @@ internal sealed class CharacterAnimationState
     private float _blendSourceTime, _blendSourceSpeed, _blendElapsed, _blendDuration;
     private GrnPoseTimeMode _blendSourceMode;
     private float _idleSpeed = 1;
+    private float _attackSpeed = 1;
     private bool _deferEquipmentEffects;
     private bool _initialEquipmentPosePending;
     private readonly CharacterAnimationOverlay _hitReaction = new();
@@ -149,6 +151,19 @@ internal sealed class CharacterAnimationState
     }
 
     public CharacterAnimationStateId CurrentState { get; private set; }
+    public bool AttackContactReached { get; private set; }
+    public bool RangedAttack { get; set; }
+    public GrnAnimationClip AttackClip => _animations.Attack;
+    public float AttackContactTime
+    {
+        get
+        {
+            var tail = _animations.Attack.BowReleaseTailFraction;
+            var progress = RangedAttack ? GameplayBowRelease.Progress(tail) :
+                MathF.Max(0, 1 - (tail > 0 ? tail : .5f));
+            return _animations.Attack.DurationSeconds * progress;
+        }
+    }
 
     private readonly Mesh _fallbackMesh;
     public Mesh Mesh => _animatedMesh?.Mesh ?? _fallbackMesh;
@@ -182,7 +197,19 @@ internal sealed class CharacterAnimationState
             SetState(state);
     }
 
-    public void PlayAttack() => SetState(CharacterAnimationStateId.Attack, restart: true);
+    public void PlayAttack()
+    {
+        AttackContactReached = false;
+        _attackSpeed = 1;
+        SetState(CharacterAnimationStateId.Attack, restart: true);
+    }
+
+    public void PlayAttack(float rate)
+    {
+        AttackContactReached = false;
+        _attackSpeed = rate * _animations.Attack.PlaybackSpeedMultiplier;
+        SetState(CharacterAnimationStateId.Attack, restart: true);
+    }
 
     public void StopAction()
     {
@@ -203,6 +230,8 @@ internal sealed class CharacterAnimationState
                 ? deltaSeconds * _idleSpeed * AnimationFor(CurrentState).PlaybackSpeedMultiplier
             : (CurrentState is CharacterAnimationStateId.Walk or CharacterAnimationStateId.Run)
             ? deltaSeconds * MathF.Max(0.0f, locomotionPlaybackSpeed) * AnimationFor(CurrentState).PlaybackSpeedMultiplier
+            : CurrentState == CharacterAnimationStateId.Attack
+            ? deltaSeconds * _attackSpeed
             : deltaSeconds;
         if (_blendSource is not null)
         {
@@ -210,10 +239,13 @@ internal sealed class CharacterAnimationState
             if (_blendElapsed >= _blendDuration) _blendSource = null;
         }
         _stateTimeSeconds += animationDelta;
-        if (_npcAnimation is null && CurrentState == CharacterAnimationStateId.Attack &&
-            _stateTimeSeconds >= MathF.Max(_animations.Attack.DurationSeconds, MinimumPoseIntervalSeconds))
+        if (_npcAnimation is null && CurrentState == CharacterAnimationStateId.Attack)
         {
-            SetState(_locomotionState);
+            var duration = _animations.Attack.DurationSeconds;
+            if (_stateTimeSeconds >= AttackContactTime)
+                AttackContactReached = true;
+            if (_stateTimeSeconds >= MathF.Max(duration, MinimumPoseIntervalSeconds))
+                SetState(_locomotionState);
         }
 
         _timeSinceLastPose += deltaSeconds;

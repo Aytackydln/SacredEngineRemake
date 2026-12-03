@@ -11,11 +11,18 @@ namespace Sacred.Engine.Multiplayer;
 /// <summary>Resolves received equipment instance references through current replicated item resources.</summary>
 internal static class NetworkActorAppearance
 {
-    public static string Key(GoldReplicatedObject creature, GoldWorldReplica replicas)
+    public static string Key(GoldReplicatedObject creature, GoldWorldReplica replicas) => BuildKey(creature, replicas, includeHands: true);
+
+    public static string BodyKey(GoldReplicatedObject creature, GoldWorldReplica replicas) => BuildKey(creature, replicas, includeHands: false);
+
+    private static string BuildKey(GoldReplicatedObject creature, GoldWorldReplica replicas, bool includeHands)
     {
         var key = new StringBuilder().Append(creature.BaseState.ObjectType);
-        foreach (var reference in creature.Creature!.EquipmentReferences)
+        var references = creature.Creature!.EquipmentReferences;
+        for (var index = 0; index < references.Length; index++)
         {
+            if (!includeHands && IsHandIndex(index)) continue;
+            var reference = references[index];
             key.Append(':').Append(reference).Append('/');
             if (replicas.Objects.TryGetValue(reference, out var item) &&
                 (item.BaseState.Flags & GoldObjectLifecycleLayout.InactiveFlag) == 0 && item.Item is not null)
@@ -23,6 +30,26 @@ internal static class NetworkActorAppearance
             else key.Append(0);
         }
         return key.ToString();
+    }
+
+    public static bool IsHandIndex(int index) =>
+        index is GoldCreatureStateLayout.LeftHandEquipmentIndex or GoldCreatureStateLayout.RightHandEquipmentIndex;
+
+    public static void UpdateHands(AssetManager assets, SacredGameActor actor, GoldReplicatedObject creature, GoldWorldReplica replicas)
+    {
+        var references = creature.Creature!.EquipmentReferences;
+        var left = ResolveHand(references[GoldCreatureStateLayout.LeftHandEquipmentIndex]);
+        var rightReference = references[GoldCreatureStateLayout.RightHandEquipmentIndex];
+        var right = rightReference == references[GoldCreatureStateLayout.LeftHandEquipmentIndex] ? left : ResolveHand(rightReference);
+        actor.Inventory.SetReceivedHands(left, right);
+        actor.SetNativeMovementEquipment(actor.Inventory.EquippedItems);
+
+        SacredItemInstance? ResolveHand(uint reference) =>
+            replicas.Objects.TryGetValue(reference, out var item) &&
+            (item.BaseState.Flags & GoldObjectLifecycleLayout.InactiveFlag) == 0 && item.Item is { } values &&
+            assets.TryGetEquipmentDefinition(item.BaseState.ObjectType, out var definition) && !definition.IsAppearanceFallback
+                ? SacredItemInstance.FromNativeObjectRecords(definition, item.BaseState.ObjectType, values.ItemData, values.Records)
+                : null;
     }
 
     public static SacredGameActor Create(AssetManager assets, GoldReplicatedObject creature, GoldWorldReplica replicas)

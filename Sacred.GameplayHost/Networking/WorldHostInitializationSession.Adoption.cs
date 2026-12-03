@@ -10,6 +10,7 @@ namespace Sacred.GameplayHost.Networking;
 public sealed partial class WorldHostInitializationSession
 {
     private Action<IReadOnlyList<GoldMessage>>? _observeHostBatch;
+    public event Action<GoldSectorWork>? SectorWorkCompleted;
     private GoldMessagesReceived? _consumedHostMessages;
 
     /// <summary>Take the event reader from the graphical join controller after first-host assignment.</summary>
@@ -39,6 +40,8 @@ public sealed partial class WorldHostInitializationSession
         }
         catch { owner._stop.Dispose(); throw; }
     }
+
+    internal void ObserveCompletedSectorWork(GoldSectorWork work) => SectorWorkCompleted?.Invoke(work);
 
     private async IAsyncEnumerable<GoldConnectionEvent> ReadHostEventsAsync()
     {

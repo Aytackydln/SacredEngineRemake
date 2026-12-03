@@ -1,3 +1,4 @@
+using Sacred.Engine.Graphics.GameUi;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -8,7 +9,6 @@ using Sacred.Assets.Executable;
 using Sacred.Assets.Paks.Texture;
 using Sacred.Core.Pak.Creature;
 using Sacred.Engine.Assets;
-using Sacred.Engine.Graphics.ImGui;
 using Sacred.Engine.Scene;
 using Sacred.Engine.Scene.InGame;
 using Sacred.World.Geometry;
@@ -58,7 +58,7 @@ internal sealed class Dx12NpcOverheadPass : IDisposable
             }
         }
         if (_definitions is null || state.Camera is not { } camera || scene.EscapeMenu is { IsOpen: true }) return;
-        var draw = ImGuiNET.ImGui.GetBackgroundDrawList();
+        var draw = GameUiFrame.Current.Background;
         var unit = WorldModelPose.Scale * camera.GetViewportZoom(_graphics.OutputHeight);
         draw.PushClipRect(Vector2.Zero, new(_graphics.OutputWidth, _graphics.OutputHeight), true);
         foreach (var actor in state.Actors.Concat(state.AuthoredActors))
@@ -77,7 +77,7 @@ internal sealed class Dx12NpcOverheadPass : IDisposable
             // Gold's second pass ignores texture alpha and adds texture RGB * pulse.
             // Keep vertex alpha opaque so ImGui emits the quad; the shader emits zero alpha.
             var glowColor = 0xFF000000u | (uint)(glow * 0x010101);
-            draw.AddImage(ImGuiTextureReference.Additive(slot), head + new Vector2(-10, -40) * unit,
+            draw.AddImage(-slot, head + new Vector2(-10, -40) * unit,
                 head + new Vector2(10, -20) * unit, Vector2.Zero, Vector2.One, glowColor);
             state.DrawnIcons++;
             state.DrawnGlowLayers++;

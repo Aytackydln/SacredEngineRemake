@@ -13,10 +13,13 @@ internal sealed class NetworkCharacterUiBinding(AssetManager assets, SceneState 
 {
     private readonly GoldItemState?[] _items = new GoldItemState?[GoldCreatureStateLayout.EquipmentCount];
     private string? _appearance;
+    private string? _bodyAppearance;
+    private long _heroVersion = -1;
     private SacredGameActor? _actor;
     private GoldCreatureValuesState? _values;
     private SacredMovementSpeeds? _movement;
     private readonly NetworkQuickbarUiBinding _quickbar = new(assets, scene.Hud!);
+    private readonly NetworkBackpackUiBinding _backpack = new(assets, scene.EquipmentUi);
     public (uint Offhand, uint MainHand)? StoredHands(GoldWorldReplica world, int slot) => _quickbar.StoredHands(world, slot);
     public void SelectWeapon(GoldWorldReplica world, int slot, int previousSlot, (uint Offhand, uint MainHand) previousHands) =>
         _quickbar.SelectWeapon(world, slot, previousSlot, previousHands);
@@ -24,25 +27,36 @@ internal sealed class NetworkCharacterUiBinding(AssetManager assets, SceneState 
     public void Update(GoldWorldReplica world)
     {
         if (!world.Objects.TryGetValue(world.LocalPlayerSlot, out var hero) || hero.Creature is null) return;
+        _backpack.Update(world);
         var key = NetworkActorAppearance.Key(hero, world);
-        var changed = key != _appearance;
+        var bodyKey = NetworkActorAppearance.BodyKey(hero, world);
+        var rebuild = _actor is null || hero.InstanceVersion != _heroVersion || bodyKey != _bodyAppearance;
+        var changed = false;
         var references = hero.Creature.EquipmentReferences;
         for (var index = 0; index < references.Length; index++)
         {
             var item = world.Objects.TryGetValue(references[index], out var equipment) ? equipment.Item : null;
-            changed |= !ReferenceEquals(item, _items[index]);
+            if (!ReferenceEquals(item, _items[index]))
+            {
+                changed = true;
+                rebuild |= !NetworkActorAppearance.IsHandIndex(index);
+            }
             _items[index] = item;
         }
-        if (changed)
+        if (rebuild)
         {
             _actor = NetworkActorAppearance.Create(assets, hero, world);
-            _appearance = key;
+            _bodyAppearance = bodyKey;
+            _heroVersion = hero.InstanceVersion;
             _values = null;
             scene.EquipmentUi.Bind(_actor);
             scene.Portraits.BindPlayer(_actor);
             scene.Hud!.Visible = true;
             EngineLog.WriteLine($"Network character UI bound: ref {world.LocalPlayerSlot}; {_actor.EquipmentSlots.Count(slot => slot.Instance is not null)} received equipment instances; portrait and quick slots share the local actor.");
         }
+        else if (changed || key != _appearance)
+            NetworkActorAppearance.UpdateHands(assets, _actor!, hero, world);
+        _appearance = key;
         if (_actor is not null && hero.Values is { } values && !ReferenceEquals(_values, values))
         {
             if (values.Level != 0)
@@ -51,13 +65,21 @@ internal sealed class NetworkCharacterUiBinding(AssetManager assets, SceneState 
                 _actor.Progression.ImportNativeProgression(values.Level, values.Experience, values.Gold, values.RemainingSkillPoints,
                     values.Block1C, values.Block24, values.Block2C, values.Byte58);
             }
-            if (values.MaximumHitPoints > 0)
-                _actor.Character.Health.SetHitPoints(Math.Clamp(values.CurrentHitPoints, 0, values.MaximumHitPoints), values.MaximumHitPoints);
             _values = values;
         }
         if (_actor is not null)
         {
+            if (hero.Values is { MaximumHitPoints: > 0 } healthValues)
+            {
+                var maximum = healthValues.MaximumHitPoints;
+                var current = Math.Clamp(hero.CurrentHitPoints ?? healthValues.CurrentHitPoints, 0, maximum);
+                var health = _actor.Character.Health;
+                if (health.CurrentHitPoints != current || health.MaximumHitPoints != maximum)
+                    health.SetHitPoints(current, maximum);
+            }
             _actor.SetMovementRuntime(hero.Creature.AnimationSpeedMultiplier, hero.BaseState.Flags, hero.Values?.Word148 ?? 0, hero.Creature.BehaviorFlags);
+            if (scene.EquipmentUi.IsOpen)
+                scene.EquipmentUi.ReportedAttackSpeedPercent = NetworkAttackSpeed.ResolveSheet(assets, world, hero, _actor);
             if (_actor.Movement is { } movement && _movement != movement)
             {
                 _movement = movement;

@@ -62,6 +62,8 @@ public readonly struct CreatureDemoRecordLayout
 public readonly struct CreatureGoldRecordLayout
 {
     public const int Size = 86;
+    /// <summary>Gold 0x5409A6 skips the ordinary corpse path for this template flag.</summary>
+    public const ushort ImmediateDeathEffectFlag = 0x20;
     [FieldOffset(0)] public readonly uint ItemType;
     [FieldOffset(4)] public readonly SacredCreatureClass Class;
     [FieldOffset(5)] public readonly byte HorseClass;

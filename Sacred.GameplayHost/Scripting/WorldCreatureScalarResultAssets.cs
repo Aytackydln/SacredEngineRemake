@@ -2,6 +2,8 @@ using Sacred.Assets.Executable;
 using Sacred.Assets.GameBin.Balance;
 using Sacred.Core.GameBin.Balance;
 using Sacred.Core.Pak.Creature;
+using Sacred.Core.Pak.Items;
+using Sacred.Core.Runtime;
 
 namespace Sacred.GameplayHost.Scripting;
 
@@ -18,10 +20,20 @@ public sealed class WorldCreatureScalarResultAssets
     private readonly SacredCreatureSkillBalanceLayout _skills;
     private readonly SacredCreatureEquipmentLevelBalanceLayout _equipmentLevels;
     private readonly SacredCreatureBalance _health;
+    private readonly Lazy<SacredCreatureLevelDefinitions> _levelDefinitions;
+    private readonly Lazy<SacredCreatureLevelBalance> _levels;
+    private readonly Lazy<SacredCreatureAutomaticLevelDefinitions?> _automaticLevels;
 
     private WorldCreatureScalarResultAssets(byte[] image, byte[] balance)
     {
         _healthFactors = new(() => SacredCreatureHealthFactorDefinitions.Read(image));
+        _levelDefinitions = new(() => SacredCreatureLevelDefinitions.Read(image));
+        _levels = new(() => CreatureLevelBalanceBinReader.Read(balance));
+        _automaticLevels = new(() =>
+        {
+            try { return SacredCreatureAutomaticLevelDefinitions.Read(image); }
+            catch (InvalidDataException) { return null; }
+        });
         _movement = new(() => BalanceBinArchive.Parse(balance));
         StartupPrecision = SacredStartupFloatingPointDefinitions.Read(image).Precision;
         _initialization = SacredCreatureResultDefinitions.Read(image);
@@ -34,6 +46,36 @@ public sealed class WorldCreatureScalarResultAssets
     }
 
     public Sacred.Core.Runtime.SacredX87Precision StartupPrecision { get; }
+
+    public (Sacred.Core.Runtime.SacredAttackValues Fight, int Health) CalculateOrdinaryCombat(byte[] inputs,
+        SacredCreatureTemplate template, Sacred.GameplayHost.Runtime.SacredCreatureSkillContext weapon,
+        IReadOnlyList<(byte[] Values, SacredItemCategory Category, bool Merged)> equipment, uint difficulty,
+        bool specialTarget = false)
+        => WorldCreatureOrdinaryStats.Calculate(StartupPrecision, inputs, template, weapon, equipment, difficulty,
+            _combat.Profile(6), _results, _skills, _health, specialTarget
+                ? _healthFactors.Value.FactorStartup(_health.BehaviorHealthFactor ??
+                    throw new InvalidDataException("Original special-health Balance factor unavailable."),
+                    template.ItemType, difficulty, template.Class == SacredCreatureClass.Dragon)
+                : 1);
+
+    public WorldCreatureLevelSelection ResolveOfflineScriptLevel(SacredCreatureTemplate template, uint reference,
+        uint difficulty, ushort level, bool assigned, bool special)
+        => WorldCreatureLevel.Resolve(level, template, new(reference, difficulty, false, special ? 0x80000u : 0,
+            0, 0, 0, SkipDifficultyAdjustment: assigned || special,
+            TypeMaximumOverride: _levelDefinitions.Value.MaximumOverride(template.ItemType)), _levels.Value, _health);
+
+    public WorldCreatureLevelSelection? ResolveOfflineAutomaticLevel(SacredCreatureTemplate template, uint reference,
+        uint difficulty, WorldCreatureAutomaticLevelInputs inputs, Func<int> random)
+    {
+        if (StartupPrecision == SacredX87Precision.Extended || _automaticLevels.Value is not { } automatic)
+            return null;
+        var selection = WorldCreatureAutomaticLevel.Select(inputs, difficulty, false,
+            template.Class == SacredCreatureClass.Horse, _levels.Value, _health,
+            automatic.Tuning, StartupPrecision, random);
+        return WorldCreatureLevel.Resolve((ushort)selection.RequestedLevel, template,
+            new(reference, difficulty, false, 0, 0, inputs.SectorMaximum, 0, SkipDifficultyAdjustment: true,
+                TypeMaximumOverride: _levelDefinitions.Value.MaximumOverride(template.ItemType)), _levels.Value, _health);
+    }
 
     public WorldCreatureScalarResult Calculate(byte[] inputs, SacredCreatureTemplate? template,
         WorldCreatureScalarResultContext context, IReadOnlyList<WorldCreatureScalarEquipment> equipment)

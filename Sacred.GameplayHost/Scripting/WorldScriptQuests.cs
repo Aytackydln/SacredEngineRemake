@@ -50,6 +50,15 @@ public sealed class WorldScriptQuests
     }
     public IReadOnlyList<uint>? Scratch { get; private set; }
     public SacredScriptQuestDefinition Get(int index) => SacredScriptQuestDefinition.FromPayload(_rows[index]);
+    internal WorldScriptQuests Copy()
+    {
+        var records = Enumerable.Range(0, Journal.Count).SelectMany(Journal.GetRecord).ToArray();
+        return new(_rows.Select(row => SacredScriptQuestDefinition.FromPayload(row)))
+        {
+            Journal = WorldScriptQuestJournal.FromRuntime(records, Journal.GetIndices()),
+            Scratch = Scratch
+        };
+    }
     public bool IsActive(int number)
     {
         var slot = FindNumber(number);
@@ -96,7 +105,7 @@ public sealed class WorldScriptQuests
         finally { _activationPublisher = previous; }
     }
     internal int FindNumber(int number) => _rows.FindIndex(row => BinaryPrimitives.ReadInt32LittleEndian(row) == number);
-    private void Activate(int slot, Action<int> invoke)
+    internal void Activate(int slot, Action<int> invoke)
     {
         if ((uint)slot >= _rows.Count) throw new InvalidDataException("Quest activation requires an established reserved quest row.");
         var flags = Get(slot).Flags;

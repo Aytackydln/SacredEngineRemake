@@ -93,6 +93,25 @@ internal static class HostSectorInitializationChecks
             var retained=entry is GoldSectorEntryEvent server ? server.Entry.ToPayload() : ((GoldSectorInterestEvent)entry).Request.ToPayload();
             Check(retained.SequenceEqual(expected),"interest/entry values own their payload; generic event Message is borrowed");
         }
+        using (var transition = Read(root, "native-participant-transition-npcs"))
+        foreach (var row in transition.RootElement.GetProperty("cases").EnumerateArray())
+        {
+            var publications = row.GetProperty("publications");
+            var creature = (GoldObjectEvent)GoldGameEventDecoder.Decode(new(0x16F, 2, 2, 0,
+                ParticipantNpcWire(publications[0], 0x16F)));
+            Check(creature.BaseState.Owner == 2 && creature.BaseState.Sector == 2583 && creature.BaseState.Surface == 0 &&
+                creature.BaseState.Flags == 0x400000, "post-ready native Init NPC retains the admitted owner and loaded placement");
+            if (row.GetProperty("weapon").ValueKind == JsonValueKind.Null)
+                Check(publications.GetArrayLength() == 1 && creature.CreatureState!.EquipmentReferences.ToArray().All(reference => reference == 0),
+                    "unarmed Init NPC has no equipment publication");
+            else
+            {
+                var weapon = (GoldObjectEvent)GoldGameEventDecoder.Decode(new(0x16E, 2, 2, 0,
+                    ParticipantNpcWire(publications[1], 0x16E)));
+                Check(weapon.BaseState.Owner == 2 && creature.CreatureState!.EquipmentReferences.Contains(weapon.ObjectReference),
+                    "post-ready Init NPC publishes its linked weapon second");
+            }
+        }
         using (var doors = Read(root, "native-participant-entered-doors"))
         foreach (var row in doors.RootElement.GetProperty("cases").EnumerateArray())
         {
@@ -112,6 +131,12 @@ internal static class HostSectorInitializationChecks
         return checks + HostEnteredTraderChecks.CheckParticipant(root);
         void Check(bool condition,string reason){if(!condition)throw new Exception("Host sector init: "+reason);checks++;}
     }
+    internal static byte[] RegionTriggerWireExample(string root, int index)
+    {
+        using var report = Read(root, "native-region-init-triggers");
+        return Bytes(report.RootElement.GetProperty("publications")[index], "payload_hex");
+    }
+
     internal static GoldMessage WireExample(string root, ushort opcode)
     {
         using var proof=Read(root,"native-host-sector-init-effects");
@@ -147,6 +172,11 @@ internal static class HostSectorInitializationChecks
     {
         using var proof = Read(root, "native-participant-sector-init-npcs");
         return ParticipantNpcWire(proof.RootElement.GetProperty("cases")[0].GetProperty("publications")[opcode == 0x16F ? 0 : 1], opcode);
+    }
+    internal static byte[] ParticipantTransitionNpcWire(string root)
+    {
+        using var proof = Read(root, "native-participant-transition-npcs");
+        return ParticipantNpcWire(proof.RootElement.GetProperty("cases")[0].GetProperty("publications")[0], 0x16F);
     }
     private static byte[] ParticipantNpcWire(JsonElement row, ushort opcode) =>
         GoldObjectStateCodec.Create(opcode, 2, Bytes(row, "payload_hex")).Payload;

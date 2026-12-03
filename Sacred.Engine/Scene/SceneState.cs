@@ -22,12 +22,14 @@ public sealed class SceneState
     public CombatTextSceneState CombatText { get; } = new();
     internal IReadOnlyList<AllyHudEntry> Allies { get; set; } = [];
     public BottomHudState? Hud { get; set; }
+    internal Vector2? MainQuestDirection { get; set; }
     public EquipmentUiState EquipmentUi { get; } = new();
     public ActorPortraitPanelState Portraits { get; } = new();
     public EscapeMenuState? EscapeMenu { get; set; }
     private readonly List<SceneModel> _models = new(capacity: 32);
     private IReadOnlyList<SceneModel> _worldModels = Array.Empty<SceneModel>();
     private IReadOnlyList<SceneModel> _replicatedModels = Array.Empty<SceneModel>();
+    private IReadOnlyList<SceneModel> _combatProjectileModels = Array.Empty<SceneModel>();
 
     public bool GpuParticlesEnabled { get; set; }
     public IReadOnlyList<TerrainStaticSprite> FootprintSprites { get; set; } = Array.Empty<TerrainStaticSprite>();
@@ -57,6 +59,7 @@ public sealed class SceneState
     public void ClearModels()
     {
         _worldModels = Array.Empty<SceneModel>(); _replicatedModels = Array.Empty<SceneModel>();
+        _combatProjectileModels = Array.Empty<SceneModel>();
         _models.Clear();
         ModelSetRevision++;
     }
@@ -91,10 +94,13 @@ public sealed class SceneState
     public void SetWorldModels(IReadOnlyList<SceneModel> models)
     {
         _worldModels = models;
-        if (_replicatedModels.Count != 0)
+        if (_replicatedModels.Count != 0 || _combatProjectileModels.Count != 0)
         {
-            var combined = new List<SceneModel>(models.Count + _replicatedModels.Count);
-            combined.AddRange(models); combined.AddRange(_replicatedModels); models = combined;
+            var combined = new List<SceneModel>(models.Count + _replicatedModels.Count + _combatProjectileModels.Count);
+            combined.AddRange(models);
+            combined.AddRange(_replicatedModels);
+            combined.AddRange(_combatProjectileModels);
+            models = combined;
         }
         if (_models.Count == 0)
             throw new InvalidOperationException("World models require the player model to be initialized first.");
@@ -128,6 +134,12 @@ public sealed class SceneState
         _replicatedModels = models;
         SetWorldModels(_worldModels);
     }
+
+    internal void SetCombatProjectileModels(IReadOnlyList<SceneModel> models)
+    {
+        _combatProjectileModels = models;
+        SetWorldModels(_worldModels);
+    }
 }
 
 public sealed class IndoorSceneState
@@ -143,6 +155,7 @@ public sealed class MinimapOverlayState
     public bool IsVisible { get => _inputVisible || CheatVisible; internal set => _inputVisible = value; }
     public string DifficultyDisplayName { get; set; } = string.Empty;
     public string RegionDisplayName { get; set; } = string.Empty;
+    internal Vector2? PlayerPosition { get; set; }
 }
 
 public sealed class SceneDebugState

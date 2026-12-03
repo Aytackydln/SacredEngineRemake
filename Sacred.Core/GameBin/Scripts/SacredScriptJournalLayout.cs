@@ -10,6 +10,9 @@ public readonly struct SacredScriptJournalLayout
     public const int SerializedSize = 372;
     public const int KindOffset = 0;
     public const int StateOffset = 4;
+    public const uint InProgressState = 2;
+    public const uint SucceededState = 100;
+    public const uint FailedState = 101;
     public const int QuestNumberOffset = 8;
     public const int RuntimeFlagsOffset = 12;
     public const int RuntimeFlagsSize = 4;
@@ -34,8 +37,8 @@ public readonly struct SacredScriptJournalLayout
     public const int TitleResourceOffset = 36;
     public const int TextResourcesOffset = 40;
     public const int TextResourceCount = 10;
-    /// <summary>Quest entry carries this word from the local player's previous
-    /// main journal index, including when appending an other-quest entry.</summary>
+    /// <summary>SetQuestInfo stores the last integer here (Gold 0x4A6F83).
+    /// Quest entry carries the word from the local player's previous main journal.</summary>
     public const int Native16CWordOffset = 364;
     [FieldOffset(KindOffset)] public readonly uint Kind;
     [FieldOffset(StateOffset)] public readonly uint State;

@@ -7,6 +7,7 @@ using Sacred.Core.World;
 using Sacred.GameplayHost.Scripting;
 using Sacred.GameplayHost.World;
 using Sacred.Network.Gameplay;
+using Sacred.Network.Protocol;
 using Sacred.Particles;
 using Sacred.World.Networking;
 
@@ -33,13 +34,19 @@ public sealed class WorldParticipantSectorExecutor
     private WorldParticipantCreatureRequest? _pendingCreature;
     private readonly SacredRegionDefinitions? _regions;
     private readonly SacredRandomSequence _random = new(unchecked((uint)Environment.TickCount));
-    private readonly WorldParticipantPopulationCommand _populationCommand;
+    private readonly WorldSectorPopulationCommand _populationCommand;
+    private uint _populationMilliseconds;
+    private CancellationToken _populationToken;
+    private readonly Sacred.Assets.GameBin.Balance.SacredPopulationBalance? _populationBalance;
     private readonly WorldParticipantSectorTriggers _triggers;
+    private readonly Queue<(bool Creature, int Count)> _initialEffects = [];
+    private (bool Creature, int Count) _stagedBatch;
     /// <summary>Gold defaults to 2 when absent; Engine supplies the actual first-contact connection setting.</summary>
     public uint NetworkSpeedSettings { get; init; } = 2;
     public uint RandomSeed { init => _random.Reset(value); }
     public SacredParticleQuality ParticleQuality { get; set; } = SacredParticleQuality.High;
     public GoldPlayerStatisticsState? InitialCharacterStatistics { get; init; }
+    public SacredActorValuesLayout? InitialHeroFitValues { get; init; }
     public int SkippedCreatureEntries { get; private set; }
     public Func<GoldSectorWork, bool>? ApplySectorPatches { get; set; }
     private WorldParticipantAmbientPopulation? _population;
@@ -50,11 +57,19 @@ public sealed class WorldParticipantSectorExecutor
         if(_population is not null) return;
         _population=new(assets,references,_replicas,_index,_random,world,transport);
         if (InitialCharacterStatistics is { } statistics)
-            _initCreatures = new(assets, _index, references, _random, world, _population, statistics, _log);
+        {
+            _initCreatures = new(assets, _index, references, _random, world, _population, statistics, _log)
+            { EquipmentFit = InitialHeroFitValues is { } fit ? new(world.Replicas, fit) : null };
+            if (_populationBalance is { } balance)
+            {
+                _populationCommand.UsePerformanceClock(() => _populationMilliseconds);
+                _populationCommand.Fill = (context, _, input, weights) => _initCreatures.Fill(context, input, weights, balance, _populationToken);
+            }
+        }
         PopulateSector=_population.Execute;
         _entry.HasCallbackEffects = () => _population.EnteredEffects.Count > 0;
         _entry.CallbackPublicationsComplete = () => _population.Publications.IsComplete;
-        _entry.CanRunCallback = sector => _initCreatures?.CanRunEnteredCallback(_context, sector) != false;
+        _entry.CanRunCallback = sector => _initCreatures?.CanRunEnteredCallback(_context, sector, _populationCommand, NetworkSpeedSettings) != false;
     }
     public WorldParticipantSectorExecutor(GoldWorldReplica replicas, SacredSectorIndex index,
         WorldCampaignScripts scripts, Action<string> log)
@@ -67,21 +82,23 @@ public sealed class WorldParticipantSectorExecutor
         if (replicas.LocalPlayerSlot == 0) throw new InvalidOperationException("Sector execution requires a seeded participant session.");
         (_replicas, _index, _log, _session) = (replicas, index, log, replicas.SessionVersion);
         _regions = scripts.Regions;
+        _populationBalance = scripts.PopulationBalance;
         _populationCommand = new(scripts.PopulationDefinitions, scripts.PopulationBalance);
         _grid = index.CreateGrid();
         // Received host definitions override the original DefPos baseline. A native zero-count
         // bank preserves existing definitions; startup itself is not rerun here.
-        _triggers = new(replicas);
+        _triggers = new(replicas) { Staged = () => StageInitialEffect(creature: false) };
         _context = new(new(), scripts.Functions, scripts.FunctionCode, true, _random.Next)
         {
             BeforeCommand = RequireSupportedEffect,
             LocalPlayerSlot = replicas.LocalPlayerSlot,
             HasActiveHero = true,
             WorldTriggers = _triggers,
+            EquipmentPools = scripts.EquipmentPoolArchive is { } pools ? new(pools) : new(),
             QueueSectorTriggerPatch = _triggers.StagePatch
         };
         replicas.WorldBanks.Functions.Configure(scripts.Vectors.Span);
-        replicas.WorldBanks.Definitions.Configure(WorldScriptDefinitions.Read(File.ReadAllBytes(scripts.Files.DefPosPath))
+        replicas.WorldBanks.Definitions.Configure(WorldScriptDefinitions.Read(scripts.Program.Definitions.Span)
             .Records.Select(row => SacredScriptDefinition.FromPayload(row.ToPayload())));
         _callbacks = new(_context, new(_context, ExecuteWorldCommand));
         _entry = new(_context, _callbacks, _regions, log);
@@ -95,9 +112,28 @@ public sealed class WorldParticipantSectorExecutor
     public WorldParticipantRegionRequirement? PendingRegion => IsCurrentSession ? _pendingRegion ?? _entry.PendingRegion : null;
     public WorldParticipantSectorPopulation? PendingPopulation => IsCurrentSession ? _entry.PendingPopulation : null;
     public Func<WorldParticipantSectorPopulation, bool>? PopulateSector { get => _entry.PopulateSector; set => _entry.PopulateSector = value; }
-    public void CompleteInitialAdmission() => _initCreatures = null;
+    public void AdvanceGameplay(float deltaSeconds) => _initCreatures?.AdvanceGameplay(deltaSeconds);
     public string Status { get; private set; } = "waiting for native sector work";
     public bool IsCurrentSession => _session == _replicas.SessionVersion && _replicas.LocalPlayerSlot != 0;
+
+    public IReadOnlyList<GoldMessage> Depart(GoldSectorInterestRequest request)
+    {
+        if (!IsCurrentSession || _population is null) return [];
+        var releases = new List<GoldMessage>();
+        for (var index = 0; index < GoldSectorInterestLayout.SlotCount; index++)
+        {
+            var sector = request.GetLeftSector(index);
+            if (sector == 0) continue;
+            var local = (_initCreatures?.EnteredObjects ?? []).Concat(_population.EnteredEffects.Entered);
+            var departure = WorldSectorDeparture.Prepare(_replicas, sector, local);
+            _initCreatures?.RetireEntered(_context, sector);
+            _population.EnteredEffects.Retire(sector);
+            GoldGameDispatcher.Dispatch(departure.LocalRemovals, _replicas.Apply);
+            releases.AddRange(departure.Releases);
+            if (departure.Releases.Count > 0) _log($"Sector departure: sector {sector}, released {departure.Releases.Count} objects.");
+        }
+        return releases;
+    }
 
     public void Update(CancellationToken cancellationToken = default)
     {
@@ -108,6 +144,8 @@ public sealed class WorldParticipantSectorExecutor
             _initializationFailure = null;
             _pendingCreature = null;
             _pendingRegion = null;
+            _initialEffects.Clear();
+            _stagedBatch = default;
             _entry.Clear();
             Status = "session ended";
             return;
@@ -171,18 +209,21 @@ public sealed class WorldParticipantSectorExecutor
                     // Native already publishes earlier SetTrigger/Patch effects before reaching a later instruction.
                     _initializationFailure = error;
                 }
+                if (_stagedBatch.Count != 0) _initialEffects.Enqueue(_stagedBatch);
+                _stagedBatch = default;
                 _initialized = true;
             }
-            if (_initialized && _population is not null && !_triggers.Complete(_population.Publications))
+            while (_initialEffects.TryPeek(out var effect))
             {
-                Status = $"sector {source.Id} waiting for trigger grants, publication or terrain patches";
-                return;
-            }
-            if (_initialized && _initCreatures is not null &&
-                !_initCreatures.Complete(_context, sector, queue.Runtime.Flags.GetValueOrDefault(work.Entry.Sector)))
-            {
-                Status = $"sector {source.Id} waiting for Init NPC grants or publication";
-                return;
+                var complete = effect.Creature
+                    ? _initCreatures!.CompleteBatch(_context, sector, queue.Runtime.Flags.GetValueOrDefault(work.Entry.Sector), effect.Count)
+                    : _triggers.CompleteBatch(_population!.Publications, effect.Count);
+                if (!complete)
+                {
+                    Status = $"sector {source.Id} waiting for ordered Init grants, publication or terrain patches";
+                    return;
+                }
+                _initialEffects.Dequeue();
             }
             if (_initializationFailure is { } initializationFailure) throw initializationFailure;
             if (work.ExecuteScripts)
@@ -226,6 +267,8 @@ public sealed class WorldParticipantSectorExecutor
     {
         _context.CurrentSectorRuntimeFlags = _replicas.SectorWork.Runtime.Flags.GetValueOrDefault(work.Entry.Sector);
         _context.LocalNetworkSpeedSettings = NetworkSpeedSettings;
+        _populationMilliseconds = WorldSectorPopulationCommand.ReadPerformanceClock();
+        _populationToken = cancellationToken;
         try { return _entry.TryExecute(work, sector, bank, cancellationToken); }
         finally
         {
@@ -239,11 +282,7 @@ public sealed class WorldParticipantSectorExecutor
         if (command.Opcode == SacredScriptPopulation.Opcode) return;
         if (_population is not null && _context.IsInitializingSector &&
             command.Opcode is SacredScriptTriggerOpcodes.SetTrigger or SacredScriptTriggerOpcodes.TriggerPatch)
-        {
-            if (_initCreatures?.HasPending == true)
-                throw new NotSupportedException("Interleaved Init NPCs and triggers require their native publication order.");
             return;
-        }
         if (command.Opcode == SacredScriptCommandHeaderLayout.CreateObjectOpcode && _population is not null) return;
         if (command.Opcode == SacredScriptCreateCreature.Opcode)
         {
@@ -292,6 +331,7 @@ public sealed class WorldParticipantSectorExecutor
         if (command.Opcode == SacredScriptCreateCreature.Opcode && context.IsInitializingSector && _initCreatures is not null)
         {
             _initCreatures.Stage(context, command);
+            StageInitialEffect(creature: true);
             return true;
         }
         if (command.Opcode == SacredScriptCreateCreature.Opcode && context.IsEnteringSector &&
@@ -303,12 +343,23 @@ public sealed class WorldParticipantSectorExecutor
         if (command.Opcode == SacredScriptCreateCreature.Opcode) return _pendingCreature is null;
         if (command.Opcode == SacredScriptCommandHeaderLayout.CreateObjectOpcode && _population is not null)
         {
-            if (_initCreatures?.TryCreateEnteredDoor(context, command) != true)
+            if (_initCreatures?.TryCreateEnteredDoor(context, command) != true &&
+                _initCreatures?.TryCreateFixedEnteredEffect(context, command) != true)
                 _population.EnteredEffects.Stage(context, command, ParticleQuality);
             return true;
         }
         if (command.Opcode != SacredScriptPopulation.Opcode) return false;
         _populationCommand.Execute(context, command, NetworkSpeedSettings);
         return true;
+    }
+
+    private void StageInitialEffect(bool creature)
+    {
+        if (_stagedBatch.Count != 0 && _stagedBatch.Creature != creature)
+        {
+            _initialEffects.Enqueue(_stagedBatch);
+            _stagedBatch = default;
+        }
+        _stagedBatch = (creature, _stagedBatch.Count + 1);
     }
 }

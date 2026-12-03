@@ -1,8 +1,10 @@
 using System;
+using System.Collections.Generic;
 using System.Threading.Tasks;
 using Sacred.Core.World;
 using Sacred.Network.Connection;
 using Sacred.Network.Gameplay;
+using Sacred.Network.Protocol;
 
 namespace Sacred.Engine.Multiplayer;
 
@@ -19,6 +21,7 @@ internal sealed class GameServerSectorInterest
     private ushort _desired;
     private ushort _observedHero;
     public Func<GoldSectorInterestRequest, Task>? SendHostRequest { private get; init; }
+    internal Func<GoldSectorInterestRequest, IReadOnlyList<GoldMessage>>? ParticipantDeparture { private get; set; }
     public string Status { get; private set; } = "not requested";
 
     public GameServerSectorInterest(GoldGameConnection connection, GoldWorldReplica replicas,
@@ -76,11 +79,19 @@ internal sealed class GameServerSectorInterest
         if (_desired == 0 || _desired == _replicas.SectorInterest.Center) return;
         var request = GoldSectorInterestPlanner.Create(_index, _desired, _replicas.SectorInterest.Center, _freeReferences());
         _replicas.BeginSectorInterest(request);
-        _send = SendHostRequest is { } sendHostRequest ? sendHostRequest(request) :
-            _connection.SendAsync(request.CreateMessage(_replicas.LocalPlayerSlot)).AsTask();
+        _send = SendHostRequest is { } sendHostRequest ? sendHostRequest(request) : SendParticipantAsync(request);
         _waiting = true;
         Status = $"sector interest {_desired}, previous {request.PreviousSector}; sending";
         EngineLog.WriteLine($"Network interest: {Status}.");
+    }
+
+    private async Task SendParticipantAsync(GoldSectorInterestRequest request)
+    {
+        var send = _connection.SendAsync(request.CreateMessage(_replicas.LocalPlayerSlot));
+        var releases = ParticipantDeparture?.Invoke(request);
+        await send.ConfigureAwait(false);
+        if (releases is null) return;
+        foreach (var release in releases) await _connection.SendAsync(release).ConfigureAwait(false);
     }
 
     public void ObserveCompletion() => _ = _send?.ContinueWith(task => { _ = task.Exception; },

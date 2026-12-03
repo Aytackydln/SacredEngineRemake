@@ -1,13 +1,11 @@
 using Sacred.GameplayHost.Scripting;
-using Sacred.GameplayHost.World;
 using Sacred.Network.Connection;
 using Sacred.Network.Gameplay;
 
 namespace Sacred.GameplayHost.Networking;
 
-/// <summary>626227..626282 after completed 4939F0: actual weather ENTERSECTOR
-/// effect, reasserted 0x800 and 5FE930 membership activation, then the existing
-/// queue completion. No full-world upload, network actor or readiness is granted.</summary>
+/// <summary>626227..626282 after completed 4939F0: reassert the entered flag,
+/// activate sector membership and complete the ordered world instruction.</summary>
 public sealed class WorldHostSectorCompletion
 {
     private readonly GoldSectorWork _instruction;
@@ -50,21 +48,18 @@ public sealed class WorldHostSectorCompletion
                 throw new InvalidOperationException("Sector completion requires its actual entered runtime bit before reasserting it.");
             var world = session.Startup.Objects.Creatures!;
             var terrain = world.Terrain ?? throw new InvalidOperationException("Sector completion requires the actual shared terrain.");
-            // Preflight both dependencies before the notification or queue mutation.
-            if (WorldSectorEntryWeather.RequiresCreatureCreation(owner.Environment.Value))
-                throw new NotSupportedException("Sector-entry weather selector 5 requires its actual positioned creature factory before notification completes.");
             var actors = WorldCreatureSectorActivation.Prepare(first.Entry.Sector, owner.Environment.Coordinate, world.Factory, terrain.Membership, world.EquipmentFactory.Items, world.Effects?.Created);
             var activating = actors.Count(actor => !actor.Node.Active);
             linked.Token.ThrowIfCancellationRequested();
             try
             {
-                WorldSectorEntryWeather.Enter(owner.Environment.Value);
                 // OR DH,8 at 626279 reasserts 0x800, already held by this exact
                 // instruction. It introduces no new runtime flag or wire event.
                 WorldCreatureSectorActivation.Apply(world.Factory, actors, world.EquipmentFactory.Items, world.SchedulerClock);
                 hero.RequireCurrent();
                 if (!session.IsCurrent || !queue.Complete(first)) throw new InvalidOperationException("Host receipt ended before sector completion.");
                 owner.Completion = new(first, terrain.Membership.Get(first.Entry.Sector).Count) { ActivatedActors = activating };
+                session.ObserveCompletedSectorWork(queue.Work[first.Id]);
             }
             catch { context.IsInvalidated = true; connection.Stop(); throw; }
             return true;

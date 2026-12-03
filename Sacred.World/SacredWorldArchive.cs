@@ -289,6 +289,9 @@ public sealed class SacredWorldArchive : IDisposable
     public IEnumerable<StaticWorldObject> GetAuthoredObjectPresentations(Sector sector) =>
         sector.WorldObjects.Objects.Concat(GetSectorObjectPresentations(sector));
 
+    public StaticWorldObject ProjectQuestPlacement(Sector sector, WorldObjectScriptPlacement placement, int? questNumber) =>
+        CreateScriptWorldObject(placement, sector.Coord, sector.IndoorAnchors, 0) with { ScriptQuestNumber = questNumber };
+
     private static StaticWorldObject CreateScriptWorldObject(WorldObjectScriptPlacement placement, SectorCoord coord,
         IndoorAnchorLayer? indoorAnchors, int order) =>
         new StaticWorldObject(
@@ -300,7 +303,14 @@ public sealed class SacredWorldArchive : IDisposable
                     UsesTileCellPosition = placement.UsesTileCellPosition,
                     ScriptFacingDegrees = placement.FacingDegrees,
                     ScriptEquipmentTypes = placement.EquipmentTypes,
+                    ScriptCreatureLevel = placement.CreatureLevel,
+                    ScriptCreatureAssignedLevel = placement.CreatureAssignedLevel,
+                    ScriptCreatureAggression = placement.CreatureAggression,
+                    ScriptCreatureBehavior = placement.CreatureBehavior,
                     ScriptNpcOverheads = placement.NpcOverheads,
+                    ScriptName = placement.ScriptName,
+                    ScriptDeathCallback = placement.DeathCallback,
+                    ScriptUseCallback = placement.UseCallback,
                     DoorTriggerId = placement.Door?.Id,
                     IndoorAnchor = indoorAnchors?[placement.WorldX - coord.X * SectorW,
                         placement.WorldY - coord.Y * SectorH],

@@ -30,6 +30,8 @@ public sealed class ItemDescriptionAssets
         var rules = await Task.Run(() => SacredItemDescriptionDefinitions.LoadTwoHandedBases(gameDirectory)).ConfigureAwait(false);
         var socket = new UiTextureRegion(definitions[171]);
         var emblems = Enumerable.Range(414, 5).ToDictionary(selector => selector, selector => new UiTextureRegion(definitions[selector]));
+        foreach (var (selector, icon) in CombatElementIcons.Read(definitions))
+            emblems.Add(selector, icon);
         var textures = new Dictionary<string, TextureAsset>(StringComparer.OrdinalIgnoreCase);
         foreach (var name in frame.GetQuads(350, 200).Select(piece => piece.TextureName)
                      .Append(socket.TextureName).Concat(emblems.Values.Select(region => region.TextureName)).Distinct(StringComparer.OrdinalIgnoreCase))

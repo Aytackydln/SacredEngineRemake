@@ -39,19 +39,26 @@ internal sealed partial class InGameInputController
     public float PlayerMovementSpeedMultiplier { get; private set; } = 1.0f;
 
     public void NavigateTo(Vector2 target)
-    { _interaction.Cancel(); _clickToMove.NavigateTo(_camera, _collision, target, CollisionMode); }
+    { _interaction.Cancel(); OfflineCombat?.Cancel(); _clickToMove.NavigateTo(_camera, _collision, target, CollisionMode); }
 
     internal bool RequestInteraction() => _interaction.Request(Focus.Target, _indoors.SurfaceLevel, CollisionMode);
     internal bool ControllerInteractionPressed() => _gamepad.WasPressed(GamepadButtons.A);
 
     internal void CancelInteraction()
-    { _interaction.Cancel(); _clickToMove.StopMoving(); _camera.StopMoving(); }
+    { _interaction.Cancel(); OfflineCombat?.Cancel(); _clickToMove.StopMoving(); _camera.StopMoving(); }
 
     internal void SuspendGameplayInput()
     {
         CancelInteraction();
+        ClearHeldAttack();
         Focus.Clear();
         _postStairsMovementInput.BlockUntilNewInput(_input);
+    }
+
+    internal void BeginCombatAnimation()
+    {
+        CancelInteraction();
+        Focus.Clear();
     }
 
     public InGameInputController(
@@ -114,12 +121,13 @@ internal sealed partial class InGameInputController
         if (uiWantsMouse)
             _input.DiscardUiCapturedPointerEvents();
 
-        if (_mapInput.Update(deltaSeconds))
-            return;
-
         UpdateCombatInput(uiWantsMouse);
 
         var movementInput = _postStairsMovementInput.Update(_input);
+        var manual = _camera.GetManualDirection(_input, movementInput) != Vector2.Zero;
+        if (manual || uiWantsMouse || _input.IsDefendDown) OfflineCombat?.Cancel();
+        else if (movementInput.Mouse && !_input.UiWantsKeyboard) RequestOfflineCreatureAtPointer();
+        UpdateHeldAttack(uiWantsMouse, manual);
         if (CombatActive?.Invoke() == true)
         {
             movementInput = new(false, false, false);
@@ -198,12 +206,15 @@ internal sealed partial class InGameInputController
             CollisionMode,
             PlayerMovementSpeedMultiplier,
             movementInput);
+        OfflineCombat?.Projectiles?.Update(deltaSeconds, _collision, _indoors.SurfaceLevel);
+        OfflineCombat?.UpdateAttack(_collision, _clickToMove.HasRoute, CombatActionRequested);
         _interaction.Update(_indoors.SurfaceLevel);
         var surfaceLevel = _indoors.SurfaceLevel;
         var portalDestinationLevel = surfaceLevel;
         var scriptTransition = Portals?.Update(_camera, surfaceLevel, out portalDestinationLevel) == true;
         if (scriptTransition)
         {
+            ClearHeldAttack();
             _camera.DebugManualDirection = null;
             Focus.Clear();
             _interaction.Cancel();
@@ -219,6 +230,7 @@ internal sealed partial class InGameInputController
             (_stairs.Update(_camera, surfaceLevel, out destinationSurfaceLevel) ||
              _indoorStairs.Update(_camera, _scene.Indoor.ActiveGroup, out destinationSurfaceLevel)))
         {
+            ClearHeldAttack();
             _camera.DebugManualDirection = null;
             Focus.Clear();
             _interaction.Cancel();
@@ -243,7 +255,7 @@ internal sealed partial class InGameInputController
             _camera.CharacterFacingUnitVector,
             _camera.CameraSpeedUnitVector != Vector2.Zero,
             _input.IsWalkModifierDown,
-            isDefending,
+            _input.GamepadDefend || (isDefending && !_heldCtrlAttack),
             terrain,
             _camera.LocomotionAnimationSpeed,
             deltaSeconds);
@@ -279,8 +291,9 @@ internal sealed partial class InGameInputController
     }
 
     public void OnActivated() => _mapInput.OnActivated();
+    public bool UpdateMapInput(float deltaSeconds) => _mapInput.Update(deltaSeconds);
 
-    public void OnDeactivated() { _camera.DebugManualDirection = null; Focus.Clear(); _interaction.Cancel(); _mapInput.OnDeactivated(); }
+    public void OnDeactivated() { _camera.DebugManualDirection = null; Focus.Clear(); CancelInteraction(); ClearHeldAttack(); _mapInput.OnDeactivated(); }
 
     public void SetCollisionMode(CollisionCheatMode mode)
     {
@@ -298,6 +311,8 @@ internal sealed partial class InGameInputController
 
     public void Teleport(Vector2 destination)
     {
+        OfflineCombat?.Cancel();
+        ClearHeldAttack();
         _camera.DebugManualDirection = null;
         Focus.Clear();
         _interaction.Cancel();

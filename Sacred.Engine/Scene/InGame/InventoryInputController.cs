@@ -21,11 +21,17 @@ internal sealed class InventoryInputController(EquipmentUiState state, InputStat
     public void Update()
     {
         if (!ReferenceEquals(_actor, state.Actor) || _tab != state.ActiveTab)
-        { _actor = state.Actor; _tab = state.ActiveTab; _captured = false; _pressed = null; state.ItemHover.Update(null, input.MousePosition); }
+        { _actor = state.Actor; _tab = state.ActiveTab; _captured = false; _pressed = null; state.ItemHover.Update(null, default); }
         if (state.Actor is null || input.ImGuiWantsMouse || Hud is not { Visible: true })
-        { _captured = false; _pressed = null; state.ItemHover.Update(null, input.MousePosition); return; }
+        { _captured = false; _pressed = null; state.ItemHover.Update(null, default); return; }
         var size = viewport();
-        state.ItemHover.Update(HoverEquipment(input.MousePosition, size), input.MousePosition);
+        var contentPoint = InventoryTabsLayout.ToLocal(input.MousePosition, size) - InventoryTabsLayout.ContentOrigin;
+        if (state.IsOpen && state.ActiveTab == InventoryTab.Inventory && state.Backpack.HitTest(contentPoint) is { } item)
+            state.ItemHover.UpdateBackpack(item, InventoryItemHoverLayout.BackpackAnchor(state.Backpack, item, size));
+        else if (HoverEquipment(input.MousePosition, size) is { } hover &&
+            InventoryItemHoverLayout.EquipmentAnchor(state, Hud, hover, size) is { } anchor)
+            state.ItemHover.Update(hover, anchor);
+        else state.ItemHover.Update(null, default);
         if (input.PendingLeftClickPosition is { } point && Contains(point, size))
         {
             input.TryConsumeLeftClick(out _);
@@ -39,7 +45,8 @@ internal sealed class InventoryInputController(EquipmentUiState state, InputStat
                 Assign(code, slot);
             else if (_pressed is { } target && target == released)
             {
-                if (target.Tab is { } tab) state.SetTab(tab);
+                if (target.Close.HasValue) state.SetOpen(false);
+                else if (target.Tab is { } tab) state.SetTab(tab);
                 else if (target.Art is { } art)
                 {
                     var selected = state.CombatArts.Select(art);
@@ -101,13 +108,15 @@ internal sealed class InventoryInputController(EquipmentUiState state, InputStat
         if (WeaponSlot(point, size) is { } weapon) return new(WeaponSlot: weapon);
         if (QuickSlot(point, size) is { } slot) return new(QuickSlot: slot);
         if (!state.IsOpen) return null;
+        if (state.Layout?.ContainsStatsClose(point, size) == true) return new(Close: CloseControl.CharacterSheet);
+        if (InventoryTabsLayout.CloseBounds.Contains(InventoryTabsLayout.ToLocal(point, size)))
+            return new(Close: CloseControl.InventoryTabs);
         if (state.Layout?.HitTest(point, size) is { } equipment) return new(Equipment: equipment);
         if (InventoryTabsLayout.HitTestTab(point, size) is { } tab) return new(Tab: tab);
-        if (state.ActiveTab == InventoryTab.CombatArts && InventoryTabsLayout.Bounds(size).Contains(point))
+        if (state.ActiveTab == InventoryTab.CombatArts && state.Actor is { } actor && InventoryTabsLayout.Bounds(size).Contains(point))
         {
             var local = InventoryTabsLayout.ToLocal(point, size) - InventoryTabsLayout.ContentOrigin;
-            return CombatArtPanelLayout.HitTest(local, state.CombatArts.Available.Count) is { } index
-                ? new(Art: state.CombatArts.Available[index].Code) : null;
+            return CombatArtPanelLayout.HitTest(actor, local) is { } code ? new(Art: code) : null;
         }
         return null;
     }
@@ -128,6 +137,8 @@ internal sealed class InventoryInputController(EquipmentUiState state, InputStat
         EngineLog.WriteLine($"Debug input: combat art {code} assigned to combat quickslot {slot}.");
     }
 
+    private enum CloseControl { CharacterSheet, InventoryTabs }
+
     private readonly record struct Target(InventoryTab? Tab = null, int? Equipment = null, ushort? Art = null,
-        int? QuickSlot = null, int? WeaponSlot = null);
+        int? QuickSlot = null, int? WeaponSlot = null, CloseControl? Close = null);
 }

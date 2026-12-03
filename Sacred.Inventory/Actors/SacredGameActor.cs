@@ -13,10 +13,20 @@ namespace Sacred.Inventory.Actors;
 public sealed class SacredGameActor
 {
     private SacredMovementCalculator? _movement;
+    private SacredAttackSpeedCalculator? _attackSpeed;
+    private uint _attackSpeedCreatureType;
     private IReadOnlyList<SacredItemInstance>? _nativeMovementEquipment;
     private uint _objectFlags, _valueFlags, _behaviorFlags;
     private float _movementFactor = 1;
     public SacredMovementSpeeds? Movement { get; private set; }
+    public short? AttackSpeedPercent { get; private set; }
+
+    public void ConfigureAttackSpeed(SacredAttackSpeedCalculator calculator, uint creatureType)
+    {
+        _attackSpeed = calculator;
+        _attackSpeedCreatureType = creatureType;
+        AttackSpeedPercent = calculator.Calculate(this, creatureType);
+    }
     public float LocomotionPlaybackSpeed => Movement is { } movement && _movement is { } calculator
         ? calculator.AnimationPlaybackSpeed(movement.Percent, _movementFactor) : 1;
 
@@ -96,6 +106,7 @@ public sealed class SacredGameActor
             Movement = _movement.Calculate(Progression, InherentStats, _nativeMovementEquipment ?? items, _movementFactor, _objectFlags, _valueFlags, _behaviorFlags);
             TotalStats = TotalStats.WithValue(SacredActorStat.MovementSpeed, Movement.Value.Percent);
         }
+        if (_attackSpeed is { } attackSpeed) AttackSpeedPercent = attackSpeed.Calculate(this, _attackSpeedCreatureType);
         BonusSummary = SacredEquipmentStatsCalculator.Summarize(items);
         StatsChanged?.Invoke();
     }
@@ -108,6 +119,7 @@ public sealed class SacredGameActor
         var clone = new SacredGameActor(Progression.Template, EquipmentSlots.Select(slot => slot.Type)) { CharacterClass = CharacterClass };
         Progression.CopyTo(clone.Progression);
         clone._movement = _movement;
+        if (_attackSpeed is { } attackSpeed) clone.ConfigureAttackSpeed(attackSpeed, _attackSpeedCreatureType);
         clone._nativeMovementEquipment = _nativeMovementEquipment;
         clone.SetMovementRuntime(_movementFactor, _objectFlags, _valueFlags, _behaviorFlags);
         Inventory.CopyTo(clone.Inventory);

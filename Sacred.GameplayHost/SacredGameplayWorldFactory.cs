@@ -49,7 +49,8 @@ public static class SacredGameplayWorldFactory
                 WorldParticleScriptIndex.Load(Path.Combine(fullGameDirectory, "bin", "sgf.bin")),
                 WorldObjectScriptIndex.Load(
                     FindWorldObjectScriptSources(fullGameDirectory, campaign),
-                    items), portals, WorldCampaignPresentation.Create(campaign));
+                    items), portals, WorldCampaignPresentation.Create(campaign) with
+                    { Population = new(() => WorldCampaignPopulationReader.Read(campaign, fullGameDirectory)) });
             Console.WriteLine($"Campaign loaded: {campaignFiles.Name}; {campaign.Functions.Count:N0} functions, " +
                 $"{campaign.Positions.Count:N0} positions, {result.StairsMap.Links.Count:N0} stairs links.");
             wldxStream = null;
@@ -101,19 +102,13 @@ public static class SacredGameplayWorldFactory
     {
         foreach (var function in campaign.Functions)
         {
-            if (function.Deleted != 0 || function.Quest >= 0 || !function.Name.StartsWith("Sector", StringComparison.OrdinalIgnoreCase))
-                continue;
-            var suffix = function.Name.EndsWith("Enter", StringComparison.OrdinalIgnoreCase) ? 5 :
-                function.Name.EndsWith("Init", StringComparison.OrdinalIgnoreCase) ? 4 : 0;
-            if (suffix == 0 || function.Name.Length <= 6 + suffix ||
-                function.Name.AsSpan(6, function.Name.Length - 6 - suffix).ContainsAnyExceptInRange('0', '9'))
-                continue;
+            if (!WorldSectorScriptCatalog.TryRead(function, out _, out _)) continue;
             foreach (var command in ReadTopLevelCommands(campaign.FunctionCode.Slice(function.Start, function.ByteLength), function.Start))
                 yield return command;
         }
     }
 
-    private static IEnumerable<SacredScriptCommand> ReadTopLevelCommands(ReadOnlyMemory<byte> code, int offset)
+    internal static IEnumerable<SacredScriptCommand> ReadTopLevelCommands(ReadOnlyMemory<byte> code, int offset)
     {
         var depth = 0;
         foreach (var command in SacredCompiledScriptReader.Read(code))

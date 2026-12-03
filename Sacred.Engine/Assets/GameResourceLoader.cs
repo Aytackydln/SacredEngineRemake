@@ -21,6 +21,7 @@ using Sacred.Core.GameRes;
 using Sacred.Core.Pak.Items;
 using Sacred.Core.Pak.Weapon;
 using Sacred.GameplayHost;
+using Sacred.GameplayHost.Scripting;
 using Sacred.Granny.Abstractions;
 using Sacred.Granny.Loading;
 using Sacred.Inventory.Stats;
@@ -109,9 +110,14 @@ internal sealed class GameResourceLoader : IDisposable
             assets = new AssetManager(texturePak, tilesPak, items, equipment, itemSets, mixedPak, modelsPak, resources)
             {
                 CreatureTemplates = _creatures,
+                OfflineCombatResults = new(LoadOfflineCombatResults),
+                OfflineEquipmentRecords = new(() => SacredObjectTemplateArchive.Load(_gameDirectory)),
+                OrdinaryAttackBalance = new(File.ReadAllBytes(Path.Combine(_gameDirectory, "bin", "Balance.bin"))),
                 MovementCalculator = LoadMovementCalculator(equipment),
                 CastingCalculator = new SacredCastingCalculator(CastingBalanceBinReader.Load(Path.Combine(_gameDirectory, "bin", "Balance.bin"))),
                 AttackSpeedCalculator = new SacredAttackSpeedCalculator(CastingBalanceBinReader.Load(Path.Combine(_gameDirectory, "bin", "Balance.bin"))),
+                MeleeReach = SacredMeleeReachDefinitions.Load(_gameDirectory),
+                CreatureSelection = SacredCreatureSelectionDefinitions.Load(_gameDirectory),
                 NpcConversations = LoadNpcConversations(),
                 AuthoredNpcEquipmentSlots = new Lazy<SacredEquipmentSlotDefinitions?>(LoadAuthoredNpcEquipmentSlots),
                 CreatureMarkerBalance = CreatureMarkerBalanceBinReader.Load(Path.Combine(_gameDirectory, "bin", "Balance.bin")),
@@ -149,6 +155,16 @@ internal sealed class GameResourceLoader : IDisposable
         catch (InvalidDataException error)
         {
             EngineLog.WriteLine($"NPC conversation definitions unavailable: {error.Message} Receives remain queued.");
+            return null;
+        }
+    }
+
+    private WorldCreatureScalarResultAssets? LoadOfflineCombatResults()
+    {
+        try { return WorldCreatureScalarResultAssets.Load(_gameDirectory); }
+        catch (Exception error) when (error is IOException or InvalidDataException)
+        {
+            EngineLog.WriteLine($"Offline combat definitions unavailable: {error.Message}");
             return null;
         }
     }

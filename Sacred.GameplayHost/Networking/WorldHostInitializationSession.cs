@@ -49,6 +49,12 @@ public sealed partial class WorldHostInitializationSession : IAsyncDisposable
             }
             for (var index = start; index < messages.Count; index++)
                 await _connection.SendAsync(messages[index], token).ConfigureAwait(false);
+            if (_connection.HostUploadApproved && start < messages.Count)
+            {
+                var published = messages.Skip(start).ToArray();
+                GoldGameDispatcher.Dispatch(published, Replicas.Apply);
+                _observeHostBatch?.Invoke(published);
+            }
         }
         catch
         {
@@ -357,6 +363,7 @@ public sealed partial class WorldHostInitializationSession : IAsyncDisposable
             () => RegionInitialization ??= new(installation,Startup ?? throw new InvalidOperationException("No generated startup state."),Admission.PlayerSlot),cancellationToken);
 
     public Task RequestInitialInterestAsync(string installation, CancellationToken token = default) => WorldHostInitialInterest.RequestAsync(this,installation,_connection,_gate,_stop.Token,token);
+
     private async Task ReceiveAsync()
     {
         try

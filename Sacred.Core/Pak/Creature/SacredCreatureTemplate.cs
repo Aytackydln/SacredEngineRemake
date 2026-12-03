@@ -1,4 +1,6 @@
 using Sacred.Core.Pak.Weapon;
+using Sacred.Core.Pak.Weapon.Bonuses;
+using System.Numerics;
 
 namespace Sacred.Core.Pak.Creature;
 
@@ -14,6 +16,19 @@ public sealed record SacredCreatureTemplate(
     IReadOnlyList<SacredCreatureInnateBonus> InnateBonuses,
     IReadOnlyList<byte> ResistanceFactors)
 {
+    public uint HoverClassResource => SacredCombatArtResources.GetOpponentResource((byte)Class) ?? 0;
+    public bool UsesImmediateDeathEffect => RecordSize == CreatureGoldRecordLayout.Size &&
+        (Flags & CreatureGoldRecordLayout.ImmediateDeathEffectFlag) != 0;
+
+    /// <summary>Creature.pak resistance percentages in physical, fire, magic, and poison order.</summary>
+    public Vector4 ResistanceForDifficulty(uint difficulty)
+    {
+        if (ResistanceFactors.Count != 20) return Vector4.Zero;
+        var index = difficulty is >= 1 and <= 4 ? (int)difficulty : 0;
+        return new(ResistanceFactors[index], ResistanceFactors[5 + index],
+            ResistanceFactors[10 + index], ResistanceFactors[15 + index]);
+    }
+
     /// <summary>Playable class from the native hero type; other creature classes have no player restriction.</summary>
     public SacredCharacterClassMask PlayableClassMask => Class != SacredCreatureClass.Hero
         ? SacredCharacterClassMask.None : ItemType switch

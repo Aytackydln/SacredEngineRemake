@@ -2,11 +2,13 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 using Sacred.Core.GameBin.Scripts;
 using Sacred.Core.Pak.Creature;
 using Sacred.Core.Pak.Items;
 using Sacred.Core.Pax.Hero;
+using Sacred.Core.Runtime;
 using Sacred.Core.World;
 using Sacred.GameplayHost;
 using Sacred.GameplayHost.Networking;
@@ -36,16 +38,22 @@ internal sealed class GameServerJoinSession
     public void SetSectorPatchWorld(SacredNetworkWorldBinding world)
     {
         _patchWorld = world;
+        if (_client.IsAssignedFirstHost) _client.HostPatchWorld = world;
         if (_sectorWork is not null) _sectorWork.ApplySectorPatches = world.TryApplySectorPatches;
     }
-    public string? SectorScriptSelection { get; init; }
     public SacredParticleQuality ParticleQuality { get; set; } = SacredParticleQuality.High;
     public string SectorWorkStatus => _sectorWork?.Status ?? "sector executor not loaded";
     private int _phase;
     private DateTime _lastAdvance = DateTime.UtcNow;
     public bool IsFinished => _phase < 0 || _phase == 6;
+    public bool IsReady => _phase == 6;
     public string Status { get; private set; } = "loading original saved character and LAN compatibility";
     public GoldConnectionMode ConnectionMode { get; }
+
+    public void AdvanceGameplay(float deltaSeconds)
+    {
+        if (IsReady) _sectorWork?.AdvanceGameplay(deltaSeconds);
+    }
 
     public GameServerJoinSession(GameServerClientController client, string folder, string endpoint, int selection)
         : this(client, folder, endpoint, selection, GoldConnectionMode.LowBandwidth) { }
@@ -81,16 +89,20 @@ internal sealed class GameServerJoinSession
         {
             if (_scriptLoad is { IsCompleted: true } scripts && _sectorWork is null && _client.WorldReplicas.LocalPlayerSlot != 0)
             {
-                _sectorWork = new(_client.WorldReplicas, _data.Sectors, scripts.GetAwaiter().GetResult(), EngineLog.WriteLine)
+                var campaign = scripts.GetAwaiter().GetResult();
+                _sectorWork = new(_client.WorldReplicas, _data.Sectors, campaign, EngineLog.WriteLine)
                 {
                     NetworkSpeedSettings = _data.Contact.ConnectionSpeed,
-                    InitialCharacterStatistics = GoldPlayerStatisticsState.FromSavedCharacter(_data.Source)
+                    InitialCharacterStatistics = GoldPlayerStatisticsState.FromSavedCharacter(_data.Source),
+                    InitialHeroFitValues = MemoryMarshal.Read<SacredActorValuesLayout>(_data.Source.Hero.Creature.Values.Block08)
                 };
+                EngineLog.WriteLine($"Network participant callbacks loaded: {campaign.Files.Name}.");
                 if (_patchWorld is not null) _sectorWork.ApplySectorPatches = _patchWorld.TryApplySectorPatches;
             }
             if (_sectorWork is not null && _patchWorld is not null && _constructionLoad is { IsCompleted: true } construction)
             {
                 _sectorWork.ConfigurePopulation(construction.GetAwaiter().GetResult(), _client.ObjectReferences, _patchWorld, _client);
+                _client.TrackParticipantSectorDeparture(_sectorWork);
                 _sectorWork.ParticleQuality = ParticleQuality;
                 if (_patchWorld.TerrainError is { } terrainError) throw new InvalidDataException(terrainError);
                 if (_patchWorld.TerrainSettled) _sectorWork.Update();
@@ -131,7 +143,11 @@ internal sealed class GameServerJoinSession
                     break;
                 case 2 when _client.IsParticipantWorldApproved && _client.IsParticipantUploadComplete &&
                     _client.WorldReplicas.LocalPlayerSlot != 0:
-                    _scriptLoad = Task.Run(() => WorldCampaignScripts.Load(SacredCampaignFiles.Resolve(_folder, SectorScriptSelection)));
+                    // Gold 0x46FA88..0x46FAB5 selects the multiplayer script set from the campaign flag.
+                    var flags = _client.WorldReplicas.Session.GameFlags;
+                    var scriptSet = flags is { } gameFlags && !GoldSessionGameFlagsCodec.IsCampaignGame(gameFlags)
+                        ? "NetScript" : SacredCampaignFiles.DefaultDirectoryName;
+                    _scriptLoad = Task.Run(() => WorldCampaignScripts.Load(SacredCampaignFiles.Resolve(_folder, scriptSet)));
                     _constructionLoad = Task.Run(() => WorldCreatureConstructionAssets.Load(_folder));
                     _client.RequestInitialSectors(_data.Sectors);
                     Advance(3,"waiting for native script/world banks and confirmed terrain");
@@ -147,7 +163,6 @@ internal sealed class GameServerJoinSession
                     break;
                 case 5 when _ready!.IsCompleted:
                     _ready.GetAwaiter().GetResult();
-                    _sectorWork?.CompleteInitialAdmission();
                     _client.RetainPublishedStartupStatistics();
                     if (_client.IsMinimalHostApproved) _client.TrackFirstHostSectorInterest(_data.Sectors);
                     Advance(6, _client.IsMinimalHostApproved

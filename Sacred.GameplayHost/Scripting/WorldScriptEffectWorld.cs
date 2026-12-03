@@ -32,6 +32,15 @@ public sealed partial class WorldScriptEffectWorld
         Created = _created.AsReadOnly();
     }
     public IReadOnlyList<WorldScriptCreatedEffect> Created { get; }
+    // The ground rebuild inserts both scheduled and dormant fixed effects.
+    internal bool IsGroundReloadEffect(WorldScriptCreatedEffect effect) =>
+        effect.BaseState.ObjectType == _definitions.Resource && effect.BaseState is { Flags: 0, Surface: 0 };
+
+    internal void ReinsertGroundEffect(uint reference, uint previousHead)
+    {
+        var index = _created.FindIndex(effect => effect.BaseState.ObjectReference == reference);
+        _created[index] = _created[index] with { NextOnTile = previousHead == reference ? 0u : previousHead };
+    }
     public SacredMagicPrisonDefinitions? MagicPrison { get; init; }
     public SacredBubblePrisonDefinitions? BubblePrison { get; init; }
     public void Create(SacredScriptCommand command, SacredScriptCreateObject creation, ItemsPakEntry descriptor)

@@ -26,6 +26,8 @@ internal sealed class PostStairsMovementInputGate
 
     public void BlockUntilNewInput(InputState input)
     {
+        // A press queued before the transition belongs to the old scene.
+        input.TryConsumeLeftClick(out _);
         _mouseState = input.IsLeftMouseButtonDown
             ? InputGateState.WaitingForReset
             : InputGateState.WaitingForNewInput;
@@ -39,9 +41,9 @@ internal sealed class PostStairsMovementInputGate
 
     private static InputGateState UpdateMouseState(InputGateState state, InputState input) => state switch
     {
-        InputGateState.WaitingForReset when !input.IsLeftMouseButtonDown => InputGateState.WaitingForNewInput,
-        InputGateState.WaitingForNewInput when input.IsLeftMouseButtonDown && input.HasPendingLeftClick =>
+        InputGateState.WaitingForReset or InputGateState.WaitingForNewInput when input.HasPendingLeftClick =>
             InputGateState.Open,
+        InputGateState.WaitingForReset when !input.IsLeftMouseButtonDown => InputGateState.WaitingForNewInput,
         _ => state
     };
 

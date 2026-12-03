@@ -40,9 +40,15 @@ public sealed class WorldHostSectorRestoration
             if (init.Restoration is null)
             {
                 var terrain = startup.Objects.Creatures?.Terrain ?? throw new InvalidOperationException("Sector restoration requires loaded terrain.");
-                var publications = WorldHostSectorContainers.Prepare(startup, terrain, first.Entry.Sector);
+                var existing = init.IsReentry
+                    ? terrain.PlacedContainers(first.Entry.Sector).Select(container => container.BaseState.ObjectReference)
+                        .Where(reference => session.Replicas.Objects.TryGetValue(reference, out var current) &&
+                            current.BaseState.Sector == first.Entry.Sector &&
+                            (current.BaseState.Flags & GoldObjectLifecycleLayout.InactiveFlag) == 0).ToHashSet()
+                    : [];
+                var publications = WorldHostSectorContainers.Prepare(startup, terrain, first.Entry.Sector, existing);
                 var count = publications.Count(message => message.Opcode == 0x16E);
-                if (count != source.Records.Count(row => row.Sector == first.Entry.Sector))
+                if (count + existing.Count != source.Records.Count(row => row.Sector == first.Entry.Sector))
                     throw new NotSupportedException("Initial sector restoration could not match all deferred rows to placed containers.");
                 await session.PublishSectorContainersAsync(publications, linked.Token).ConfigureAwait(false);
                 init.Restoration = new(source.Count, count);

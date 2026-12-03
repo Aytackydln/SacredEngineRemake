@@ -17,6 +17,7 @@ public unsafe class Dx12DebugOverlay : IDisposable
     private const int DebugOverlayY = 12;
     private const int OverlayWidth = 480;
     private const int OverlayHeight = 80;
+    internal const int DebugOverlayBottom = DebugOverlayY + OverlayHeight;
 
     private readonly DebugOverlayFontSet _fonts;
     private readonly DebugTextOverlay _debugOverlay;

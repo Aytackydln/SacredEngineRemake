@@ -13,6 +13,7 @@ public sealed class WorldScriptIndoorSurfaces(
     Func<uint,StaticObjectRecord?> readStatic)
 {
     private readonly Dictionary<uint,StaticObjectRecord?> _records = [];
+    internal Func<int, int, byte, bool?>? TriggerWalkability { get; set; }
 
     public StaticObjectRecord? GetStatic(uint id)
     {
@@ -78,8 +79,8 @@ public sealed class WorldScriptIndoorSurfaces(
         var parent = FindParent(x,y);
         var floor = Child(parent,level);
         if (GetTile(x,y,floor) is not { } tile) return false;
-        if ((tile.PathFlags & WorldPathFlags.Trigger) != 0)
-            throw new NotSupportedException("Indoor walkability requires the original trigger-cell override lookup.");
+        if ((tile.PathFlags & WorldPathFlags.Trigger) != 0 && TriggerWalkability?.Invoke(x, y, level) is { } open)
+            return open;
         // Native accepts a zero-filled cell inside the grid; do not substitute
         // the renderer's sparse authored-cell existence predicate here.
         return !tile.Properties.BlocksMovement && (tile.PathFlags & WorldPathFlags.RuntimeBlocked) == 0;

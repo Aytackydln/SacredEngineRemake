@@ -13,7 +13,8 @@ internal static class ElevatedContainerReloadChecks
     public static int Run(string root)
     {
         var checks=0;
-        foreach (var name in new[] { "native-startup-elevated-container.json", "native-host-pending-elevated-container.json" })
+        foreach (var name in new[] { "native-startup-elevated-container.json", "native-host-pending-elevated-container.json",
+            "native-bellevue-elevated-container.json" })
         {
         using var fixture=JsonDocument.Parse(File.ReadAllText(Path.Combine(root,"docs/game-server/evidence",name)));
         var data=fixture.RootElement;var entry=KeyxSectorRecord.FromBytes(Bytes(data,"keyx_hex"));

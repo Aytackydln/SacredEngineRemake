@@ -7,10 +7,21 @@ public sealed class ItemHoverState
 {
     public int? PointerSlot { get; private set; }
     public int? DebugSlot { get; private set; }
-    public int? Slot => DebugSlot ?? PointerSlot;
+    public int? Slot => DebugBackpackItem is null ? DebugSlot ?? PointerSlot : null;
+    public BackpackItem? DebugBackpackItem { get; private set; }
+    public BackpackItem? BackpackItem => DebugSlot.HasValue ? null : DebugBackpackItem ?? PointerBackpackItem;
+    /// <summary>The hovered item's screen position, independent of the pointer within the hit area.</summary>
     public Vector2 Anchor { get; private set; }
+    private BackpackItem? PointerBackpackItem { get; set; }
 
-    public void Update(int? slot, Vector2 anchor) { PointerSlot = slot; Anchor = anchor; }
-    public void Override(int? slot) { DebugSlot = slot; PointerSlot = null; }
-    public void Clear() { PointerSlot = DebugSlot = null; Anchor = default; }
+    public void Update(int? slot, Vector2 anchor) { PointerSlot = slot; PointerBackpackItem = null; Anchor = anchor; }
+    public void UpdateBackpack(BackpackItem item, Vector2 anchor) { Update(null, anchor); PointerBackpackItem = item; }
+    public void Override(int? slot) { Clear(); DebugSlot = slot; }
+    public void OverrideBackpack(BackpackItem item) { Clear(); DebugBackpackItem = item; }
+    public void Clear()
+    {
+        PointerSlot = DebugSlot = null;
+        PointerBackpackItem = DebugBackpackItem = null;
+        Anchor = default;
+    }
 }

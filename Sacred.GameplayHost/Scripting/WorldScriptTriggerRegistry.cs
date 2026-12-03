@@ -83,6 +83,12 @@ public sealed class WorldScriptTriggerRegistry : IWorldScriptTriggerRegistry
         return reference;
     }
 
+    internal void DetachObject(uint trigger, uint reference)
+    {
+        if (_records.TryGetValue(trigger, out var state) && state.Referent == reference)
+            _records[trigger] = state with { Referent = 0 };
+    }
+
     internal bool PrepareContainerAnimation(uint reference)
     {
         if (!_records.TryGetValue(reference, out var state) || (state.State & 0x8000) == 0) return false;

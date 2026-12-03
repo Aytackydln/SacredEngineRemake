@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
 using System.Threading.Tasks;
-using ImGuiNET;
+using Sacred.Engine.Graphics.GameUi;
 using Sacred.Engine.Assets;
 using Sacred.Engine.Scene;
 using Sacred.Inventory.Actors;
@@ -39,20 +39,29 @@ internal sealed class Dx12ItemHoverPass : IDisposable
     public IEnumerable<Sacred.Core.Pak.Weapon.SacredEquipment> SocketEquipment(SacredGameActor actor)
     {
         foreach (var slot in actor.EquipmentSlots)
-        foreach (var socket in slot.Instance?.SocketRecords ?? [])
+        foreach (var equipment in SocketEquipment(slot.Instance)) yield return equipment;
+    }
+
+    public IEnumerable<Sacred.Core.Pak.Weapon.SacredEquipment> SocketEquipment(SacredItemInstance? item)
+    {
+        foreach (var socket in item?.SocketRecords ?? [])
             if (socket.ItemType != 0 && _resources.TryGetEquipmentResource(socket.ItemType, out var equipment)) yield return equipment;
     }
 
-    public void Build(SceneState scene, Dx12EquipmentPreviewPass previews, ImFontPtr font, Vector2 viewport)
+    public void Build(SceneState scene, Dx12EquipmentPreviewPass previews, GameUiFont font, Vector2 viewport)
     {
         var state = scene.EquipmentUi;
-        if (scene.EscapeMenu is { IsOpen: true } || state.Actor is not { } actor ||
-            state.ItemHover.Slot is not { } index || (uint)index >= (uint)actor.EquipmentSlots.Count ||
-            actor.EquipmentSlots[index].Instance is not { } item || !EnsureAssets()) return;
+        if (scene.EscapeMenu is { IsOpen: true } || state.Actor is not { } actor) return;
+        var backpackItem = state.ItemHover.BackpackItem;
+        var slot = state.ItemHover.Slot;
+        var item = backpackItem?.Instance ?? (slot is { } index && (uint)index < (uint)actor.EquipmentSlots.Count
+            ? actor.EquipmentSlots[index].Instance : null);
+        if (item is null || !EnsureAssets()) return;
         if (!ReferenceEquals(_item, item) || _name != item.ResolvedName?.Text)
         {
             _item = item; _name = item.ResolvedName?.Text; _lines = _content!.Create(item);
-            EngineLog.WriteLine($"Item hover: slot {index}; {item.Definition.IdemId}; {_lines[0].Text}; {_lines.Count} lines.");
+            var location = backpackItem is { } entry ? $"backpack {entry.Placement.X},{entry.Placement.Y}" : $"slot {slot}";
+            EngineLog.WriteLine($"Item hover: {location}; {item.Definition.IdemId}; {_lines[0].Text}; {_lines.Count} lines.");
         }
         const float wrap = 380;
         var heights = new float[_lines.Count];
@@ -70,10 +79,18 @@ internal sealed class Dx12ItemHoverPass : IDisposable
         if (sockets.Count != 0) { height += 44; width = MathF.Max(width, sockets.Count * ItemDescriptionSocket.Pitch); }
         var bodySize = new Vector2(width + 8, height + 8);
         var nativeSize = bodySize + new Vector2(27, 21);
-        var anchor = state.ItemHover.DebugSlot.HasValue ? viewport * new Vector2(0.40f, 0.18f) : state.ItemHover.Anchor;
+        var anchor = state.ItemHover.Anchor;
+        if (state.ItemHover.DebugBackpackItem is { } debugItem)
+            anchor = InventoryItemHoverLayout.BackpackAnchor(state.Backpack, debugItem, viewport);
+        else if (state.ItemHover.DebugSlot is { } debugSlot)
+        {
+            if (InventoryItemHoverLayout.EquipmentAnchor(state, scene.Hud, debugSlot, viewport) is not { } slotAnchor)
+                return;
+            anchor = slotAnchor;
+        }
         var (position, scale) = ItemDescriptionPopupLayout.Place(anchor, nativeSize, viewport, BottomHudLayout.GetScale(viewport));
         var origin = position + new Vector2(13, 11) * scale;
-        var draw = ImGuiNET.ImGui.GetForegroundDrawList();
+        var draw = GameUiFrame.Current.Foreground;
         draw.AddRectFilled(origin, origin + bodySize * scale, ItemDescriptionFrame.BackgroundArgb);
         foreach (var (texture, quad) in _assets!.Frame.GetQuads(bodySize.X, bodySize.Y))
             draw.AddImage(_slots[texture], origin + quad.Position * scale, origin + (quad.Position + quad.Size) * scale,

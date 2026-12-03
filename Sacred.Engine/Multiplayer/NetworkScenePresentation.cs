@@ -6,6 +6,8 @@ using System.Numerics;
 using System.Threading;
 using System.Threading.Tasks;
 using Sacred.Core.Pak.Creature;
+using Sacred.Core.Pak.Weapon.Names;
+using Sacred.Core.Runtime;
 using Sacred.Engine.Animation;
 using Sacred.Engine.Assets;
 using Sacred.Engine.Scene;
@@ -32,6 +34,7 @@ internal sealed class NetworkScenePresentation : IDisposable
     private readonly NetworkWorldTextPresentation _worldText = new();
     private readonly NetworkHudPresentation _hudNotices = new();
     private readonly SacredNetworkCreatureMarkers _markers = new();
+    private readonly NetworkEnemyProtection _enemyProtection = new();
     private readonly WorldMeleeDeflectionPrediction _meleeDeflections = new();
     public void UpdateMeleeDeflections(float seconds, WorldCombatDeflectionSystem effects) =>
         _meleeDeflections.Update(World.Replicas, World.Replicas.Session.SimulationSeconds(seconds),
@@ -42,21 +45,97 @@ internal sealed class NetworkScenePresentation : IDisposable
     public WorldReceivedFxSystem? DeathEffects { get; init; }
     public SacredParticleQuality ParticleQuality { get; set; } = SacredParticleQuality.High;
     private uint? _hoveredCreature;
+    private uint? _pointedCreature;
+    private SceneModel? _highlightedEnemy;
+    internal Func<Vector2, Vector2, bool>? HasClearThreatPath { get; init; }
+    private (uint Reference, long Instance)? _attackTarget;
     internal bool DebugHealthHoverEnabled { get; set; }
     internal uint? DebugHealthHover { get; set; }
+    internal Vector2? DebugCreaturePointer { get; set; }
     public void UpdateCreatureHover(SacredCamera camera, Vector2 pointer, int width, int height, bool enabled)
     {
+        _pointedCreature = null;
         _hoveredCreature = DebugHealthHoverEnabled ? DebugHealthHover : null;
-        if (DebugHealthHoverEnabled || !enabled) return;
+        if (!enabled) return;
         var best = float.PositiveInfinity;
         var playerSlot = World.PlayerSlot;
         var objects = World.Replicas.Objects;
+        if (!objects.TryGetValue(playerSlot, out var hero)) return;
         foreach (var (reference, entry) in _actors)
-              if (reference != playerSlot && objects.TryGetValue(reference, out var current) &&
-                  current.InstanceVersion == entry.Actor.InstanceVersion && !current.IsDead && !_deaths.IsHidden(current) &&
-                  (current.BaseState.Flags & GoldObjectLifecycleLayout.InactiveFlag) == 0 &&
-                WorldModelFocusPicker.TryScore(entry.Actor.Model, camera, pointer, width, height, out var score) && score < best)
-            { _hoveredCreature = reference; best = score; }
+            if (reference != playerSlot && objects.TryGetValue(reference, out var current) &&
+                current.InstanceVersion == entry.Actor.InstanceVersion && current.BaseState.Surface == hero.BaseState.Surface &&
+                !current.IsDead && !_deaths.IsHidden(current) &&
+                (current.BaseState.Flags & GoldObjectLifecycleLayout.InactiveFlag) == 0 &&
+                CreaturePointerPicker.TryScore(entry.Actor.Model, current.BaseState.ObjectType, _assets.CreatureSelection,
+                    camera, pointer, width, height, out var score) && score < best)
+            { _pointedCreature = reference; best = score; }
+        if (!DebugHealthHoverEnabled && _pointedCreature is { } pointed) _hoveredCreature = pointed;
+    }
+
+    internal GoldReplicatedObject? AttackTarget => _attackTarget is { } target &&
+        ResolveAttackTarget(target.Reference) is { } current && current.InstanceVersion == target.Instance ? current : null;
+
+    internal string AttackTargetStatus => AttackTarget is { } target
+        ? $"Selected hostile creature {target.BaseState.ObjectReference}."
+        : "No hostile creature selected for attack.";
+
+    internal GoldReplicatedObject? SelectAttackTarget(uint reference)
+    {
+        var target = ResolveAttackTarget(reference);
+        (uint Reference, long Instance)? selection = target is null ? null : (reference, target.InstanceVersion);
+        if (_attackTarget != selection)
+        {
+            _attackTarget = selection;
+            EngineLog.WriteLine($"Network input: {AttackTargetStatus}");
+        }
+        return target;
+    }
+
+    internal GoldReplicatedObject? SelectNearestAttackTarget()
+    {
+        var origin = World.LocalPosition;
+        var best = float.PositiveInfinity;
+        uint reference = 0;
+        foreach (var candidate in _actors.Keys)
+        {
+            if (candidate <= 16 || ResolveAttackTarget(candidate) is not { } target) continue;
+            var distance = Vector2.DistanceSquared(origin, SacredNetworkPosition.ToTiles(target.BaseState));
+            if (distance >= best) continue;
+            best = distance;
+            reference = candidate;
+        }
+        return SelectAttackTarget(reference);
+    }
+
+    internal GoldReplicatedObject? SelectPointedAttackTarget(SacredCamera camera, Vector2 pointer, int width, int height)
+    {
+        UpdateCreatureHover(camera, pointer, width, height, enabled: true);
+        return SelectAttackTarget(_pointedCreature.GetValueOrDefault());
+    }
+
+    internal bool HasRangedWeapon()
+    {
+        if (World.LocalHero.Creature is not { } hero) return false;
+        return IsRanged(hero.EquipmentReferences[GoldCreatureStateLayout.LeftHandEquipmentIndex]) ||
+               IsRanged(hero.EquipmentReferences[GoldCreatureStateLayout.RightHandEquipmentIndex]);
+
+        bool IsRanged(uint reference) => World.Replicas.Objects.TryGetValue(reference, out var equipped) &&
+            equipped.Item is not null && (equipped.BaseState.Flags & GoldObjectLifecycleLayout.InactiveFlag) == 0 &&
+            _assets.TryGetEquipmentDefinition(equipped.BaseState.ObjectType, out var definition) &&
+            !definition.IsAppearanceFallback && definition.IsRangedAttackWeapon;
+    }
+
+    internal GoldReplicatedObject? ResolveAttackTarget(uint reference)
+    {
+        if (!World.IsCurrentSession || World.Replicas.Session.IsPaused == true ||
+            !World.Replicas.Objects.TryGetValue(World.PlayerSlot, out var hero) || hero.IsDead ||
+            hero.Creature is not { IsSleeping: false } || hero.BaseState.Owner != World.PlayerSlot ||
+            !World.CanNavigateSector(hero.BaseState.Sector) ||
+            !World.Replicas.Objects.TryGetValue(reference, out var target) || target.Creature is null || target.IsDead ||
+            (target.BaseState.Flags & GoldObjectLifecycleLayout.InactiveFlag) != 0 || _deaths.IsHidden(target) ||
+            target.BaseState.Surface != hero.BaseState.Surface || !World.CanNavigateSector(target.BaseState.Sector) ||
+            !SacredNetworkCreatureRelations.AreEnemies(World.Replicas, hero, target)) return null;
+        return target;
     }
     private readonly NetworkBowProjectiles _projectiles;
     private readonly CharacterAnimationBatch _animationBatch = new();
@@ -102,7 +181,7 @@ internal sealed class NetworkScenePresentation : IDisposable
     {
         var reference = snapshot.BaseState.ObjectReference;
         if (!_actors.TryGetValue(reference, out var entry) || entry.Actor.InstanceVersion != snapshot.InstanceVersion ||
-            snapshot.IsDead && !entry.Actor.DeathPoseReady ||
+            snapshot.IsDead && !entry.Actor.DeathPoseReady && !UsesImmediateDeathEffect(snapshot) ||
             _assets.GetItem(snapshot.BaseState.ObjectType) is not { } item) return null;
         var model = entry.Actor.Model;
         var point = GameplayProjectileCoordinates.FromScene(model.RenderPosition);
@@ -113,6 +192,11 @@ internal sealed class NetworkScenePresentation : IDisposable
                 ? new(GameplayProjectileCoordinates.ToTiles(socket), socket.Z, item.ModelDesc.BlockRadius)
                     { InstanceVersion = snapshot.InstanceVersion } : null };
     }
+
+    private bool UsesImmediateDeathEffect(GoldReplicatedObject actor) =>
+        actor.Creature is { } creature && (creature.BehaviorFlags & 0x02000000) == 0 &&
+        _assets.GetItem(actor.BaseState.ObjectType) is { } item &&
+        _assets.CreatureTemplates?.ResolveTemplate(item) is { UsesImmediateDeathEffect: true, Class: not SacredCreatureClass.Undead };
     public WorldObjectFxAttachment? ParticleAttachment(uint reference, ushort bone)
     {
         if (!World.Replicas.Objects.TryGetValue(reference, out var actor) ||
@@ -137,6 +221,11 @@ internal sealed class NetworkScenePresentation : IDisposable
     public void Update(float deltaSeconds)
     {
         if (_disposed || !World.IsCurrentSession) return;
+        if (_attackTarget.HasValue && AttackTarget is null)
+        {
+            _attackTarget = null;
+            EngineLog.WriteLine("Network attack target cleared because the actor or target is no longer eligible.");
+        }
         deltaSeconds = World.Replicas.Session.SimulationSeconds(deltaSeconds);
         _creatureAnimations.Update(World.Replicas, _actors, deltaSeconds);
         _hitReactions.Update(World.Replicas, _actors, type => _assets.GetItem(type) is { } item
@@ -148,6 +237,7 @@ internal sealed class NetworkScenePresentation : IDisposable
         Conversations?.Update(deltaSeconds);
         _characterUi.Update(World.Replicas);
         var creatures = GatherCreatures();
+        var threatened = HasNearbyThreat(creatures);
         var visible = _visible;
         visible.Clear();
         foreach (var creature in creatures) visible.Add(creature.BaseState.ObjectReference);
@@ -211,6 +301,7 @@ internal sealed class NetworkScenePresentation : IDisposable
             }
             if (entry.Actor is { } presentation)
             {
+                presentation.LocallyThreatened = presentation.IsLocal && threatened;
                 presentation.Update(creature, ActorHeightAt(creature.BaseState.ObjectReference, SacredNetworkPosition.ToTiles(creature.BaseState)), deltaSeconds);
                 presentation.QueueAnimation(_animationBatch);
             }
@@ -243,20 +334,56 @@ internal sealed class NetworkScenePresentation : IDisposable
         }
         PublishOverheads(overheads);
         if (DeathEffects is { } corpseEffects)
-            _deaths.CollectDisappearance(creatures, World.PlayerSlot, ParticleQuality, FxActor, corpseEffects);
+            _deaths.CollectDisappearance(creatures, World.PlayerSlot, ParticleQuality, FxActor, UsesImmediateDeathEffect, corpseEffects);
         _combat.Update(World.Replicas, _scene, _actors, deltaSeconds);
         _worldText.Update(World.Replicas, _assets.Resources, _scene, World.OutdoorHeightAt, deltaSeconds);
         _hudNotices.Update(World.Replicas, _assets.Resources, _scene, deltaSeconds);
         _projectiles.Update(World, GameplayObjects.BowProjectiles, _actors, deltaSeconds);
+        UpdateEnemyHighlight();
         if (_assets.CreatureMarkerBalance is { } markerTuning && _assets.CreatureBalance is { } levelTuning)
             _markers.Update(World.Replicas, World.PlayerSlot, CollectMarkerActors(),
                 markerTuning, levelTuning, World.Replicas.Session.Difficulty, deltaSeconds);
+        UpdateEnemyReadout();
         CollectPublishedModels();
         if (!_localReported && LocalModelReady)
         {
             _localReported = true;
             EngineLog.WriteLine($"Network local model bound: player {World.PlayerSlot}, resource {World.LocalHero.BaseState.ObjectType}, tile {World.LocalPosition.X:0.###}/{World.LocalPosition.Y:0.###}; equipped actor animation ready.");
         }
+    }
+
+    private bool HasNearbyThreat(List<GoldReplicatedObject> creatures)
+    {
+        var hero = World.LocalHero;
+        if (hero.IsDead || hero.Creature is not { IsSleeping: false } || HasClearThreatPath is not { } clearPath)
+            return false;
+        var position = SacredNetworkPosition.ToTiles(hero.BaseState);
+        const float range = 500f / SacredNetworkPosition.NativeUnitsPerTile; // Gold 0x4EFB21.
+        foreach (var other in creatures)
+        {
+            if (other.IsDead || other.BaseState.Surface != hero.BaseState.Surface ||
+                (other.BaseState.Flags & GoldObjectLifecycleLayout.InactiveFlag) != 0) continue;
+            var source = SacredNetworkPosition.ToTiles(other.BaseState);
+            if (Vector2.DistanceSquared(position, source) < range * range &&
+                SacredNetworkCreatureRelations.AreEnemies(World.Replicas, other, hero) && clearPath(source, position))
+                return true;
+        }
+        return false;
+    }
+
+    private void UpdateEnemyHighlight()
+    {
+        var world = World.Replicas;
+        var hero = World.LocalHero;
+        var focused = _hoveredCreature is { } reference && _actors.TryGetValue(reference, out var entry) &&
+            world.Objects.TryGetValue(reference, out var actor) && actor.InstanceVersion == entry.Actor.InstanceVersion &&
+            actor.BaseState.Surface == hero.BaseState.Surface && !actor.IsDead &&
+            (actor.BaseState.Flags & GoldObjectLifecycleLayout.InactiveFlag) == 0 &&
+            SacredNetworkCreatureRelations.AreEnemies(world, hero, actor) ? entry.Actor.Model : null;
+        if (ReferenceEquals(_highlightedEnemy, focused)) return;
+        if (_highlightedEnemy is not null) _highlightedEnemy.IsFocused = false;
+        _highlightedEnemy = focused;
+        if (focused is not null) focused.IsFocused = true;
     }
 
     /// <summary>Present outdoor creatures and creatures on the visible building floor.</summary>
@@ -408,6 +535,7 @@ internal sealed class NetworkScenePresentation : IDisposable
         var result = _markerActors;
         result.Clear();
         var replicas = World.Replicas;
+        var target = NetworkMainQuestCompass.CreatureTarget(replicas);
         foreach (var entry in _actors)
         {
             var current = replicas.Objects.GetValueOrDefault(entry.Key);
@@ -418,9 +546,38 @@ internal sealed class NetworkScenePresentation : IDisposable
                 GameplayProjectileCoordinates.ToTiles(GameplayProjectileCoordinates.FromScene(model.RenderPosition)),
                 // Match the interpolated actor's ground height, rather than the packet's path endpoint.
                 GameplayProjectileCoordinates.FromScene(new(0, 0, model.GroundPlaneZ)).Z,
-                item.ModelDesc.BlockRadius, _hoveredCreature == entry.Key));
+                  item.ModelDesc.BlockRadius, _hoveredCreature == entry.Key)
+              {
+                  QuestTarget = target == entry.Key,
+                  CombatReady = entry.Value.Actor.CombatReady
+              });
         }
         return result;
+    }
+
+    private void UpdateEnemyReadout()
+    {
+        _scene.CombatText.HoveredCreature = null;
+        if (_hoveredCreature is not { } target || target == World.PlayerSlot ||
+            _markers.Markers.FirstOrDefault(entry => entry.ShowHealth && entry.Reference == target) is not { } marker ||
+            !World.Replicas.Objects.TryGetValue(target, out var actor) ||
+            actor.Values is not { MaximumHitPoints: > 0 } values ||
+            _assets.GetItem(actor.BaseState.ObjectType) is not { } item) return;
+
+        var world = World.Replicas;
+        var template = _assets.CreatureTemplates?.ResolveTemplate(item);
+        var name = SacredEquipmentNameLookup.Resolve(_assets.Resources, actor.BaseState.ScriptResourceId);
+        if (string.IsNullOrWhiteSpace(name))
+            name = SacredEquipmentNameLookup.Resolve(_assets.Resources, item.ModelDesc.ResourceId);
+        if (string.IsNullOrWhiteSpace(name)) name = item.ModelName;
+        var level = _assets.CreatureBalance is { } levels
+            ? SacredCreatureProgressionRules.BaseLevelForDifficulty(values.Level, world.Session.Difficulty, levels) : values.Level;
+        _scene.CombatText.HoveredCreature = new(name, actor.CurrentHitPoints ?? values.CurrentHitPoints,
+            values.MaximumHitPoints, (ushort)level, _enemyProtection.Resolve(_assets, world, actor, values, template),
+            marker.HealthColor)
+        {
+            ClassName = SacredEquipmentNameLookup.Resolve(_assets.Resources, template?.HoverClassResource ?? 0)
+        };
     }
 
     /// <summary>Models of every presented actor except the local player (ascending reference), then projectiles.
@@ -460,16 +617,39 @@ internal sealed class NetworkScenePresentation : IDisposable
             if (Vector2.Distance(new(model.Position.X, model.Position.Y), World.LocalPosition) > 25) continue;
             if (!World.Replicas.Objects.TryGetValue(pair.Key, out var replica)) continue;
             var item = _assets.GetItem(replica.BaseState.ObjectType);
-            EngineLog.WriteLine($"Nearby actor: ref {pair.Key}, resource {replica.BaseState.ObjectType}, item {item?.ModelName}; position {model.Position}; published {_published.Contains(model)}; flags {replica.BaseState.Flags:X8}; dead {replica.IsDead}; death-hidden {_deaths.IsHidden(replica)}; surface {replica.BaseState.Surface}; clip {model.Geometry.Animation?.Animation.Name}.");
+            EngineLog.WriteLine($"Nearby actor: ref {pair.Key}, resource {replica.BaseState.ObjectType}, item {item?.ModelName}; position {model.Position}; published {_published.Contains(model)}; flags {replica.BaseState.Flags:X8}; dead {replica.IsDead}; death-hidden {_deaths.IsHidden(replica)}; surface {replica.BaseState.Surface}; highlighted {model.IsFocused}; combat ready {pair.Value.Actor.CombatReady}; clip {model.Geometry.Animation?.Animation.Name}.");
             count++;
         }
         return $"listed {count} loaded actors within 25 tiles";
+    }
+
+    public string DescribeSectorActors(ushort sector)
+    {
+        var replicas = World.Replicas;
+        var actors = replicas.Objects.Values.Where(actor => actor.BaseState.Sector == sector && actor.Creature is not null)
+            .OrderBy(actor => actor.BaseState.ObjectReference).ToArray();
+        var activeCount = 0;
+        foreach (var actor in actors)
+        {
+            var state = actor.BaseState;
+            var loaded = _actors.TryGetValue(state.ObjectReference, out var view);
+            var visible = loaded && _published.Contains(view!.Actor.Model);
+            var sectorFill = (actor.Creature!.Word2B7 & GoldCreatureStateLayout.SectorFillFlag) != 0;
+            var active = (state.Flags & GoldObjectLifecycleLayout.InactiveFlag) == 0;
+            if (active) activeCount++;
+            EngineLog.WriteLine($"Sector actor: sector {sector}, ref {state.ObjectReference}, type {state.ObjectType}, owner {state.Owner}, " +
+                $"relation {actor.Creature!.RelationClass}, HP {actor.CurrentHitPoints}/{actor.Values?.MaximumHitPoints}, surface {state.Surface}, " +
+                $"flags 0x{state.Flags:X8}, model {loaded}, visible {visible}, dead {actor.IsDead}, FillSector {sectorFill}, active {active}.");
+        }
+        return $"sector {sector}: {activeCount} active actors, {actors.Length - activeCount} retired, confirmed {replicas.Sectors.ContainsKey(sector)}, " +
+            $"work complete {replicas.SectorWork.IsSectorComplete(sector)}";
     }
 
     public void Dispose()
     {
         if (_disposed) return;
         _disposed = true;
+        if (_highlightedEnemy is not null) _highlightedEnemy.IsFocused = false;
         Conversations?.Clear();
         GameplayObjects.Dispose();
         World.Dispose();

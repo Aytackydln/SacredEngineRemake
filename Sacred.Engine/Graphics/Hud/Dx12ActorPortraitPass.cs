@@ -2,10 +2,11 @@ using System;
 using System.Collections.Generic;
 using System.Numerics;
 using System.Threading.Tasks;
-using ImGuiNET;
+using Sacred.Engine.Graphics.GameUi;
 using Sacred.Assets.Paks.Texture;
 using Sacred.Engine.Assets;
 using Sacred.Engine.Scene;
+using Sacred.GameplayHost.Runtime;
 using Sacred.Inventory.Actors;
 using Sacred.UI.Character;
 using Sacred.UI.Hud;
@@ -42,7 +43,7 @@ internal sealed class Dx12ActorPortraitPass : IDisposable
         state.Layout ??= new(_art!);
         var viewport = new Vector2(_graphics.OutputWidth, _graphics.OutputHeight);
         var scale = BottomHudLayout.GetScale(viewport);
-        var draw = ImGuiNET.ImGui.GetBackgroundDrawList();
+        var draw = GameUiFrame.Current.Background;
         Dx12AllyHudPass.Build(scene, viewport, scale, DrawAllyPortrait);
         Draw(player, 0, true);
         for (var index = 0; index < Math.Min(ActorPortraitLayout.MaximumCompanions, state.Party.Members.Count); index++)
@@ -69,8 +70,19 @@ internal sealed class Dx12ActorPortraitPass : IDisposable
             if (type is { } actorType && _art.GetPortrait(actorType) is { } portrait)
                 Region(portrait, origin + ActorPortraitLayout.PortraitOffset * scale, ActorPortraitLayout.PortraitSize * scale);
             if (isPlayer)
-                Region(_art.ExperienceFrame, origin + ActorPortraitLayout.ExperienceOffset * scale,
-                    _art.ExperienceFrame.Size * scale);
+            {
+                var position = origin + ActorPortraitLayout.ExperienceOffset * scale;
+                Region(_art.ExperienceFrame, position, _art.ExperienceFrame.Size * scale);
+                var progress = SacredStartupExperience.LevelFraction(actor.Progression.Level, actor.Progression.Experience);
+                var fill = _art.ExperienceFill;
+                var width = MathF.Truncate(_art.ExperienceFrame.Size.X * progress);
+                var fillOrigin = position + new Vector2(0, 2) * scale;
+                if (width > 0 && EnsureTexture(fill.TextureName, out var slot))
+                    draw.AddImage(slot, fillOrigin, fillOrigin + new Vector2(width, fill.Size.Y) * scale,
+                        fill.UvMinimum, new(fill.UvMinimum.X + width / 256, fill.UvMaximum.Y));
+                if (new HudRectangle(position, _art.ExperienceFrame.Size * scale).Contains(GameUiFrame.Current.Pointer))
+                    GameUiFrame.Current.Tooltip($"{progress:P1}");
+            }
         }
 
         void Region(UiTextureRegion region, Vector2 minimum, Vector2 size)
@@ -80,7 +92,7 @@ internal sealed class Dx12ActorPortraitPass : IDisposable
         }
     }
 
-    private void DrawAllyPortrait(uint? actorType, ImDrawListPtr draw, Vector2 minimum, Vector2 maximum)
+    private void DrawAllyPortrait(uint? actorType, GameUiDrawList draw, Vector2 minimum, Vector2 maximum)
     {
         if (actorType is { } type && _art!.GetPortrait(type) is { } portrait && EnsureTexture(portrait.TextureName, out var slot))
             draw.AddImageRounded(slot, minimum, maximum, portrait.UvMinimum, portrait.UvMaximum, 0xFFFFFFFF, 3);

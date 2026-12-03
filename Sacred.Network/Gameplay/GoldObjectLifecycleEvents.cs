@@ -14,3 +14,5 @@ public sealed record GoldObjectOwnerEvent(GoldMessage Message, uint ObjectRefere
 {
     public byte Owner => unchecked((byte)OwnerWord);
 }
+
+public sealed record GoldObjectReleaseEvent(GoldMessage Message, uint ObjectReference) : GoldGameEvent(Message);

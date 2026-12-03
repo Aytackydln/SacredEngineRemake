@@ -1,5 +1,6 @@
 using Sacred.Core.World.Sector;
 using Sacred.Engine.Graphics.Hud;
+using Sacred.Engine.Graphics.GameUi;
 using Sacred.Engine.Graphics.ImGui;
 using Sacred.Engine.Graphics.Minimap;
 using Sacred.Engine.Graphics.WorldMap;
@@ -19,6 +20,7 @@ internal sealed class Dx12WorldUiPass(
     Dx12MinimapPass minimap,
     Dx12DebugOverlay debugOverlay,
     Dx12ImGuiRenderer imgui,
+    GameUiFrame gameUi,
     ImGuiDebugPanel debugPanel,
     Dx12BottomHudPass hud,
     Dx12EscapeMenuPass escapeMenu,
@@ -28,10 +30,15 @@ internal sealed class Dx12WorldUiPass(
     private readonly ImGuiCheatTerminal _terminal = new();
     public void PrepareWorldMap(WorldMapFrame map)
     {
+        using (gameUi.Begin())
+        {
+            if (map.Controls is { RegionNamesVisible: true })
+                GameWorldMapLabels.Draw(map, graphics.OutputWidth, graphics.OutputHeight, gameUi.Map, gameUi.Background);
+            mapUi.Build(map);
+        }
         if (imgui.IsFrameBegun)
         {
-            ImGuiWorldMapPanel.Build(map, graphics.OutputWidth, graphics.OutputHeight, imgui.MapFont);
-            mapUi.Build(map);
+            ImGuiWorldMapPanel.Build(map);
             _terminal.Build(controls.Terminal, imgui.BodyFont);
         }
         var overlay = map.Overlay;
@@ -69,12 +76,14 @@ internal sealed class Dx12WorldUiPass(
         graphics.CommandList.SetDescriptorHeaps(1, graphics.ShaderVisibleDescriptorHeaps);
         commandRecorder.RecordUi(
             scene,
-            graphics.CurrentFrame,
             rootSignature,
             terrainPipeline,
             graphics.DisplayProfile,
             graphics.OutputWidth,
             graphics.OutputHeight);
+        gameUi.Record(gameUi.Background);
+        gameUi.Record(gameUi.Foreground);
+        imgui.Record(graphics.CurrentFrame, graphics.DisplayProfile.UiWhiteScale);
         Dx12TextureUploader.Transition(
             graphics.CommandList,
             graphics.CurrentBackBuffer,
@@ -87,7 +96,7 @@ internal sealed class Dx12WorldUiPass(
         ID3D12RootSignature rootSignature,
         ID3D12PipelineState pipeline)
     {
-        imgui.RecordBackground(graphics.CurrentFrame, graphics.DisplayProfile.UiWhiteScale);
+        gameUi.Record(gameUi.Background);
         if (overlay.MinimapVisible)
         {
             minimap.Record(
@@ -107,6 +116,7 @@ internal sealed class Dx12WorldUiPass(
                 graphics.OutputHeight,
                 graphics.DisplayProfile.UiWhiteScale);
         }
+        gameUi.Record(gameUi.Foreground);
         imgui.Record(graphics.CurrentFrame, graphics.DisplayProfile.UiWhiteScale);
     }
 
@@ -122,12 +132,14 @@ internal sealed class Dx12WorldUiPass(
             graphics.RenderHeight,
             graphics.CurrentFrame.TransientResources,
             scene.Indoor.ActiveGroup?.SurfaceLevel ?? 0);
-        if (imgui.IsFrameBegun)
+        using (gameUi.Begin())
         {
             hud.BuildNpcOverheads(scene);
-            hud.ItemDescriptionFont = imgui.ItemDescriptionFont;
             hud.Build(scene);
-            escapeMenu.Build(scene, imgui.EscapeMenuFont);
+            escapeMenu.Build(scene, gameUi.Map);
+        }
+        if (imgui.IsFrameBegun)
+        {
             if (scene.EscapeMenu is not { IsOpen: true })
                 debugPanel.Build(
                 camera,

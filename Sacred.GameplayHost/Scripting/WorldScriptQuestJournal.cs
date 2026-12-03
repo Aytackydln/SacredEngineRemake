@@ -58,7 +58,7 @@ public sealed class WorldScriptQuestJournal
         var previous = BinaryPrimitives.ReadInt32LittleEndian(_indices.AsSpan(offset));
         var bytes = new byte[SacredScriptJournalLayout.SerializedSize];
         Word(SacredScriptJournalLayout.KindOffset, questNumber is > 0 and < 100 ? 3u : 4u);
-        Word(SacredScriptJournalLayout.StateOffset, 2);
+        Word(SacredScriptJournalLayout.StateOffset, SacredScriptJournalLayout.InProgressState);
         Word(SacredScriptJournalLayout.QuestNumberOffset, unchecked((uint)questNumber));
         Word(SacredScriptJournalLayout.RuntimeFlagsOffset, 1);
         if ((uint)previous < _records.Count)

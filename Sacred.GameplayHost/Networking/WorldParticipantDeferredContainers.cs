@@ -3,6 +3,7 @@ using Sacred.Core.Pak.Items;
 using Sacred.Core.World;
 using Sacred.Core.World.Sector;
 using Sacred.GameplayHost.Runtime;
+using Sacred.GameplayHost.Scripting;
 using Sacred.Network.Gameplay;
 using Sacred.World.Networking;
 
@@ -12,7 +13,7 @@ namespace Sacred.GameplayHost.Networking;
 internal sealed class WorldParticipantDeferredContainers(WorldCreatureConstructionAssets assets, GoldObjectReferencePool references,
     GoldWorldReplica replicas, SacredNetworkWorldBinding world, WorldParticipantPublications publications, WorldAmbientCreatureFactory factory)
 {
-    internal sealed record Placement(SacredScriptSectorRestoreRecord Row, uint Trigger, int X, int Y,
+    internal sealed record Placement(SacredScriptSectorRestoreRecord Row, uint Trigger, int X, int Y, byte Surface,
         GoldPhysicalVector Direction, byte[] Values);
 
     internal IReadOnlyList<Placement>? Prepare(WorldParticipantSectorPopulation request)
@@ -36,11 +37,15 @@ internal sealed class WorldParticipantDeferredContainers(WorldCreatureConstructi
             if (occupied.Contains((row.ObjectType, row.X, row.Y, 0))) continue;
             if (!world.TryInspectIndoorTile(row.X, row.Y, (ushort)floor, out var indoor, out var hasIndoorParent)) return null;
             if (indoor.HasValue && occupied.Contains((row.ObjectType, row.X, row.Y, floor))) continue;
-            var behavior = row.Surface == 0 ? sector.Pathing[row.X % Sector.TileCount, row.Y % Sector.TileCount].Properties.Behavior : indoor;
-            // 5FCCB0 tries to promote a ground blocker to an indoor placement only when its anchor has a parent.
-            var supportedBlocker = (row.Surface > 0 || !hasIndoorParent) &&
-                behavior is WldxTileBehavior.MovementBlockerA or WldxTileBehavior.MovementBlockerB;
-            if (behavior != WldxTileBehavior.None && !supportedBlocker)
+            var surface = checked((byte)row.Surface);
+            var ground = sector.Pathing[row.X % Sector.TileCount, row.Y % Sector.TileCount].Properties.Behavior;
+            if (surface == 0 && WorldScriptElevatedObjectSectorReload.PromotesToFirstFloor(ground, indoor.HasValue))
+                surface = 1;
+            var behavior = surface == 0 ? ground : indoor;
+            var supported = surface > 0 ? WorldScriptElevatedObjectSectorReload.SupportsFloor(behavior) :
+                behavior is WldxTileBehavior.None or WldxTileBehavior.MovementBlockerB ||
+                behavior == WldxTileBehavior.MovementBlockerA && !hasIndoorParent;
+            if (!supported)
                 throw new NotSupportedException($"Deferred container {row.TriggerName} at {row.X},{row.Y},{row.Surface} has tile behavior {behavior?.ToString() ?? "unresolved"}.");
             var item = templates.GetItem(row.ObjectType);
             var name = replicas.ScriptResources.FindName(row.TriggerName);
@@ -56,8 +61,8 @@ internal sealed class WorldParticipantDeferredContainers(WorldCreatureConstructi
             if (Math.Max(Math.Abs((long)x), Math.Abs((long)y)) < 1000)
                 throw new NotSupportedException("Deferred container needs the original near-origin model cache.");
             var heading = SacredStartupHeading.ToDirection(row.Facing > 0 ? row.Facing : item.ModelDesc.Angle3D);
-            result.Add(new(row, name.TriggerReference, x, y, new(heading.X, heading.Y, heading.Z), templates.GetInstance(row.ObjectType)));
-            occupied.Add((row.ObjectType, row.X, row.Y, row.Surface));
+            result.Add(new(row, name.TriggerReference, x, y, surface, new(heading.X, heading.Y, heading.Z), templates.GetInstance(row.ObjectType)));
+            occupied.Add((row.ObjectType, row.X, row.Y, surface));
         }
         return result;
     }
@@ -70,7 +75,7 @@ internal sealed class WorldParticipantDeferredContainers(WorldCreatureConstructi
             if (!references.TryAllocate(out var reference)) throw new InvalidDataException("Deferred container needs its granted object ID.");
             var row = placement.Row;
             var basis = new GoldObjectBaseState(reference, row.ObjectType, 0x90000001, (ushort)row.Sector,
-                placement.X, placement.Y, (byte)row.Surface, 0, placement.Trigger, factory.NextAllocationCounter(), owner, 0);
+                placement.X, placement.Y, placement.Surface, 0, placement.Trigger, factory.NextAllocationCounter(), owner, 0);
             var physical = GoldPhysicalConstructionWriter.Write(basis, placement.Direction);
             var item = GoldItemState.Create(physical, [], placement.Values, 0);
             var snapshot = GoldContainerState.Create(item, []);

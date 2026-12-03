@@ -1,6 +1,7 @@
 using System;
 using System.Globalization;
 using Sacred.Engine.Assets;
+using Sacred.GameplayHost.Runtime;
 using Sacred.UI.Character;
 
 namespace Sacred.Engine.Scene.InGame;
@@ -32,6 +33,11 @@ internal static class ActorPortraitCheats
         }
         message = $"portraits {(state.Layout is null ? "loading" : "ready")}; player {state.Player?.CharacterClass}; " +
             $"HP {state.Player?.Character.Health.Fraction:P0}; party {state.Party.Members.Count}";
+        if (state.Player is { } actor)
+        {
+            var progress = actor.Progression;
+            message += $"; level {progress.Level}; XP {progress.Experience}; level progress {SacredStartupExperience.LevelFraction(progress.Level, progress.Experience):P2}";
+        }
         for (var index = 0; index < state.Party.Members.Count; index++)
             EngineLog.WriteLine($"Party portrait {index}: {state.Party.Members[index].CharacterClass}; HP {state.Party.Members[index].Character.Health.Fraction:P0}.");
         return true;

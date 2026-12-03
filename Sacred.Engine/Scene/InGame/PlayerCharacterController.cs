@@ -57,6 +57,8 @@ internal sealed class PlayerCharacterController : IDisposable
     }
 
     public string SelectedCharacterName => TestCharacters.GetDisplayName(_requestedModelEntryId);
+    internal ushort Level => _loadout.Actor.Progression.Level;
+    internal bool CombatReady { get; set; }
     internal PlayerCombatContext? CombatContext => !_transitionPending && _activeAsset is { } asset &&
         _animation is { } animation && _scene.Models.Count > 0
             ? new(_loadout.Actor, asset, animation, _scene.Models[0]) : null;
@@ -104,7 +106,7 @@ internal sealed class PlayerCharacterController : IDisposable
                 ? isWalking
                     ? CharacterAnimationStateId.Walk
                     : CharacterAnimationStateId.Run
-                : CharacterAnimationStateId.Idle);
+                : CombatReady ? CharacterAnimationStateId.FightingIdle : CharacterAnimationStateId.Idle);
         if (_scene.Models.Count > 0)
             _scene.Models[0].SetPoseFollowingCamera(
                 _position,

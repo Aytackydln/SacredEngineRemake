@@ -160,6 +160,13 @@ public sealed class WorldCreatureInitialFactory
         _actors.Remove(actor.Base.ObjectReference);
     }
 
+    internal void RetireEnteredActor(WorldCreatureInitialActor actor)
+    {
+        Activation.DeactivateInitial(actor.Node);
+        _actors.Remove(actor.Base.ObjectReference);
+        _registration.Remove(actor.Base.ObjectReference);
+    }
+
     /// <summary>End this owner lifetime, including actors created by shared
     /// StartCode and every node in its shared activation queue. This is managed
     /// session invalidation, not a claim of native gameplay destructor effects.</summary>

@@ -62,6 +62,59 @@ public sealed class CreatureDeathConsumerTests
     }
 
     [TestMethod]
+    public void OfflineCorpseBurstUsesTheSuppliedPoseAndGroundHeight()
+    {
+        var catalogue = SacredParticleCatalogue.LoadEmbedded();
+        var effects = new WorldReceivedFxSystem();
+        var vertices = new[] { Vector3.Zero, new Vector3(20, 0, 40) };
+        Assert.IsTrue(effects.EmitOfflineCorpseDisappearance(500, new(new(10, 20), 30, 40, vertices)));
+        Assert.IsTrue(effects.EmitOfflineCorpseDisappearance(501, new(new(10, 20), 180, 90, vertices)));
+        Array.Fill(vertices, new Vector3(float.NaN));
+
+        var particles = new List<WorldParticle>();
+        effects.Advance(catalogue, 0, particles);
+        Assert.AreEqual(2L, effects.StartedCount);
+        Assert.IsTrue(particles.All(p => float.IsFinite(p.Height) && float.IsFinite(p.WorldX)));
+        Assert.IsTrue(particles.Max(p => p.Height) - particles.Min(p => p.Height) >= 150);
+    }
+
+    [TestMethod]
+    public void ExplicitAlternateEffectKeepsCorpseUntilTheRetiringPacket()
+    {
+        var world = new GoldWorldReplica(); world.Apply(Actor()); world.Apply(Event(0x17D, Words(500, 2)));
+        var corpse = world.Objects[500];
+        world.Apply(Event(0x14D, Words(500, 300, 400, 0, 1)));
+        Assert.AreEqual(0u, world.Objects[500].BaseState.Flags & GoldObjectLifecycleLayout.InactiveFlag);
+        world.Apply(Event(0x14E, Words(500, 300, 400, 0)));
+        Assert.AreNotEqual(0u, world.Objects[500].BaseState.Flags & GoldObjectLifecycleLayout.InactiveFlag);
+
+        var effects = new WorldReceivedFxSystem();
+        effects.Synchronize(world, actor => new(new(), 40, 50, [Vector3.Zero])
+            { InstanceVersion = actor.InstanceVersion }, _ => 40);
+        var particles = new List<WorldParticle>();
+        effects.Advance(SacredParticleCatalogue.LoadEmbedded(), 0, particles);
+        Assert.AreEqual(2L, effects.StartedCount);
+        Assert.AreEqual(corpse.InstanceVersion, world.Objects[500].InstanceVersion);
+    }
+
+    [TestMethod]
+    public void ImmediateDeathUsesTheAlternateMeshRecipeWithoutWaitingForCorpseDelay()
+    {
+        var effects = new WorldReceivedFxSystem();
+        var catalogue = SacredParticleCatalogue.LoadEmbedded();
+        Assert.IsTrue(catalogue.TryGetEventDefinition(0x30D, 0, out var recipe));
+        var vertices = Enumerable.Range(0, 1000).Select(i => new Vector3(i, 0, 0)).ToArray();
+        Assert.IsTrue(effects.EmitImmediateDeathEffect(500, new(new(2, 4), 35, 40, vertices)));
+        Array.Fill(vertices, new Vector3(float.NaN));
+
+        var particles = new List<WorldParticle>();
+        effects.Advance(catalogue, 0, particles);
+        Assert.AreEqual(1L, effects.StartedCount);
+        Assert.AreEqual(recipe.ModelBurstCount, particles.Count);
+        Assert.IsTrue(particles.All(p => float.IsFinite(p.WorldX)));
+    }
+
+    [TestMethod]
     public void OrdinaryCleanupExcludesPlayersProtectedCorpsesAndLiveActors()
     {
         var world=new GoldWorldReplica(); world.Apply(Actor());

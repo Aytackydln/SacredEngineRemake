@@ -14,12 +14,16 @@ public sealed record WorldScriptCreatureBlueprint(int SourceOffset, SacredScript
 {
     public static WorldScriptCreatureBlueprint Read(WorldScriptExecutionContext context, SacredScriptCommand command,
         SacredObjectTemplateArchive objects, CreaturePakArchive creatures)
+        => Read(context, command, objects, creatures, name =>
+            context.Definitions.ResolvePosition(name, context.Random, context.PositionAllowed));
+
+    internal static WorldScriptCreatureBlueprint Read(WorldScriptExecutionContext context, SacredScriptCommand command,
+        SacredObjectTemplateArchive objects, CreaturePakArchive creatures, Func<string, SacredScriptPosition> resolvePosition)
     {
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(objects);
         ArgumentNullException.ThrowIfNull(creatures);
-        var creation = SacredScriptCreatureCreationReader.Read(command,
-            name => context.Definitions.ResolvePosition(name, context.Random, context.PositionAllowed), context.Variables.Find);
+        var creation = SacredScriptCreatureCreationReader.Read(command, resolvePosition, context.Variables.Find);
         var item = objects.GetItem(creation.TypeId);
         var template = creatures.ResolveTemplate(item) ??
             throw new InvalidDataException($"Creature {creation.TypeId} has no resolved Creature.pak template.");

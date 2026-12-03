@@ -130,15 +130,15 @@ internal sealed class WorldMapInputController(
     private bool UpdatePointer(int mapWidth, int mapHeight, int viewportWidth, int viewportHeight)
     {
         var changed = false;
-        if (input.TryConsumeLeftClick(out var clickPosition) && input.IsLeftMouseButtonDown)
+        if (input.TryConsumeLeftClick(out var clickPosition, out var control))
         {
             if (!IsOnMap(clickPosition, mapWidth, mapHeight, viewportWidth, viewportHeight)) return false;
-            if (input.IsDown(VirtualKey.Control))
+            if (control)
             {
                 var target = TargetAt(clickPosition, mapWidth, viewportWidth, viewportHeight);
                 TeleportTo(target, "Ctrl + left click");
             }
-            else
+            else if (input.IsLeftMouseButtonDown)
             {
                 _mouseTargeting = true;
         EngineLog.WriteLine($"World map minimap target started at {clickPosition.X:0},{clickPosition.Y:0}.");
@@ -210,10 +210,10 @@ internal sealed class WorldMapInputController(
         return point.X >= 0 && point.X < mapWidth && point.Y >= 0 && point.Y < mapHeight;
     }
 
-    private void TeleportTo(Vector2 target, string source)
+    internal void TeleportTo(Vector2 target, string source)
     {
         teleport(target);
-        EngineLog.WriteLine($"World map teleport ({source}) to {target.X:0.##}, {target.Y:0.##}.");
+        EngineLog.WriteLine($"World map teleport requested via {source} to {target.X:0.##},{target.Y:0.##}.");
         requestSwitch(GameSceneId.InGame);
     }
 

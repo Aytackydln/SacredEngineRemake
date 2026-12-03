@@ -76,7 +76,7 @@ internal sealed partial class SacredGameRuntime
             if (!Uri.TryCreate("tcp://" + fields[0], UriKind.Absolute, out var endpoint) || endpoint.Port is < 1 or > 65535 || endpoint.AbsolutePath != "/" ||
                 !string.IsNullOrEmpty(endpoint.UserInfo) || !string.IsNullOrEmpty(endpoint.Query) || !string.IsNullOrEmpty(endpoint.Fragment))
                 throw new ArgumentException("Supply a TCP endpoint in host:port form.");
-            _serverJoin=new(_gameServer,_gameDirectory,fields[0],selection,mode) { SectorScriptSelection = _campaignSelection };
+            _serverJoin=new(_gameServer,_gameDirectory,fields[0],selection,mode);
             _debugUiControls.GameServer.ConnectionMode = mode;
             _debugUiControls.GameServer.Endpoint = fields[0];
             _debugUiControls.GameServer.Selection = selection;
@@ -90,6 +90,7 @@ internal sealed partial class SacredGameRuntime
     private void UpdateServerJoin()
     {
         if (_serverJoin is not { } join) return;
+        var wasFinished = join.IsFinished;
         if (_inGameScene is { } scene) join.ParticleQuality = scene.ParticleQuality;
         join.Update(replicas =>
         {
@@ -109,6 +110,7 @@ internal sealed partial class SacredGameRuntime
             join.SetSectorPatchWorld(_inGameScene.NetworkWorld);
             return true;
         });
+        if (!wasFinished && join.IsReady) _debugUiControls.GameServer.Visible = false;
     }
 
     internal void RequestServerConnection(string endpoint) => _cheats.Submit("set server " + endpoint);

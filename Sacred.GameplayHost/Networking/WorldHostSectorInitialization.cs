@@ -44,11 +44,15 @@ public sealed class WorldHostSectorInitialization
     public string? Blocker { get; private set; }
     public GoldSectorWork? Instruction { get; private set; }
     public string? EnterRegionBlocker { get; internal set; }
+    internal ushort? RegionEntrySelection { get; set; }
+    internal bool RegionEntryCompleted { get; set; }
     public Task<bool?> ContinueRegionEntryAsync(CancellationToken token=default)=>
         _enterRegion?.Invoke(token) ?? throw new InvalidOperationException("No current host continuation owns this Init callback.");
 
-    private WorldHostSectorInitialization(WorldHostStartupState startup, KeyxSectorRecord sector, Func<string,uint?> bindings)
-        => (_startup,Environment,_bindings) = (startup,new(sector),bindings);
+    internal bool IsReentry { get; private init; }
+
+    private WorldHostSectorInitialization(WorldHostStartupState startup, WorldScriptSectorEnvironment environment, Func<string,uint?> bindings)
+        => (_startup, Environment, _bindings) = (startup, environment, bindings);
 
     internal static async Task<bool?> RunOwnedAsync(WorldHostInitializationSession session,
         GoldGameConnection connection, string installation, uint sector,
@@ -67,11 +71,19 @@ public sealed class WorldHostSectorInitialization
                 throw new NotSupportedException("Initial sector work requires the actual campaign continuation.");
             var queue=session.Replicas.SectorWork;
             var first=queue.Work.Values.OrderBy(work=>work.Id).FirstOrDefault(work=>work.State is Sacred.Network.Gameplay.GoldSectorWorkState.Queued or Sacred.Network.Gameplay.GoldSectorWorkState.Executing);
-            if (!session.Replicas.SectorInterest.IsConfirmed || first is null || first.Entry.Sector!=sector || !first.Entry.RequestsInitialization)
-                throw new NotSupportedException("Initial sector callback needs the actual first ordered 0x148 server instruction requesting initialization; queued neighbor work cannot be skipped.");
+            if (!session.Replicas.SectorInterest.IsConfirmed || first is null || first.Entry.Sector != sector ||
+                (!first.Entry.RequestsInitialization && !first.ExecuteScripts))
+                throw new NotSupportedException("Sector callback requires the actual first ordered 0x148 initialization or entry instruction.");
+            var region = regionFactory();
+            var reentry = !first.Entry.RequestsInitialization;
+            if (reentry && !region.SectorEnvironments.ContainsKey(first.Entry.Sector))
+            {
+                region.SectorEntryBlocker = "Re-entry requires the completed original Init environment for this sector.";
+                return null;
+            }
+            region.SectorEntryBlocker = null;
             var instruction=first.State==GoldSectorWorkState.Executing ? first : queue.BeginNext()
                 ?? throw new InvalidOperationException("Initial sector work queue cannot begin its next operation.");
-            var region = regionFactory();
             if (region.InitialSector is { Completion: not null } previous && !ReferenceEquals(previous.Instruction, instruction))
             {
                 var prior = previous.Instruction!;
@@ -94,10 +106,22 @@ public sealed class WorldHostSectorInitialization
             var terrain=startup.Objects.Creatures?.Terrain ?? throw new InvalidOperationException("Initial sector needs its actual world terrain.");
             _ = terrain.Tiles.GetTile(SacredSectorCoordinates.ToTileOrigin(source.RawX),SacredSectorCoordinates.ToTileOrigin(source.RawY))
                 ?? throw new InvalidDataException("Requested sector has no original outdoor tile grid.");
-            if (region.TryInitialize(sector,linked.Token) is null) return null;
+            if (!reentry)
+            {
+                var regionResult = session.Phase == WorldHostInitializationPhase.InitialWorldUploadApproved
+                    ? await region.InitializeLiveAsync(session, sector, linked.Token).ConfigureAwait(false)
+                    : region.TryInitialize(sector, linked.Token);
+                if (regionResult is null) return null;
+            }
             if (region.InitialSector is null)
             {
-                region.InitialSector = new(startup,source,region.FindSectorFunction);
+                var environment = reentry ? region.SectorEnvironments[first.Entry.Sector] : new WorldScriptSectorEnvironment(source);
+                region.InitialSector = new(startup, environment, region.FindSectorFunction)
+                {
+                    IsReentry = reentry,
+                    IsCompleted = reentry,
+                    NativeResult = reentry ? false : null
+                };
                 region.InitialSector.Instruction=instruction;
                 var completionOwner = region.InitialSector;
                 region.InitialSector._enterRegion=entryToken=>WorldHostRegionEntryContinuation.RunOwnedAsync(session, completionOwner,gate,lifetime,entryToken);
@@ -117,6 +141,7 @@ public sealed class WorldHostSectorInitialization
             try { result = work.TryRun(publications, linked.Token); }
             finally { context.CurrentSectorRuntimeFlags = null; }
             await session.SendCallbackPublicationsAsync(publications, 0, linked.Token).ConfigureAwait(false);
+            if (work.IsCompleted) region.SectorEnvironments[first.Entry.Sector] = work.Environment;
             hero.RequireCurrent();
             if (!session.IsCurrent) throw new InvalidOperationException("Host receipt ended during initial sector work.");
             return result;
@@ -144,8 +169,7 @@ public sealed class WorldHostSectorInitialization
             foreach (var command in commands)
             {
                 if (command.Opcode is SacredScriptControlOpcodes.Stop or SacredScriptControlOpcodes.Nop) continue;
-                if (command.Opcode == SacredScriptExecutionOpcodes.SetSectorMonsterParameters &&
-                    SacredScriptOperandReader.Read(command).All(value => value.Kind == SacredScriptArgumentKind.Integer && value.Integer is not null)) continue;
+                if (WorldScriptSectorHandlers.HasLiteralMonsterParameters(command)) continue;
                 if (command.Opcode == SacredScriptCreateCreature.Opcode && context.CreatureWorld is WorldScriptCreatureWorld creatures)
                 {
                     try

@@ -21,6 +21,8 @@ public enum WldxTileBehavior : byte
     None = 0x00,
     MovementBlockerA = 0x01,
     MovementBlockerB = 0x02,
+    /// <summary>Used on indoor cells such as the container floor in sector 2847. Gold accepts it during floor reinsertion.</summary>
+    Unmapped03 = 0x03,
     StairsUp = 0x05,
     StairsDown = 0x06,
     StairsUpTwoLevels = 0x07,

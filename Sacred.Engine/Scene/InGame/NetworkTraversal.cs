@@ -18,6 +18,7 @@ internal sealed class NetworkTraversal(SacredNetworkWorldBinding world, WorldStr
     private readonly PortalTraversalController _portals = new(archive.Portals) { UseNativeTileCenters = true };
     private GoldObjectPosition? _pending;
     public bool StopsRoute { get; private set; }
+    public bool HasPendingRelocation => _pending.HasValue;
 
     public IndoorTileGroup? ActiveFloor => state.ActiveGroup;
     public byte Surface => world.LocalHero.BaseState.Surface;
@@ -33,6 +34,17 @@ internal sealed class NetworkTraversal(SacredNetworkWorldBinding world, WorldStr
     }
 
     public void SynchronizeFloor(Vector2 position) => state.ActiveGroup = _indoors.ResolveFloor(position, Surface);
+
+    public bool QueueTeleport(Vector2 destination)
+    {
+        if (!world.TryGetTraversalPosition(destination, 0, out var target)) return false;
+        _pending = target;
+        StopsRoute = true;
+        _stairs.Reset(destination, 0);
+        _indoorStairs.Reset();
+        _portals.Reset(destination);
+        return true;
+    }
 
     public bool Update(SacredCamera camera, Vector2 start, NetworkMovementPublisher publisher)
     {

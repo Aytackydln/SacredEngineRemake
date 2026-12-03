@@ -56,6 +56,8 @@ public static class GoldCreatureStateLayout
     /// <summary>Native +0x2B6: initial ECS selector low byte (Gold CreateNPC 0x483D0A).</summary>
     public const int Byte2B6Offset = 249;
     public const int Word2B7Offset = 250;
+    /// <summary>Gold FillSector 0x4811B7 sets native byte +0x2B8 bit 7.</summary>
+    public const ushort SectorFillFlag = 0x8000;
     public const int Block2B9Offset = 252;
     public const int Block2B9Size = 16;
     /// <summary>Original CreateNPC placement copied from base position at Gold

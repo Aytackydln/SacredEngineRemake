@@ -17,6 +17,7 @@ public sealed class WorldObjectScriptIndex
     private static readonly IReadOnlyList<WorldObjectScriptPlacement> EmptyPlacements = Array.Empty<WorldObjectScriptPlacement>();
     private readonly FrozenDictionary<SectorCoord, IReadOnlyList<WorldObjectScriptPlacement>> _bySector;
     private readonly FrozenDictionary<SectorCoord, IReadOnlyList<WorldObjectScriptPlacement>> _sectorPresentations;
+    private readonly FrozenDictionary<string, WorldObjectScriptPlacement> _namedPlacements;
     public static WorldObjectScriptIndex Empty { get; } = new([], []);
     public int Count { get; }
     public IReadOnlyList<WorldObjectScriptPlacement> Placements { get; }
@@ -36,6 +37,9 @@ public sealed class WorldObjectScriptIndex
         SectorPresentations = ShareDoorTriggers(Placements, sectorPresentations);
         _bySector = GroupPlacements(Placements);
         _sectorPresentations = GroupPlacements(SectorPresentations);
+        _namedPlacements = Placements.Concat(SectorPresentations).Where(p => !string.IsNullOrEmpty(p.ScriptName))
+            .DistinctBy(p => p.ScriptName!, StringComparer.OrdinalIgnoreCase)
+            .ToFrozenDictionary(p => p.ScriptName!, StringComparer.OrdinalIgnoreCase);
     }
 
     public static WorldObjectScriptIndex Load(
@@ -93,6 +97,8 @@ public sealed class WorldObjectScriptIndex
                     {
                         PreciseWorldPosition = precisePosition,
                         FacingDegrees = creation.FacingDegrees,
+                        ScriptName = creation.Name,
+                        UseCallback = creation.UseScript,
                         Door = item.ModelDesc.Category == SacredItemCategory.Door
                             ? doors.Resolve(creation, command.FileOffset) : null
                     });
@@ -111,6 +117,8 @@ public sealed class WorldObjectScriptIndex
     }
 
     public IReadOnlyList<WorldObjectScriptPlacement> GetPlacements(SectorCoord sector) => _bySector.GetValueOrDefault(sector, EmptyPlacements);
+    public WorldObjectScriptPlacement? FindNamedPlacement(string name) =>
+        _namedPlacements.TryGetValue(name, out var placement) ? placement : null;
     internal IReadOnlyList<WorldObjectScriptPlacement> GetSectorPresentations(SectorCoord sector) =>
         _sectorPresentations.GetValueOrDefault(sector, EmptyPlacements);
 
@@ -157,6 +165,13 @@ public readonly record struct WorldObjectScriptPlacement(uint ScriptOffset, uint
 
     public WorldDoorDefinition? Door { get; init; }
     public IReadOnlyList<uint>? EquipmentTypes { get; init; }
+    public ushort? CreatureLevel { get; init; }
+    public ushort? CreatureAssignedLevel { get; init; }
+    public int CreatureAggression { get; init; } = -1;
+    public uint CreatureBehavior { get; init; }
+    public string? ScriptName { get; init; }
+    public string? DeathCallback { get; init; }
+    public string? UseCallback { get; init; }
     public SacredAuthoredNpcOverheads? NpcOverheads { get; init; }
 
     public bool UsesTileCellPosition => !PreciseWorldPosition.HasValue;

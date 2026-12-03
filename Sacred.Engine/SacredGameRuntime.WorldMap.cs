@@ -1,4 +1,5 @@
 using System;
+using System.Globalization;
 using Sacred.Engine.Scene;
 using Sacred.World.Map;
 
@@ -24,9 +25,17 @@ internal sealed partial class SacredGameRuntime
             message = "map closed";
             return true;
         }
+        if (value.Split(' ', StringSplitOptions.RemoveEmptyEntries) is ["travel", var xText, var yText] &&
+            float.TryParse(xText, NumberStyles.Float, CultureInfo.InvariantCulture, out var x) &&
+            float.TryParse(yText, NumberStyles.Float, CultureInfo.InvariantCulture, out var y))
+        {
+            message = _scenes.ActiveScene is WorldMapScene map && map.TryTravelTo(new(x, y))
+                ? "map travel requested" : "Open the map containing that destination before requesting map travel.";
+            return true;
+        }
         if (!Enum.TryParse<WorldMapKind>(value, true, out var kind) || !Enum.IsDefined(kind))
         {
-            message = "Usage: set map <ancaria|underworld|close|status>";
+            message = "Usage: set map <ancaria|underworld|close|status|travel x y>";
             return true;
         }
         _worldMapControls.SelectedMap = kind;

@@ -27,7 +27,11 @@ internal static class WorldHostSectorContainers
         }
     }
 
-    public static List<GoldMessage> Prepare(WorldHostStartupState startup, WorldScriptStartupTerrain terrain, uint sector)
+    public static List<GoldMessage> Prepare(WorldHostStartupState startup, WorldScriptStartupTerrain terrain, uint sector) =>
+        Prepare(startup, terrain, sector, null);
+
+    internal static List<GoldMessage> Prepare(WorldHostStartupState startup, WorldScriptStartupTerrain terrain,
+        uint sector, IReadOnlySet<uint>? alreadyPublished)
     {
         var containers = terrain.PlacedContainers(sector).ToArray();
         if (containers.Length == 0) return [];
@@ -36,6 +40,7 @@ internal static class WorldHostSectorContainers
         foreach (var container in containers)
         {
             var basis = container.BaseState;
+            if (alreadyPublished?.Contains(basis.ObjectReference) == true) continue;
             var trigger = basis.TriggerReference;
             if ((basis.Flags & ~0x10000u) != 0x201 || container.PendingAnimationEvent is not null ||
                 !startup.Triggers.Records.TryGetValue(trigger, out var link) || link.Referent != basis.ObjectReference ||

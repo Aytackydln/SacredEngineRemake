@@ -44,6 +44,8 @@ internal sealed class ModelsMetadataTable
     public float MotionPlaybackSpeed(uint index) => _motionSpeeds.GetValueOrDefault(index, 1);
     public float CharacterPlaybackSpeed(string modelName, CharacterMotionKind kind, CharacterMotionWeaponStyle style) =>
         _modelMotions.TryGetValue(modelName, out var table) ? MotionPlaybackSpeed(table.GetWithFallback(kind, style)) : 1;
+    public float CharacterBowReleaseTail(string modelName, CharacterMotionKind kind, CharacterMotionWeaponStyle style) =>
+        _modelMotions.TryGetValue(modelName, out var table) ? _bowReleaseTails.GetValueOrDefault(table.GetWithFallback(kind, style)) : 0;
     public float ModelPlaybackSpeed(string modelName, byte slot) =>
         _modelMotions.TryGetValue(modelName, out var table) ? MotionPlaybackSpeed(table.MotionIndexes[slot]) : 1;
 

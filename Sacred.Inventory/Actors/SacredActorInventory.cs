@@ -68,6 +68,20 @@ public sealed class SacredActorInventory
         });
     }
 
+    /// <summary>Replace the projected native hand pair in one inventory update.</summary>
+    public void SetReceivedHands(SacredItemInstance? offhand, SacredItemInstance? mainHand)
+    {
+        var left = EquipmentSlots.FirstOrDefault(slot => slot.Type == EquipmentSlotType.LeftHand);
+        var right = EquipmentSlots.FirstOrDefault(slot => slot.Type == EquipmentSlotType.RightHand);
+        Update(() =>
+        {
+            if (left?.Instance is { } oldOffhand) Remove(oldOffhand.InstanceId);
+            if (right?.Instance is { } oldMainHand) Remove(oldMainHand.InstanceId);
+            if (left is not null && offhand is not null) EquipReceived(EquipmentSlots.IndexOf(left), offhand);
+            if (right is not null && mainHand is not null) EquipReceived(EquipmentSlots.IndexOf(right), mainHand);
+        });
+    }
+
     /// <summary>Only changes ownership/equipment after a complete placement succeeds.</summary>
     public bool TryStore(SacredItemInstance item, int x, int y)
     {

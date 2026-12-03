@@ -14,6 +14,7 @@ public sealed class ActorPortraitAssets
     public UiTextureRegion HealthFull { get; }
     public UiTextureRegion HealthEmpty { get; }
     public UiTextureRegion ExperienceFrame { get; }
+    public UiTextureRegion ExperienceFill { get; }
     public IReadOnlyDictionary<uint, int> Selectors { get; }
     public IReadOnlyList<SacredExecutableUiTextureDefinitionLayout> Definitions { get; }
 
@@ -23,6 +24,7 @@ public sealed class ActorPortraitAssets
         Definitions = definitions; Selectors = selectors;
         HealthFull = new(definitions[41]); HealthEmpty = new(definitions[42]);
         ExperienceFrame = new(definitions[66]);
+        ExperienceFill = new(definitions[67]);
     }
 
     public UiTextureRegion? GetPortrait(uint actorType) => Selectors.TryGetValue(actorType, out var selector)

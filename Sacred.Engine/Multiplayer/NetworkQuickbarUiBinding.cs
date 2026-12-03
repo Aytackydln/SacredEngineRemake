@@ -18,6 +18,7 @@ internal sealed class NetworkQuickbarUiBinding(AssetManager assets, BottomHudSta
     private SacredSavedInventory? _inventoryAtSelection;
     private readonly Dictionary<int, (uint Offhand, uint MainHand)> _storedHands = new();
     private int? _selectedWeapon;
+    private int? _savedCombatSlot;
 
     public (uint Offhand, uint MainHand)? StoredHands(GoldWorldReplica world, int slot) =>
         ReferenceEquals(_inventoryAtSelection, world.FindInventory(world.LocalPlayerSlot)) &&
@@ -44,7 +45,12 @@ internal sealed class NetworkQuickbarUiBinding(AssetManager assets, BottomHudSta
             _inventoryAtSelection = inventory;
         }
         hud.SelectedWeaponSlot = _selectedWeapon ?? inventory?.SelectedWeaponSlot ?? 0;
-        hud.SelectedCombatArtSlot = inventory?.SelectedCombatArtSlot ?? 0;
+        var savedCombatSlot = inventory?.SelectedCombatArtSlot ?? 0;
+        if (_savedCombatSlot != savedCombatSlot)
+        {
+            _savedCombatSlot = savedCombatSlot;
+            hud.SelectedCombatArtSlot = savedCombatSlot;
+        }
         var sets = new HudWeaponSet[SacredQuickSlotDefinitions.MaximumSlots];
         for (var index = 0; index < sets.Length; index++)
         {

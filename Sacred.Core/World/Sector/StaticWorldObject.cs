@@ -35,7 +35,16 @@ public readonly record struct StaticWorldObject(
 
     /// <summary>Authored CreateNPC equipment types in script order.</summary>
     public IReadOnlyList<uint>? ScriptEquipmentTypes { get; init; }
+    public ushort? ScriptCreatureLevel { get; init; }
+    public ushort? ScriptCreatureAssignedLevel { get; init; }
+    public int ScriptCreatureAggression { get; init; } = -1;
+    public uint ScriptCreatureBehavior { get; init; }
     public SacredAuthoredNpcOverheads? ScriptNpcOverheads { get; init; }
+    /// <summary>Original script object identity and, for Res: names, the creature's display name.</summary>
+    public string? ScriptName { get; init; }
+    public int? ScriptQuestNumber { get; init; }
+    public string? ScriptDeathCallback { get; init; }
+    public string? ScriptUseCallback { get; init; }
 
     /// <summary>Script trigger identity shared by linked door models.</summary>
     public uint? DoorTriggerId { get; init; }

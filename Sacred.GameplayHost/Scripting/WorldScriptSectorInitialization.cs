@@ -1,6 +1,4 @@
-using System.Globalization;
 using Sacred.Assets.GameBin;
-using Sacred.Core.GameBin.Scripts;
 
 namespace Sacred.GameplayHost.Scripting;
 
@@ -12,11 +10,9 @@ internal static class WorldScriptSectorInitialization
     public static (ushort? Function, bool NativeResult) Select(WorldScriptSectorEnvironment sector,
         IReadOnlyList<SacredScriptFunction> functions, Func<string,uint?> cached)
     {
-        var name = string.Create(CultureInfo.InvariantCulture,$"Sector{sector.Coordinate.X}{sector.Coordinate.Y:D3}Init");
+        var name = WorldSectorScriptCatalog.Name(sector.Coordinate, initialize: true);
         if (cached(name) is { } packed) return ((ushort)packed,true);
-        var index = -1;
-        for (var candidate = 0; candidate < functions.Count; candidate++)
-            if (WorldScriptNameComparer.Instance.Equals(functions[candidate].Name,name)) { index = candidate; break; }
+        var index = WorldSectorScriptCatalog.Find(functions, name);
         return index == 0 ? (null,false) : (unchecked((ushort)index),true);
     }
 
@@ -27,9 +23,7 @@ internal static class WorldScriptSectorInitialization
             context.IsExecutingStartup || context.AssociatedCreatureReference != 0)
             throw new InvalidOperationException("Sector initialization requires its completed startup and unassociated ordinary scope.");
         var selection = Select(sector,context.Functions,cached);
-        context.CurrentSector = sector;
-        context.IsInitializingSector = true;
-        try { return selection.Function is { } index && !invoke(index) ? null : selection.NativeResult; }
-        finally { context.CurrentSector = null; context.IsInitializingSector = false; }
+        return WorldScriptSectorCallbacks.InScope<bool?>(context, sector, initialize: true,
+            () => selection.Function is { } index && !invoke(index) ? null : selection.NativeResult);
     }
 }

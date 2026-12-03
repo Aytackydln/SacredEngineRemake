@@ -6,8 +6,33 @@ namespace Sacred.GameplayHost.Scripting;
 
 public sealed partial class WorldScriptEffectWorld
 {
+    internal void RetireEnteredEffects(WorldScriptStartupTerrain terrain, ushort sector)
+    {
+        for (var index = _created.Count - 1; index >= 0; index--)
+        {
+            var effect = _created[index];
+            if (effect.BaseState.Sector != sector || !Sacred.GameplayHost.Networking.WorldSectorDeparture.IsTransient(effect.BaseState)) continue;
+            terrain.UnlinkEnteredObject(effect.BaseState, 0, effect.NextOnTile);
+            terrain.Membership.Move(effect.BaseState.ObjectReference, sector, 0);
+            _activation.DeactivateInitial(effect.Node);
+            _created.RemoveAt(index);
+        }
+    }
+
+    internal bool TryUnlinkSuccessor(uint previous, uint removed, uint next, out uint following)
+    {
+        var index = _created.FindIndex(effect => effect.BaseState.ObjectReference == previous);
+        following = 0;
+        if (index < 0) return false;
+        var effect = _created[index];
+        if (effect.NextOnTile == removed) _created[index] = effect with { NextOnTile = next };
+        else following = effect.NextOnTile;
+        return true;
+    }
     internal WorldEnteredSmokeEffect? EnteredSmoke { get; init; }
     internal WorldEnteredSmokeEffect? EnteredSmallFire { get; init; }
+
+    internal bool IsFixedEnteredEffect(uint type) => type == _definitions.Resource;
 
     private WorldEnteredSmokeEffect? FindEnteredSmokeFamily(uint type) =>
         EnteredSmoke?.Definition.Resource == type ? EnteredSmoke :

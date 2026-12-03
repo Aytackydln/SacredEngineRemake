@@ -13,6 +13,8 @@ public static class SacredScriptExecutionOpcodes
     /// multiplayer. Single-player requires the original hero teleport/copy.</summary>
     public const ushort StartPosition = 45;
     public const ushort QuestBook = 53;
+    /// <summary>Gold 0x4A6EA0 sets the current function quest's journal information word.</summary>
+    public const ushort SetQuestInformation = 87;
     /// <summary>Gold 0x49A4B0: update a quest's journal compass target or pending compass scratch.</summary>
     public const ushort QuestCompassPosition = 63;
     /// <summary>Gold 0x49AC80: named object/resource compass target, with
@@ -28,6 +30,15 @@ public static class SacredScriptExecutionOpcodes
     public const ushort SetCreatureHitPoints = 52;
     public const ushort TriggerQuest = 20;
     public const ushort ActivateQuest = 21;
+    public const ushort QuestDone = 10;
+    public const ushort QuestNotDone = 11;
+    public const ushort QuestInProgress = 12;
+    public const ushort QuestNotInProgress = 13;
+    /// <summary>Gold 0x48EE20 selects the exit callback and journal state 100.</summary>
+    public const ushort FinishQuest = 15;
+    /// <summary>Gold 0x48EE20 selects the loss callback and journal state 101.</summary>
+    public const ushort LoseQuest = 54;
+    public const ushort DeleteCreature = 55;
     public const ushort CallFunction = 22;
     public const ushort DefinePosition = 23;
     public const ushort SetVariable = 67;

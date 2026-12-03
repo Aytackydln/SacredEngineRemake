@@ -7,7 +7,11 @@ using Sacred.World.Particles;
 namespace Sacred.World.Networking;
 
 public sealed record WorldCreatureMarkerActor(GoldReplicatedObject Replica, Vector2 Position, float GroundHeight,
-    uint BlockRadius, bool Focused = false);
+    uint BlockRadius, bool Focused = false)
+{
+    public bool QuestTarget { get; init; }
+    public bool CombatReady { get; init; }
+}
 
 /// <summary>Enemy hover and local-player combat health rings; authoritative health updates change their arcs.</summary>
 public sealed class SacredNetworkCreatureMarkers
@@ -45,18 +49,20 @@ public sealed class SacredNetworkCreatureMarkers
             if (replica.Creature is not { } creature || replica.Values is not { MaximumHitPoints: > 0 } values ||
                 (replica.CurrentHitPoints ?? values.CurrentHitPoints) <= 0 ||
                 replica.IsDead ||
-                (replica.BaseState.Flags & (GoldObjectLifecycleLayout.InactiveFlag | GoldObjectStateLayout.HiddenFlag | 0x100000)) != 0) continue;
+                (replica.BaseState.Flags & GoldObjectLifecycleLayout.InactiveFlag) != 0) continue;
             var reference = replica.BaseState.ObjectReference;
             var local = reference == localReference;
-            var enemy = !local && hero?.Creature is not null && SacredNetworkCreatureRelations.AreEnemies(world, replica, hero);
+            if (!local && (replica.BaseState.Flags & GoldObjectStateLayout.SuppressEnemyHealthFlag) != 0) continue;
+            var enemy = !local && hero?.Creature is not null &&
+                SacredNetworkCreatureRelations.AreEnemies(world, hero, replica);
             // Gold 61258A raises the hovered enemy timer to one second. 599A86
             // refreshes only the local player's timer from its fight-mode bit.
-            if (local ? creature.IsInFightMode : enemy && actor.Focused) Show(reference);
+            if (local ? creature.IsInFightMode || actor.CombatReady : enemy && actor.Focused) Show(reference);
             var remaining = (local || enemy) && _visible.TryGetValue(reference, out var timer) && timer.Instance == replica.InstanceVersion
                 ? timer.Remaining : 0;
             var champion = ((replica.Physical?.WordB0 ?? 0) & GoldPhysicalStateLayout.ChampionGroundSymbolFlag) != 0;
             var elite = (creature.BehaviorFlags & GoldCreatureStateLayout.EliteGroundSymbolFlag) != 0;
-            if (remaining <= 0 && !champion && !elite) continue;
+            if (remaining <= 0 && !champion && !elite && !actor.QuestTarget) continue;
             var alpha = SacredCreatureHealthDisplay.Alpha(remaining);
             var normalizedLevel = SacredCreatureProgressionRules.BaseLevelForDifficulty(values.Level, difficulty, levels);
             var color = tuning.LevelColor((int)normalizedLevel, heroLevel) | alpha << 24;
@@ -73,7 +79,7 @@ public sealed class SacredNetworkCreatureMarkers
             }
             result.Add(new(reference, actor.Position, actor.GroundHeight, radius,
                 Math.Clamp((replica.CurrentHitPoints ?? values.CurrentHitPoints) / (float)values.MaximumHitPoints, 0, 1),
-                color, border, remaining > 0, champion, elite));
+                color, border, remaining > 0, champion, elite) { QuestTarget = actor.QuestTarget });
         }
         Markers = result;
 

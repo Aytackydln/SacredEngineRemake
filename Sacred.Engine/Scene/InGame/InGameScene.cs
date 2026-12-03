@@ -102,8 +102,10 @@ internal sealed partial class InGameScene : IGameScene
         _scene.NpcOverheads.Camera = _camera;
         _footprints = new PlayerFootprintController(_assets, _worldStreamer, _scene);
         _player = new PlayerCharacterController(_assets, _scene, saveState.CharacterName);
-        _doors = new DoorSceneController(_assets, _scene, SacredOfflineObjectWorld.Create(_assets, resources.WorldArchive),
-            () => _camera.WorldCenter);
+        var offlineWorld = SacredOfflineObjectWorld.Create(_assets, resources.WorldArchive, _assets.Resources, EngineLog.WriteLine);
+        offlineWorld.PopulationHeroLevel = () => _player.Level;
+        _doors = new DoorSceneController(_assets, _scene, offlineWorld, () => _camera.WorldCenter)
+            { OfflineParticles = _particles };
         _worldLighting = new WorldLightingController(saveState.WorldLightingMode, resources.NightDarkness);
         var hud = new BottomHudState { Visible = false, DayFraction = _worldLighting.DayFraction };
         _scene.Hud = hud;
@@ -131,6 +133,7 @@ internal sealed partial class InGameScene : IGameScene
             () => new Vector2(window.ClientWidth, window.ClientHeight));
         _scene.Debug.StairsMapVisible = saveState.StairsTilesVisible;
         _scene.Debug.BlockedAreasVisible = saveState.BlockedTilesVisible;
+        const uint offlineDifficulty = 2;
         _scene.Minimap.DifficultyDisplayName = "Silver";
         _inputController = new InGameInputController(
             window.Input,
@@ -169,6 +172,9 @@ internal sealed partial class InGameScene : IGameScene
         _inputController.SetPlayerMovementSpeedMultiplier(saveState.PlayerMovementSpeedMultiplier);
         _inputController.CombatActionRequested = request => RequestPlayerCombat(request);
         _inputController.CombatActive = () => _combatActions.Active;
+        _inputController.OfflineCombat = new(_assets, _doors, _particles.CreatureMarkers, _camera,
+            () => _inputController.SurfaceLevel, _scene.CombatText, offlineDifficulty)
+        { Projectiles = new(_assets, _scene), SectorEnvironment = _worldArchive.GetEnvironment };
         _inputController.Portals = new PortalTraversalController(resources.WorldArchive.Portals);
         _portalScript = resources.WorldArchive.Portals;
         Bootstrap();
@@ -242,6 +248,19 @@ internal sealed partial class InGameScene : IGameScene
 
     internal void Teleport(Vector2 destination)
     {
+        if (_networkPresentation is not null || _networkClient?.IsWorldApproved == true)
+        {
+            if (NetworkWorldReady && !NetworkConsoleWalkActive && _networkMovement?.QueueTeleport(destination) == true)
+                EngineLog.WriteLine($"Network teleport requested to {destination.X:0.##}, {destination.Y:0.##}.");
+            else EngineLog.WriteLine("Network teleport unavailable for the current actor or destination.");
+            return;
+        }
+        ResetLocalPosition(destination);
+        EngineLog.WriteLine($"Teleported to {destination.X:0.##}, {destination.Y:0.##}.");
+    }
+
+    private void ResetLocalPosition(Vector2 destination)
+    {
         _inputController.Teleport(destination);
         _footprints.Reset(destination);
     }
@@ -259,7 +278,11 @@ internal sealed partial class InGameScene : IGameScene
         if (WorldLightingCheats.TryExecute(option, value, _worldLighting, _scene.Lighting, out message)) return true;
         if (_escapeMenu.TrySetCheatOption(option, value, out message)) return true;
         if (option.Equals("server-actors", StringComparison.OrdinalIgnoreCase) && _networkPresentation is { } actors)
-        { message = actors.DescribeNearbyActors(); return true; }
+        {
+            message = value.Split(' ', StringSplitOptions.RemoveEmptyEntries) is ["sector", var sector] && ushort.TryParse(sector, out var id)
+                ? actors.DescribeSectorActors(id) : actors.DescribeNearbyActors();
+            return true;
+        }
         if (_networkPresentation is { } network &&
             (NetworkStatusEffectCheats.TryExecute(option, value, network.GameplayObjects, out message) ||
              NetworkGroundSymbolCheats.TryExecute(option, value, network, _assets, out message) ||
@@ -275,6 +298,17 @@ internal sealed partial class InGameScene : IGameScene
         if (TrySetNpcOverheads(option, value, out message)) return true;
         switch (option.ToLowerInvariant())
         {
+            case "quest":
+                var args = value.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+                message = args.Length == 2 && int.TryParse(args[1], out var questNumber) && args[0] is "status" or "enter"
+                    ? _doors.OfflineQuestStatus(questNumber, args[0] == "enter")
+                    : "Use set quest <status|enter> <quest number>.";
+                return true;
+            case "quest-compass" when value.Equals("status", StringComparison.OrdinalIgnoreCase):
+                message = _scene.MainQuestDirection is { } direction
+                    ? $"Main quest compass tracking offset {direction.X:0.##},{direction.Y:0.##} tiles."
+                    : "Main quest compass waiting for an active journal target.";
+                return true;
             case "hud" when value.Equals("status", StringComparison.OrdinalIgnoreCase):
                 message = $"bottom HUD {(_scene.Hud!.Layout is null ? "loading" : "ready")}; calendar {_worldLighting.DayFraction * 24:0.00}h; " +
                     $"level {_scene.EquipmentUi.Actor?.Progression.Level}; quick slots {_scene.Hud.Layout?.QuickSlots.HandSlots.Count}; " +
@@ -469,14 +503,23 @@ internal sealed partial class InGameScene : IGameScene
         _portraitInput.Update();
         FrameProfiler.End(FrameStage.UiInput, stageStart);
         if (_scene.EscapeMenu!.IsOpen) { UpdatePausedNetworkMovement(deltaSeconds); return; }
+        if (_inputController.UpdateMapInput(deltaSeconds))
+        {
+            UpdatePausedNetworkMovement(deltaSeconds);
+            return;
+        }
         UpdateNetworkBinding(deltaSeconds);
         if (_networkPresentation is null)
         {
             stageStart = FrameProfiler.Begin();
+            _player.CombatReady = _combatActions.InFightMode;
             _inputController.Update(deltaSeconds);
             FrameProfiler.End(FrameStage.PlayerInput, stageStart);
             stageStart = FrameProfiler.Begin();
             _combatActions.Update(_player.CombatContext, deltaSeconds);
+            _combatActions.UpdateAggro(_inputController.UpdateCreatureMarkers(deltaSeconds));
+            _inputController.OfflineCombat?.UpdateReadouts(deltaSeconds);
+            _inputController.OfflineCombat?.AddPlayerRing(_player.CombatContext, _combatActions.RingAlpha);
             FrameProfiler.End(FrameStage.Combat, stageStart);
         }
         else _combatActions.Reset();
@@ -487,6 +530,8 @@ internal sealed partial class InGameScene : IGameScene
         Renderer.UpdateAutoRenderResolution(_camera.Zoom);
         stageStart = FrameProfiler.Begin();
         _doors.Update(PresentedWorld, _camera.WorldCenter, deltaSeconds, _scene.Indoor.ActiveGroup);
+        if (_networkPresentation is null)
+            _scene.MainQuestDirection = _doors.OfflineMainQuestTarget is { } target ? target - _camera.WorldCenter : null;
         _particles.ObjectSparkles.SetObjects(_doors.DroppedItemSparkles);
         _debugCrowd.Update(_scene, deltaSeconds);
         FrameProfiler.End(FrameStage.Doors, stageStart);
@@ -548,7 +593,7 @@ internal sealed partial class InGameScene : IGameScene
 
     private void UpdateRegionDisplayName()
     {
-        var regionDisplayName = _regionNames?.GetDisplayName(_camera.WorldCenter) ?? string.Empty;
+        var regionDisplayName = _regionNames?.GetDisplayName(_scene.Minimap.PlayerPosition ?? _camera.WorldCenter) ?? string.Empty;
         _scene.Minimap.RegionDisplayName = regionDisplayName;
         if (string.Equals(_lastRegionDisplayName, regionDisplayName, StringComparison.Ordinal))
             return;

@@ -5,6 +5,7 @@ using System.Numerics;
 using System.Threading.Tasks;
 using Sacred.Core.Pak.Creature;
 using Sacred.Core.Pak.Items;
+using Sacred.Core.Runtime;
 using Sacred.Engine.Animation;
 using Sacred.Engine.Assets;
 using Sacred.Engine.Scene;
@@ -69,11 +70,15 @@ internal sealed class NetworkActorPresentation
     public float GlobalAnimationScale { get; init; } = 1;
     public void ContinueCombatFrom(NetworkActorPresentation previous)
     {
+        _fightRemaining = previous._fightRemaining;
         if (previous._combat is null || _animation is null || CombatMotionLoader is null) return;
         _combat = new(_animation, CombatMotionLoader) { MotionSource = _motionSource };
         _combat.ContinueFrom(previous._combat);
     }
     public bool IsLocal { get; init; }
+    internal bool LocallyThreatened { get; set; }
+    internal bool CombatReady { get; private set; }
+    private float _fightRemaining;
     public Func<Vector2, float>? TerrainHeight { get; init; }
     public SceneModel Model { get; }
     public long? InstanceVersion => _lastInstanceVersion;
@@ -205,6 +210,8 @@ internal sealed class NetworkActorPresentation
     {
         if (actor.IsDead)
         {
+            CombatReady = false;
+            _fightRemaining = 0;
             if (_lastInstanceVersion != actor.InstanceVersion)
             {
                 var facing = actor.FacingBits ?? actor.BaseState.Word28;
@@ -268,8 +275,12 @@ internal sealed class NetworkActorPresentation
         if (action is 1 or 2) _locomotionAction = action;
         if (LocomotionSpeedResolver is { } resolveSpeed)
             LocomotionPlaybackSpeed = resolveSpeed(actor, _locomotionAction, _motion.Speed);
+        _fightRemaining = LocallyThreatened || _combat?.Active == true
+            ? SacredCreatureHealthDisplay.HoverSeconds
+            : SacredCreatureHealthDisplay.Advance(_fightRemaining, deltaSeconds);
+        CombatReady = !actor.Creature!.IsSleeping && (actor.Creature.IsInFightMode || _fightRemaining > 0);
         _animation?.SetLocomotionState(moving ? _locomotionAction == 1 ? CharacterAnimationStateId.Walk : CharacterAnimationStateId.Run
-            : actor.Creature!.IsInFightMode ? CharacterAnimationStateId.FightingIdle : CharacterAnimationStateId.Idle);
+            : CombatReady ? CharacterAnimationStateId.FightingIdle : CharacterAnimationStateId.Idle);
         height = TerrainHeight?.Invoke(position) ?? height;
         _pendingHeight = height;
         _lastPosition = position;

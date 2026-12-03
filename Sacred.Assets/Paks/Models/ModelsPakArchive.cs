@@ -218,7 +218,11 @@ public sealed class ModelsPakArchive : IDisposable
             animationPayload,
             motionName,
             ReadModelPayloadMetadata(metadataPrefix).Scale);
-        return clip is null ? null : clip with { PlaybackSpeedMultiplier = _metadata.CharacterPlaybackSpeed(baseModelName, kind, weaponStyle) };
+        return clip is null ? null : clip with
+        {
+            PlaybackSpeedMultiplier = _metadata.CharacterPlaybackSpeed(baseModelName, kind, weaponStyle),
+            BowReleaseTailFraction = _metadata.CharacterBowReleaseTail(baseModelName, kind, weaponStyle)
+        };
     }
 
     /// <summary>Loads an animation from the native per-model motions[] slot.</summary>

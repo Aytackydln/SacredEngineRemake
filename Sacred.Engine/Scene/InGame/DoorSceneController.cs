@@ -75,9 +75,11 @@ internal sealed partial class DoorSceneController
             _animationStates[pair.Key] = obj.IsActivated;
         }
         UpdateDoorAnimations(deltaSeconds);
+        UpdateOfflineDeaths(deltaSeconds);
         foreach (var animation in _npcAnimations.Values)
             _npcAnimationBatch.Add(animation, 1);
         _npcAnimationBatch.Run(deltaSeconds);
+        CollectOfflineCorpseDisappearance();
     }
 
     public bool IsDoorAt(Vector2 worldPosition) => FindInteractiveAt(worldPosition) is not null;
@@ -112,7 +114,7 @@ internal sealed partial class DoorSceneController
                     : States.IsLocked(trigger);
                 return (obj.Reference, trigger, WorldModelPose.TilePosition(obj.Placement), obj.IsActivated, locked);
             });
-    public bool HasPendingLoads => _loads.Count != 0 || _desiredModels.Keys.Any(id => !_models.ContainsKey(id) && !_failedLoads.Contains(id));
+    public bool HasPendingLoads => _loads.Count != 0 || _desiredModels.Keys.Any(id => RetainOfflineModel(id) && !_models.ContainsKey(id) && !_failedLoads.Contains(id));
     public bool TryToggleAt(Vector2 worldPosition) => FindInteractiveAt(worldPosition) is { } target && TryToggle(target);
     private bool TryToggle(WorldModelPlacement target) => TryRequestGameplayInteraction(target);
 
@@ -129,8 +131,11 @@ internal sealed partial class DoorSceneController
             {
                 removed |= _models.Remove(obj.Reference);
                 _doorAnimations.Remove(obj.Reference); _npcAnimations.Remove(obj.Reference); _animationStates.Remove(obj.Reference);
+                _offlineDeathRigs.Remove(obj.Reference);
                 _loads.Remove(obj.Reference); _failedLoads.Remove(obj.Reference);
             }
+            if (!_gameplay.IsNetwork && _offlineDeaths.TryGetValue(obj.Reference, out var death) && death.Instance != obj.InstanceVersion)
+                _offlineDeaths.Remove(obj.Reference);
             _instances[obj.Reference] = identity;
             _desiredModels[obj.Reference] = new(obj.Placement, obj.Definition, obj.IsActivated ? DoorState.Open : DoorState.Closed);
         }
@@ -138,6 +143,7 @@ internal sealed partial class DoorSceneController
         {
             _instances.Remove(reference); _loads.Remove(reference); _failedLoads.Remove(reference);
             _doorAnimations.Remove(reference); _npcAnimations.Remove(reference); _animationStates.Remove(reference);
+            _offlineDeathRigs.Remove(reference);
             removed |= _models.Remove(reference);
         }
         if (removed) PublishModels();
@@ -153,7 +159,7 @@ internal sealed partial class DoorSceneController
         var anyMissing = false;
         foreach (var id in _desiredModels.Keys)
         {
-            if (_models.ContainsKey(id) || _loads.ContainsKey(id) || _failedLoads.Contains(id)) continue;
+            if (!RetainOfflineModel(id) || _models.ContainsKey(id) || _loads.ContainsKey(id) || _failedLoads.Contains(id)) continue;
             anyMissing = true;
             break;
         }
@@ -161,7 +167,7 @@ internal sealed partial class DoorSceneController
         foreach (var (id, placement) in _desiredModels.OrderBy(pair => Vector2.DistanceSquared(WorldModelPose.TilePosition(pair.Value.StaticObject), focus)))
         {
             if (available <= 0) break;
-            if (_models.ContainsKey(id) || _loads.ContainsKey(id) || _failedLoads.Contains(id)) continue;
+            if (!RetainOfflineModel(id) || _models.ContainsKey(id) || _loads.ContainsKey(id) || _failedLoads.Contains(id)) continue;
             EngineLog.WriteLine($"World model request: item {placement.Item.ItemIndex} ({placement.Item.ModelName}) at {placement.StaticObject.TileWorldX},{placement.StaticObject.TileWorldY}.");
             _loads.Add(id, LoadWorldModelAsync(placement)); available--;
         }
@@ -203,6 +209,8 @@ internal sealed partial class DoorSceneController
                 model.SetMesh(animation.Mesh);
                 if (animation.AnimatedMesh is { } animated) model.SetAnimatedMesh(animated);
             }
+            else if (!_gameplay.IsNetwork && placement.Item.ModelDesc.IsCreature && asset.Model.Skin is not null)
+                _offlineDeathRigs[id] = asset.Model;
             EngineLog.WriteLine($"World model ready: item {placement.Item.ItemIndex} ({placement.Item.ModelName}) at {placement.StaticObject.TileWorldX},{placement.StaticObject.TileWorldY}.");
             changed = true;
         }
@@ -231,12 +239,12 @@ internal sealed partial class DoorSceneController
     private void PublishModels()
     {
         _orderedModels.Clear();
-        _orderedModels.AddRange(_models.OrderBy(pair => pair.Key).Select(pair => pair.Value));
+        _orderedModels.AddRange(_models.Where(pair => RetainOfflineModel(pair.Key)).OrderBy(pair => pair.Key).Select(pair => pair.Value));
         _scene.SetWorldModels(_orderedModels);
         var overheads = new List<NpcOverheadActor>();
         foreach (var (reference, model) in _models)
         {
-            if (!_gameplay.Objects.TryGetValue(reference, out var obj) ||
+            if (!RetainOfflineModel(reference) || !_gameplay.Objects.TryGetValue(reference, out var obj) ||
                 !obj.IsPresentationOnly || obj.Placement.ScriptNpcOverheads is not { } authored) continue;
             var marker = _gameplay.IsNetwork ? authored.Hosted : authored.Offline;
             var animal = _assets.CreatureTemplates?.ResolveTemplate(obj.Definition)?.Class == SacredCreatureClass.Animal;

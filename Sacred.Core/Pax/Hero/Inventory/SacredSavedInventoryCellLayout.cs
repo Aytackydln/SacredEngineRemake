@@ -10,7 +10,12 @@ public readonly struct SacredSavedInventoryCellLayout
     public const int Size = 12;
     public const int CachedItemTypeOffset = 8;
     [FieldOffset(0)] public readonly uint ObjectReference;
-    [FieldOffset(4), BinaryUnknown] public readonly uint Word04;
+    /// <summary>Combined occupancy state, footprint or anchor coordinates, and a retained upper byte.</summary>
+    [FieldOffset(4)] public readonly uint Word04;
+    /// <summary>Item width in an anchor cell, or the anchor column in a covered cell.</summary>
+    [FieldOffset(5)] public readonly byte WidthOrAnchorX;
+    /// <summary>Item height in an anchor cell, or the anchor row in a covered cell.</summary>
+    [FieldOffset(6)] public readonly byte HeightOrAnchorY;
     /// <summary>Combined cached type and retained upper halfword.</summary>
     [FieldOffset(8)] public readonly uint Word08;
     [FieldOffset(8)] public readonly ushort CachedItemType;

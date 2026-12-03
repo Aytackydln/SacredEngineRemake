@@ -6,6 +6,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Sacred.Core.CombatArts;
 using Sacred.Core.Pak.Creature;
+using Sacred.Core.Runtime;
 using Sacred.Engine.Animation;
 using Sacred.Engine.Assets;
 using Sacred.GameplayHost.World;
@@ -17,7 +18,7 @@ using Sacred.World.Particles;
 
 namespace Sacred.Engine.Scene.InGame;
 
-/// <summary>Local visual testing: loads original motions, plays finite actions, and starts decoded FX.</summary>
+/// <summary>Plays local combat actions and tracks combat readiness from actions and nearby threats.</summary>
 internal sealed class PlayerCombatActions(AssetManager assets, WorldParticleSystem particles, WorldElevationSampler elevation)
 {
     private readonly Dictionary<(string Model, uint Motion), Task<GrnAnimationClip?>> _motions = [];
@@ -26,24 +27,45 @@ internal sealed class PlayerCombatActions(AssetManager assets, WorldParticleSyst
     private Pending? _pending;
     private CharacterAnimationState? _playing;
     private CharacterAnimationState? _attack;
+    private Action? _attackContact;
     private float _remaining;
     private Pending? _release;
     private float _releaseIn;
     private ushort _playingCode;
+    private float _fightRemaining;
+    private uint? _aggroSource;
     public string Status { get; private set; } = "Ready: right-click casts; Ctrl+left-click attacks.";
     public bool Active => _pending is not null || _playing is not null || _attack?.CurrentState == CharacterAnimationStateId.Attack;
-    public string Diagnostics => $"{Status}; active {Active}; local FX {_effects.Count}; rendered attachments {particles.ActorEffects.ActiveCount}; " +
-        $"clip {_context?.Animation.AnimatedMesh?.Playback.LastRequest?.Animation.Name ?? "none"}";
+    public bool InFightMode => Active || _fightRemaining > 0;
+    public uint RingAlpha => SacredCreatureHealthDisplay.Alpha(_fightRemaining);
+    public string Diagnostics => $"{Status}; active {Active}; combat ready {InFightMode}; ring alpha {RingAlpha}; local FX {_effects.Count}; rendered attachments {particles.ActorEffects.ActiveCount}; " +
+        $"aggro source {_aggroSource?.ToString() ?? "none"}; clip {_context?.Animation.AnimatedMesh?.Playback.LastRequest?.Animation.Name ?? "none"}";
 
-    public bool Attack(PlayerCombatContext? context)
+    public void UpdateAggro(uint? source)
+    {
+        if (source is not null) _fightRemaining = SacredCreatureHealthDisplay.HoverSeconds;
+        if (_aggroSource == source) return;
+        _aggroSource = source;
+        EngineLog.WriteLine(source is { } reference
+            ? $"Offline combat threat: creature {reference}."
+            : "Offline combat threat cleared.");
+    }
+
+    public bool Attack(PlayerCombatContext? context) => Attack(context, default);
+
+    public bool Attack(PlayerCombatContext? context, PlayerCombatRequest request)
     {
         if (context is not { } current) return Report("Player attack waits for character animation loading.");
         Bind(current);
         StopMotion();
         _attack = current.Animation;
-        _attack.PlayAttack();
-        Status = "Playing ordinary attack animation (local preview).";
-        EngineLog.WriteLine("Debug input: player attack action; local animation.");
+        _attackContact = request.Contact;
+        _attack.RangedAttack = request.Ranged;
+        var speed = current.Actor.AttackSpeedPercent;
+        _attack.PlayAttack((speed is > 0 ? speed.Value * .01f : 1) * (assets.MovementCalculator?.GlobalAnimationScale ?? 1));
+        _fightRemaining = SacredCreatureHealthDisplay.HoverSeconds;
+        Status = "Playing ordinary attack.";
+        EngineLog.WriteLine($"Debug input: player attack action; local animation; attack speed {speed?.ToString() ?? "unavailable"}%.");
         return true;
     }
 
@@ -58,6 +80,7 @@ internal sealed class PlayerCombatActions(AssetManager assets, WorldParticleSyst
             return Report($"Combat art {selected}: no supported starter for this form, weapon stance or target. Targeted arts require an eligible creature.");
         StopMotion();
         _pending = new(selected, entry.Kind, motion, castSpeed, selfTarget, target, Load(current.Asset.ModelName, motion.Motion), current);
+        _fightRemaining = SacredCreatureHealthDisplay.HoverSeconds;
         Status = $"Loading combat art {selected}, motion {motion.Motion}.";
         EngineLog.WriteLine($"Debug input: player cast {selected}; rank {entry.TotalLevel}; motion {motion.Motion}; target {(selfTarget ? "self" : "world")}; local visual preview.");
         return true;
@@ -78,6 +101,11 @@ internal sealed class PlayerCombatActions(AssetManager assets, WorldParticleSyst
         }
         if (_playing is not null && (_remaining -= MathF.Max(0, seconds)) <= 0)
         { _playing.StopNpcAnimation(); _playing = null; Status = $"CA {_playingCode}: animation finished."; }
+        if (_attack?.AttackContactReached == true && _attackContact is { } contact)
+        {
+            _attackContact = null;
+            contact();
+        }
         if (_attack is not null && _attack.CurrentState != CharacterAnimationStateId.Attack)
         { _attack = null; Status = "Attack animation finished."; }
         if (_pending is { } pending && pending.Load.IsCompleted)
@@ -95,6 +123,8 @@ internal sealed class PlayerCombatActions(AssetManager assets, WorldParticleSyst
             }
         }
         _effects.Update(current, seconds);
+        _fightRemaining = Active ? SacredCreatureHealthDisplay.HoverSeconds :
+            SacredCreatureHealthDisplay.Advance(_fightRemaining, MathF.Max(0, seconds));
     }
 
     private void Start(Pending pending, GrnAnimationClip clip)
@@ -128,6 +158,8 @@ internal sealed class PlayerCombatActions(AssetManager assets, WorldParticleSyst
     {
         StopMotion();
         _context = null;
+        _fightRemaining = 0;
+        _aggroSource = null;
         _effects.Clear();
         Status = "Ready: right-click casts; Ctrl+left-click attacks.";
     }
@@ -138,6 +170,7 @@ internal sealed class PlayerCombatActions(AssetManager assets, WorldParticleSyst
         _release = null;
         _playing?.StopNpcAnimation();
         _attack?.StopAction();
+        _attackContact = null;
         _playing = null;
         _attack = null;
     }

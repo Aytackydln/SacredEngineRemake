@@ -5,6 +5,7 @@ using System.Threading.Tasks;
 using Sacred.Core.World.Sector;
 using Sacred.Engine.Assets;
 using Sacred.Engine.Graphics.Frames;
+using Sacred.Engine.Graphics.GameUi;
 using Sacred.Engine.Graphics.Hud;
 using Sacred.Engine.Graphics.ImGui;
 using Sacred.Engine.Graphics.Lighting;
@@ -72,6 +73,7 @@ internal sealed class Dx12WorldPass : IDisposable
     private readonly Dx12MinimapPass _minimap;
     private readonly Dx12DebugOverlay _debugOverlay;
     private readonly Dx12ImGuiRenderer _imgui;
+    private readonly GameUiFrame _gameUi;
     private readonly ImGuiDebugPanel _debugPanel;
     private readonly Dx12WorldCommandRecorder _commandRecorder;
     private readonly Dx12WorldUiPass _worldUi;
@@ -197,8 +199,7 @@ internal sealed class Dx12WorldPass : IDisposable
             graphics.SrvDescriptorSize,
             Dx12DescriptorLayout.ImGuiFont,
             Dx12DeviceContext.FrameCount,
-            input,
-            gameDirectory);
+            input);
         _debugPanel = new ImGuiDebugPanel(_imgui, _terrain, assets, graphics, debugUiControls);
         _commandRecorder = new Dx12WorldCommandRecorder(
             graphics.CommandList,
@@ -213,14 +214,14 @@ internal sealed class Dx12WorldPass : IDisposable
             _lightHalos,
             _models,
             _debugOverlay,
-            _imgui,
             _minimap);
         _commandRecorder.GpuParticles = _gpuParticles;
+        _gameUi = new GameUiFrame(graphics, textureUploader, input, gameDirectory);
         _hud = new Dx12BottomHudPass(assets, gameDirectory, graphics, textureUploader);
         _escapeMenu = new Dx12EscapeMenuPass(assets, gameDirectory, graphics, textureUploader);
         _mapUi = new Dx12WorldMapUiPass(assets, gameDirectory, graphics, textureUploader);
         _commandRecorder.Weather = _weather;
-        _worldUi = new Dx12WorldUiPass(graphics, _commandRecorder, _minimap, _debugOverlay, _imgui, _debugPanel, _hud, _escapeMenu, _mapUi, debugUiControls);
+        _worldUi = new Dx12WorldUiPass(graphics, _commandRecorder, _minimap, _debugOverlay, _imgui, _gameUi, _debugPanel, _hud, _escapeMenu, _mapUi, debugUiControls);
     }
 
     public string SkinningStatus => $"mode {SkinningMode}; animated models GPU {_skinning.GpuModelCount}, CPU {_skinning.CpuModelCount}, skipped {_skinning.SkippedModelCount}; pipelines {(_skinDraw.IsReady ? "ready" : "unavailable")}; " +
@@ -369,11 +370,11 @@ internal sealed class Dx12WorldPass : IDisposable
         stageStart = FrameProfiler.Begin();
         if (scene.Minimap.IsVisible)
             _minimap.Prepare(
-                camera.WorldCenter,
+                scene.Minimap.PlayerPosition ?? camera.WorldCenter,
                 scene.Minimap.DifficultyDisplayName,
                 scene.Minimap.RegionDisplayName,
-                _graphics.RenderWidth,
-                _graphics.RenderHeight,
+                _graphics.OutputWidth,
+                _graphics.OutputHeight,
                 _graphics.CurrentFrame);
         FrameProfiler.End(FrameStage.MinimapPrepare, stageStart);
 
@@ -464,6 +465,7 @@ internal sealed class Dx12WorldPass : IDisposable
         }
         _gpuParticles.CreatePipelines(hdrOutput,_graphics.BackBufferFormat,Dx12DeviceContext.DepthBufferFormat);
         _imgui.SetPipeline(imgui);
+        _gameUi.SetPipeline(imgui);
     }
 
     public void DisposePipelines()
@@ -479,6 +481,7 @@ internal sealed class Dx12WorldPass : IDisposable
         _lightHalos.DisposePipeline();
         _surfaceLights.DisposePipeline();
         _playerOcclusionMap.DisposePipeline();
+        _gameUi.SetPipeline(null);
         _imgui.DisposePipeline();
     }
 
@@ -514,6 +517,7 @@ internal sealed class Dx12WorldPass : IDisposable
         _terrain.Dispose();
         _debugOverlay.Dispose();
         _imgui.Dispose();
+        _gameUi.Dispose();
         _hud.Dispose();
         _escapeMenu.Dispose();
         _mapUi.Dispose();

@@ -1,5 +1,3 @@
-using System.Globalization;
-
 namespace Sacred.GameplayHost.Scripting;
 
 /// <summary>4939F0's callback scope only. Post-callback area population,
@@ -8,11 +6,9 @@ internal static class WorldScriptSectorEntryCallback
 {
     public static ushort? Select(WorldScriptExecutionContext context, WorldScriptSectorEnvironment sector, Func<string, uint?> cached)
     {
-        var name = string.Create(CultureInfo.InvariantCulture, $"Sector{sector.Coordinate.X}{sector.Coordinate.Y:D3}Enter");
+        var name = WorldSectorScriptCatalog.Name(sector.Coordinate, initialize: false);
         if (cached(name) is { } packed) return (ushort)packed;
-        var index = -1;
-        for (var candidate = 0; candidate < context.Functions.Count; candidate++)
-            if (WorldScriptNameComparer.Instance.Equals(context.Functions[candidate].Name, name)) { index = candidate; break; }
+        var index = WorldSectorScriptCatalog.Find(context.Functions, name);
         return index == 0 ? null : unchecked((ushort)index);
     }
 
@@ -24,15 +20,8 @@ internal static class WorldScriptSectorEntryCallback
             throw new InvalidOperationException("Sector entry requires valid completed startup and its unassociated ordinary caller.");
         var previousSetting = context.LocalNetworkSpeedSettings;
         context.LocalNetworkSpeedSettings = connectionSetting;
-        context.CurrentSector = sector;
-        context.IsEnteringSector = true;
-        context.ClearSpawnEquipment();
-        try { return index is not { } selected || invoke(selected); }
-        finally
-        {
-            context.CurrentSector = null;
-            context.IsEnteringSector = false;
-            context.LocalNetworkSpeedSettings = previousSetting;
-        }
+        try { return WorldScriptSectorCallbacks.InScope(context, sector, initialize: false,
+            () => index is not { } selected || invoke(selected)); }
+        finally { context.LocalNetworkSpeedSettings = previousSetting; }
     }
 }

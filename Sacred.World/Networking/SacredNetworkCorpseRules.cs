@@ -14,10 +14,13 @@ public static class SacredNetworkCorpseRules
         _ => 2
     };
 
-    public static bool CanDisappear(GoldReplicatedObject actor, uint localPlayer) => actor.IsDead &&
+    public static bool CanDisappear(GoldReplicatedObject actor, uint localPlayer) =>
+        CanPlayImmediateDeath(actor, localPlayer) && actor.Creature is { } creature &&
+        (creature.Word200 & 0x40) == 0 && (creature.Word2B7 & 8) == 0;
+
+    public static bool CanPlayImmediateDeath(GoldReplicatedObject actor, uint localPlayer) => actor.IsDead &&
         actor.BaseState.ObjectReference != localPlayer &&
         (actor.BaseState.Flags & (GoldObjectLifecycleLayout.InactiveFlag | GoldObjectStateLayout.HiddenFlag)) == 0 &&
-        actor.Creature is { } creature && (creature.Word200 & 0x40) == 0 &&
-        (creature.BehaviorFlags & 0x2000) == 0 && (creature.Word2B7 & 8) == 0 &&
+        actor.Creature is { } creature && (creature.BehaviorFlags & 0x2000) == 0 &&
         creature.DialogIndex is not (> 0 and < 60000);
 }

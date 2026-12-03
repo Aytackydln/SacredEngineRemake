@@ -43,11 +43,12 @@ internal static class WorldHostStartupPreparation
         var objects = activeHero is null
             ? new WorldScriptObjectWorld(templates, references, sectors, triggers, slot, 0, hasActiveHero: false)
             : new WorldScriptObjectWorld(templates, references, sectors, triggers, slot, activeHero.Counter, hasActiveHero: true);
-        var automaticLevels = activeHero is null ? null : new WorldHostStartupAutomaticLevels(activeHero, replicas.Session.Teams, sectorIndex);
+        var automaticLevels = activeHero is null ? null : new WorldHostStartupAutomaticLevels(activeHero, replicas, sectorIndex);
         var runtime = new WorldScriptCreatureRuntime(slot, replicas.Session.Difficulty, false,
             activeHero is null ? 0u : replicas.Session.Lobby.Control.Roster.NativePlayerCount, () => unchecked((uint)Environment.TickCount))
         { EffectProjection = WorldStartupEffectProjection.ComparedGold, SessionGameFlags = replicas.Session.GameFlags,
             AutomaticLevelInputs = automaticLevels is null ? null : automaticLevels.Read,
+            LiveRegionLevelInputs = automaticLevels is null ? null : automaticLevels.ReadLiveRegion,
             EnteredAutomaticLevelInputs = automaticLevels is null ? null : automaticLevels.ReadEntered,
             EnteredPlayerCount = () => replicas.Session.Lobby.Control.Roster.NativePlayerCount };
         objects.Creatures = new(WorldScriptCreatureAssets.Load(installation, templates, sectorIndex, activeHero?.Hero), references,

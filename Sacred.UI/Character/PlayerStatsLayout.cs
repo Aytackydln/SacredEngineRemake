@@ -4,21 +4,27 @@ using System.Linq;
 using System.Numerics;
 using Sacred.Assets.Executable;
 using Sacred.Core.UI;
+using Sacred.UI.Hud;
 using Sacred.UI.Inventory;
 using Sacred.UI.Textures;
 
 namespace Sacred.UI.Character;
 
-/// <summary>Unbound cUI_StatisticsChar artwork. Its constructor overrides the requested height to 388.</summary>
+/// <summary>cUI_StatisticsChar artwork. Its constructor overrides the requested height to 388.</summary>
 public sealed class PlayerStatsLayout
 {
     public const int Width = 256;
     public const int Height = 388;
     public IReadOnlyList<PlayerStatsBackground> Backgrounds { get; }
     public IReadOnlyList<EquipmentPanelDecoration> Decorations { get; }
+    public IReadOnlyDictionary<int, UiTextureRegion> ElementIcons { get; }
+    public UiTextureRegion CloseButton { get; }
+    public HudRectangle CloseBounds => new(new(Width - 14, 10), CloseButton.Size);
 
     public PlayerStatsLayout(IReadOnlyList<SacredExecutableUiTextureDefinitionLayout> table)
     {
+        ElementIcons = CombatElementIcons.Read(table);
+        CloseButton = new(table[132]);
         UiTextureRegion Background(string name) => new(table.First(t =>
             SacredUiTextureTable.GetTextureName(t).Equals(name, StringComparison.OrdinalIgnoreCase)));
         Backgrounds = new PlayerStatsBackground[]

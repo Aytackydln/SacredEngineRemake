@@ -98,34 +98,16 @@ public sealed class SacredNetworkObjectWorld : IGameplayObjectWorld
         var floors = sectors.SelectMany(sector => sector.IndoorTileGroups.Groups).DistinctBy(group => group.Id).ToArray();
         var occupied = _objects.Values.Where(value => value.Replica?.Creature is null)
             .Select(value => ModelCell(value.Placement)).ToHashSet();
-        var receivedCreatures = _objects.Values.Select(value => value.Replica)
-            .Where(value => value?.Creature is not null)
-            .GroupBy(value =>
-            {
-                var state = value!.BaseState;
-                var initial = value.Creature!.ScriptInitialPosition;
-                return initial.Sector != 0
-                    ? (state.ObjectType, initial.X, initial.Y, initial.Surface)
-                    : (state.ObjectType, state.X, state.Y, (uint)state.Surface);
-            }).ToDictionary(group => group.Key, group => group.Count());
         foreach (var placement in sectors.SelectMany(_world.GetAuthoredObjectPresentations))
         {
+            // A multiplayer creature needs a session reference and registered state.
+            // Script placements can supply scenery while sector work is pending.
             if (placement.ScriptSurfaceLevel is not { } surface || (surface > 0 && indoorGroup is null) ||
-                _resources.GetItem(placement.TypeId) is not { } item ||
+                _resources.GetItem(placement.TypeId) is not { } item || item.ModelDesc.IsCreature ||
                 string.IsNullOrWhiteSpace(item.ModelName) ||
-                !WorldObjectSurfaceVisibility.IsModelVisible(placement, floors, indoorGroup, item.ModelDesc.Category))
+                !WorldObjectSurfaceVisibility.IsModelVisible(placement, floors, indoorGroup, item.ModelDesc.Category) ||
+                !occupied.Add(ModelCell(placement)))
                 continue;
-            if (item.ModelDesc.IsCreature)
-            {
-                var position = WorldModelPose.TilePosition(placement) * SacredNetworkPosition.NativeUnitsPerTile;
-                var key = (placement.TypeId, (int)MathF.Round(position.X), (int)MathF.Round(position.Y), (uint)surface);
-                if (receivedCreatures.TryGetValue(key, out var remaining) && remaining > 0)
-                {
-                    receivedCreatures[key] = remaining - 1;
-                    continue;
-                }
-            }
-            else if (!occupied.Add(ModelCell(placement))) continue;
             var open = placement.DoorTriggerId is { } trigger && DoorStates.IsOpen(trigger);
             _objects.TryAdd(placement.StaticId, GameplayObjectPlacement.FromInitialScript(placement, item, open,
                 pivot => Sacred.World.WorldElevationSampler.HeightAt(sectors, pivot, surface == 0 ? null : indoorGroup),

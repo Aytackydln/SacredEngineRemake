@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using Sacred.Assets.Executable;
 using Sacred.Assets.GameBin.Balance;
 using Sacred.Core.World;
@@ -19,5 +18,4 @@ public sealed record WorldHostStartupState(WorldScriptExecutionContext Execution
     internal Lazy<SacredAmbientPopulationDefinitions> AmbientPopulation { get; init; } = null!;
     internal Lazy<SacredPopulationDefinitions> PopulationDefinitions { get; init; } = null!;
     internal Lazy<SacredPopulationBalance> PopulationBalance { get; init; } = null!;
-    internal Stopwatch PopulationClock { get; } = Stopwatch.StartNew();
 }

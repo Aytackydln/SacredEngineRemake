@@ -2,6 +2,7 @@ using System.Text;
 using Sacred.Assets.GameBin;
 using Sacred.Core.GameBin.Scripts;
 using Sacred.Core.World.Stairs;
+using Sacred.Network.Gameplay;
 
 namespace Sacred.GameplayHost.Scripting;
 
@@ -60,8 +61,8 @@ internal static class WorldScriptDefinitionHandlers
                         throw new InvalidDataException($"Trigger '{creation.Name}' requires native name resolution.");
                     if (context.WorldTriggers is null)
                         throw new InvalidDataException($"World-trigger allocation/registration is required for '{creation.Name}' (scope {creation.Scope}, state 0x{creation.State:X4}); load the original trigger table and use granted 0x154 IDs.");
-                    if (!context.IsExecutingStartup && !context.IsInitializingSector)
-                        throw new NotSupportedException("SetTrigger publication requires its compared sector-initialization scope.");
+                    if (!context.IsExecutingStartup && !context.IsInitializingSector && !context.IsInitializingRegion)
+                        throw new NotSupportedException("SetTrigger publication requires its compared initialization scope.");
                     context.WorldTriggers.Create(creation, context.IsExecutingStartup ? null :
                         checked((byte)(context.LocalPlayerSlot ?? throw new InvalidDataException("Sector trigger publication needs the actual owner."))));
                     if (context.CreatureWorld is WorldScriptCreatureWorld world)
@@ -87,11 +88,11 @@ internal static class WorldScriptDefinitionHandlers
                         queuePatch(context, patch);
                     else
                     {
-                        if (!context.IsInitializingSector || context.WorldTriggers is not WorldScriptTriggerRegistry registry ||
+                        if ((!context.IsInitializingSector && !context.IsInitializingRegion) || context.WorldTriggers is not WorldScriptTriggerRegistry registry ||
                             context.CreatureWorld is not WorldScriptCreatureWorld { Terrain: { } terrain })
-                            throw new NotSupportedException("TriggerPatch requires its bound sector-init terrain/publication services.");
+                            throw new NotSupportedException("TriggerPatch requires its bound initialization terrain and publication services.");
                         registry.PatchAndPublish(patch,checked((byte)(context.LocalPlayerSlot ??
-                            throw new InvalidDataException("Sector trigger patch needs the actual owner."))), cell => terrain.MarkInitializingTrigger(context,cell));
+                            throw new InvalidDataException("Trigger patch needs the actual owner."))), cell => terrain.MarkInitializingTrigger(context,cell));
                     }
                 }
                 return true;
@@ -134,6 +135,17 @@ internal static class WorldScriptDefinitionHandlers
         return text;
     }
 
+    internal static (string Name, int Value)? ReadRegionVariable(SacredScriptCommand command)
+    {
+        if (command.Opcode != SacredScriptExecutionOpcodes.SetVariable) return null;
+        var operands = SacredScriptOperandReader.Read(command);
+        if (operands.Count != 2 || operands[0] is not
+            { Kind: SacredScriptArgumentKind.NullTerminatedString, Text: { Length: >= 7 and < 32 } name } ||
+            name.Contains('$') || name.Contains('+') || name.Contains(':') ||
+            operands[1] is not { Kind: SacredScriptArgumentKind.Integer, Integer: { } value }) return null;
+        return (name, value);
+    }
+
     private static void Variable(WorldScriptExecutionContext context, SacredScriptCommand command)
     {
         string? name = null;
@@ -151,6 +163,9 @@ internal static class WorldScriptDefinitionHandlers
         if (string.IsNullOrEmpty(name)) return;
         if (value is null) throw new InvalidDataException($"Variable '{name}' has no initialized value operand.");
         if (command.Opcode == SacredScriptExecutionOpcodes.AddVariable) context.Variables.Add(name, value.Value);
+        else if (command.Opcode == SacredScriptExecutionOpcodes.SetVariable && context.IsInitializingRegion && context.Multiplayer &&
+            context.HasActiveHero == true && context.LocalPlayerSlot is >= 1 and <= 16)
+            context.RegionScriptPublications.Add(context.Variables.SetAndPublish(name, value.Value, (byte)context.LocalPlayerSlot.Value));
         else context.Variables.Set(name, value.Value);
         context.VariableCallerIndex = context.VariableGlobals.RecordWithCallerIndex(name, value.Value,
             command.Opcode == SacredScriptExecutionOpcodes.AddVariable, context.VariableCallerIndex);
@@ -183,7 +198,16 @@ internal static class WorldScriptDefinitionHandlers
         if (name is null) return;
         if (command.Opcode == SacredScriptExecutionOpcodes.DefinePosition)
         {
+            var publish = context.IsInitializingRegion && context.Multiplayer && context.HasActiveHero == true &&
+                context.LocalPlayerSlot is >= 1 and <= 16 && name.Length > 0 && parameters[0] != -1 && parameters[1] != -1;
+            var wireIndex = publish ? context.Definitions.FindPositionIndex(name) : -1;
             context.Definitions.DefinePosition(name, parameters[0], parameters[1], parameters[2], parameters[3]);
+            if (publish)
+            {
+                var row = context.Definitions.Records[wireIndex < 0 ? context.Definitions.Records.Count - 1 : wireIndex];
+                context.RegionScriptPublications.Add(GoldScriptDefinitionCodec.CreateUpdate((byte)context.LocalPlayerSlot!.Value,
+                    wireIndex < 0 ? GoldScriptDefinitionCodec.AppendIndex : (uint)wireIndex, SacredScriptDefinition.FromPayload(row.ToPayload())));
+            }
             // Gold 0x4787C3/0x478812 writes the first Int32 parameter over the
             // following variable caller's +4..+7. Only a proven nonnumeric +7
             // byte closes atoi without needing the following scratch bytes.
@@ -219,7 +243,15 @@ internal static class WorldScriptDefinitionHandlers
             }
         }
         if (string.IsNullOrEmpty(name) || first is null) return;
-        context.AddTrigger(new(Encoding.Latin1.GetBytes(name), first.Value, last ?? first.Value) { SourceOffset = command.FileOffset });
+        var trigger = new SacredBaseTriggerDefinition(Encoding.Latin1.GetBytes(name), first.Value, last ?? first.Value) { SourceOffset = command.FileOffset };
+        if (context.IsInitializingRegion && context.Multiplayer && context.HasActiveHero == true && context.LocalPlayerSlot is >= 1 and <= 16)
+        {
+            if (context.CreatureWorld is not WorldScriptCreatureWorld creatures ||
+                creatures.GetLiveRegionMovementTriggerSector(trigger.First, trigger.Last) is not { } sector)
+                throw new NotSupportedException("Region movement-trigger publication requires a compared single-sector rectangle.");
+            context.RegionScriptPublications.Add(GoldMovementTriggerInsertionCodec.Create((byte)context.LocalPlayerSlot.Value, sector, trigger));
+        }
+        context.AddTrigger(trigger);
         SacredScriptPosition Position(SacredScriptOperand operand) => operand.Position ??
             context.Definitions.ResolvePosition(Text(operand), context.Random, context.PositionAllowed);
     }

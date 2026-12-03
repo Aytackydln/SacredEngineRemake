@@ -4,6 +4,7 @@ using Sacred.Assets.GameBin;
 using Sacred.Core.GameBin.Scripts;
 using Sacred.Core.GameRes;
 using Sacred.Network.Gameplay;
+using Sacred.Network.Protocol;
 
 namespace Sacred.GameplayHost.Scripting;
 
@@ -35,6 +36,7 @@ public sealed class WorldScriptExecutionContext
         PostStartup = new(this);
     }
     public WorldScriptDefinitions Definitions { get; }
+    internal List<GoldMessage> RegionScriptPublications { get; } = [];
     public WorldScriptVariables Variables { get; } = new();
     public WorldScriptVariableGlobals VariableGlobals { get; init; } = new();
     // Only established suffix effects within one dispatcher frame. Unknown handlers invalidate it.

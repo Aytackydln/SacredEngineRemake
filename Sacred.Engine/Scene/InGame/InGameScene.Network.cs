@@ -97,7 +97,8 @@ internal sealed partial class InGameScene
                         world.IsMinimalHostApproved = () => host.IsMinimalHostApproved;
                     _networkPresentation = new(world,_assets,_scene)
                     { GameplayObjects = new SacredNetworkObjectWorld(world, _assets, _networkClient, EngineLog.WriteLine),
-                        DeathEffects = _particles.ReceivedEffects };
+                        DeathEffects = _particles.ReceivedEffects,
+                        HasClearThreatPath = (source, target) => _networkMovement?.HasClearThreatPath(source, target) == true };
                     _offlinePlayerModel = _scene.Models[0];
                     _offlinePortraitPlayer = _scene.Portraits.Player;
                     _offlineEquipmentPlayer = _scene.EquipmentUi.Actor;
@@ -105,15 +106,25 @@ internal sealed partial class InGameScene
                     _offlineHudVisible = _scene.Hud!.Visible;
                     _offlineNetworkPosition = PlayerWorldPosition;
                     _combatActions.Reset();
+                    _inputController.OfflineCombat?.ClearPresentation();
                     _particles.ActorEffects.Clear();
                     _scene.Portraits.ClearPlayer(); _scene.Hud.Visible = false; _scene.EquipmentUi.ClearActor();
                     _scene.Portraits.Party.Clear();
                     _inputController.SuspendGameplayInput();
-                    Teleport(world.LocalPosition);
+                    ResetLocalPosition(world.LocalPosition);
                     _doors.BindGameplayWorld(_networkPresentation.GameplayObjects);
                     _inventoryInput.WeaponSlotSelected = SelectNetworkWeapon;
                     if (_networkClient is { } client) _networkMovement = new(_camera, world, _worldStreamer, client, _window.Input, _doors, _worldArchive, _scene.Indoor)
-                    { ControllerInteractionPressed = _inputController.ControllerInteractionPressed };
+                    {
+                        ControllerInteractionPressed = _inputController.ControllerInteractionPressed,
+                        HasRangedWeapon = _networkPresentation.HasRangedWeapon,
+                        CurrentAttackTarget = () => _networkPresentation?.AttackTarget,
+                        ResolveMeleeProfile = target => NetworkMeleeProfile.Resolve(_assets, world, target),
+                        ResolveAttackTarget = reference => _networkPresentation?.ResolveAttackTarget(reference),
+                        ResolveMeleeDamage = new NetworkMeleeDamage(_assets, world).Resolve,
+                        SelectAttackTarget = (pointer, width, height) =>
+                            _networkPresentation?.SelectPointedAttackTarget(_camera, pointer, width, height)
+                    };
                     EngineLog.WriteLine($"Network scene bound: player {world.PlayerSlot}, {world.Sectors.Count} authored sectors, {world.WorldObjects.Count()} world replicas; local movement awaits native sending.");
                 }
             }
@@ -155,9 +166,12 @@ internal sealed partial class InGameScene
             _scene.Hud.WeaponSets = null;
             _scene.Hud.SelectedWeaponSlot = 0;
             _scene.Hud.SelectedCombatArtSlot = 0;
+            _scene.MainQuestDirection = null;
+            _scene.Minimap.PlayerPosition = null;
+            _scene.Minimap.DifficultyDisplayName = "Silver";
             _offlinePlayerModel = null;
             _offlinePortraitPlayer = null;
-            if (_offlineNetworkPosition is { } position) Teleport(position);
+            if (_offlineNetworkPosition is { } position) ResetLocalPosition(position);
             _offlineNetworkPosition = null;
             EngineLog.WriteLine("Network scene detached: session ended.");
             return;
@@ -188,7 +202,7 @@ internal sealed partial class InGameScene
             view.LocalLocomotionScale = _camera.LocomotionAnimationSpeed;
         }
         _window.SetHandCursor(_networkMovement?.HasObjectHover == true);
-        view.UpdateCreatureHover(_camera, Renderer.OutputToRender(_window.Input.MousePosition),
+        view.UpdateCreatureHover(_camera, view.DebugCreaturePointer ?? Renderer.OutputToRender(_window.Input.MousePosition),
             Renderer.RenderWidth, Renderer.RenderHeight,
             allowMovementInput && !_window.Input.UiWantsMouse && !_scene.EscapeMenu!.IsOpen);
         if (view.GameplayObjects.StatusEffects is { } statusLifecycle)
@@ -203,6 +217,13 @@ internal sealed partial class InGameScene
         _particles.DeflectionEffects.Synchronize(view.World.Replicas, view.FxActor, subject => view.World.IsSectorInitialized(subject.BaseState.Sector));
         _particles.BloodEffects.Synchronize(view.World.Replicas, view.FxActor, BloodColor);
         view.Update(deltaSeconds);
+        var positionOnMap = view.World.LocalPosition;
+        _scene.Minimap.PlayerPosition = positionOnMap;
+        _scene.Minimap.DifficultyDisplayName = view.World.Replicas.Session.Difficulty switch
+        {
+            1 => "Bronze", 2 => "Silver", 3 => "Gold", 4 => "Platinum", _ => string.Empty
+        };
+        _scene.MainQuestDirection = NetworkMainQuestCompass.Target(view.World.Replicas) - positionOnMap;
         view.UpdateMeleeDeflections(deltaSeconds, _particles.DeflectionEffects);
         _particles.CombatEffects.Synchronize(view.World.Replicas, view.FxActor);
         _particles.DeflectionEffects.Synchronize(view.World.Replicas, view.FxActor, subject => view.World.IsSectorInitialized(subject.BaseState.Sector));

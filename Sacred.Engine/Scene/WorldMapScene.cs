@@ -97,6 +97,15 @@ internal sealed class WorldMapScene : IGameScene
 
     internal bool TrySetUiCheat(string value, out string message) => _uiInput.TryCheat(value, out message);
 
+    internal bool TryTravelTo(Vector2 worldPosition)
+    {
+        if (_atlas is not { } atlas) return false;
+        var target = WorldMapProjection.WorldToMap(worldPosition, atlas.Width, _selectedMap);
+        if (!WorldMapProjection.Contains(target, atlas)) return false;
+        _inputController.TeleportTo(WorldMapProjection.MapToWorld(target, atlas.Width, _selectedMap), "map travel command");
+        return true;
+    }
+
     public void Update(float deltaSeconds)
     {
         _uiInput.Update();

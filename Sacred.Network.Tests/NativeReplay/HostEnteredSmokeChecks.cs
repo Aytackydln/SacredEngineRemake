@@ -1,7 +1,10 @@
+using System.Buffers.Binary;
 using System.Text.Json;
 using Sacred.Assets.Executable;
 using Sacred.GameplayHost.Scripting;
 using Sacred.Network.Gameplay;
+using Sacred.Particles;
+using Sacred.World.Particles;
 
 internal static class HostEnteredSmokeChecks
 {
@@ -41,6 +44,19 @@ internal static class HostEnteredSmokeChecks
                     $"byte 0x{different:X}: expected {expected[different]:X2}, got {actual[different]:X2}");
             }
         }
+        using var smokeProof = Read(root);
+        var smokePayload = Payload(smokeProof.RootElement.GetProperty("cases")[0]);
+        var smoke = GoldObjectFxState.FromPayload(smokePayload);
+        var smokeSnapshot = GoldParticleSnapshot.FromPayload(smoke.ParticleState.Span);
+        var authored = Render(smoke);
+        var heightOffset = smokePayload.Length - smokeSnapshot.BaseState.Length + GoldParticleSnapshotLayout.BasePositionOffset + 8;
+        BinaryPrimitives.WriteSingleLittleEndian(smokePayload.AsSpan(heightOffset), 0);
+        var atZero = Render(GoldObjectFxState.FromPayload(smokePayload));
+        var projection = SacredParticleCatalogue.LoadEmbedded().Projection;
+        var expectedShift = smokeSnapshot.Position.Z * projection.HeightFactor * projection.VerticalScale;
+        Check(authored.Count > 0 && authored.Count == atZero.Count && authored.Zip(atZero).All(pair =>
+            MathF.Abs(pair.First.Height - pair.Second.Height - expectedShift) < 0.01f),
+            "received smoke renders the snapshot's altitude, including a true zero, independently of terrain height");
         return checks;
 
         void Check(bool condition, string message)
@@ -48,6 +64,17 @@ internal static class HostEnteredSmokeChecks
             if (!condition) throw new InvalidOperationException($"Entered smoke: {message}");
             checks++;
         }
+    }
+
+    private static List<WorldParticle> Render(GoldObjectFxState fx)
+    {
+        var system = new WorldObjectFxSystem();
+        system.Synchronize([new(fx.BaseState, null, null) { Fx = fx }], _ => null, _ => 53);
+        var result = new List<WorldParticle>();
+        var catalogue = SacredParticleCatalogue.LoadEmbedded();
+        for (var frame = 0; frame < 16 && result.Count == 0; frame++)
+            system.Advance(catalogue, .25f, result);
+        return result;
     }
 
     public static byte[] WireExample(string root)

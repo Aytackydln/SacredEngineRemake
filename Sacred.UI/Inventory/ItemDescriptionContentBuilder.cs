@@ -3,10 +3,12 @@ using System.Globalization;
 using Sacred.Core.GameBin.Sets;
 using Sacred.Core.GameRes;
 using Sacred.Core.Pak.Weapon;
+using Sacred.Core.Pak.Weapon.Bonuses;
 using Sacred.Core.Pak.Weapon.Descriptions;
 using Sacred.Core.Pak.Weapon.Details;
 using Sacred.Core.Pak.Weapon.Names;
 using Sacred.Inventory.Items;
+using Sacred.UI.Textures;
 
 namespace Sacred.UI.Inventory;
 
@@ -73,9 +75,15 @@ public sealed class ItemDescriptionContentBuilder(GameResStore resources, IReadO
         AddRequirements(lines, item.Requirements);
         foreach (var bonus in item.Bonuses)
         {
+            var icon = bonus.Kind switch
+            {
+                SacredEquipmentBonusKind.Damage or SacredEquipmentBonusKind.DamageBonus => CombatElementIcons.Damage((int)bonus.Element),
+                SacredEquipmentBonusKind.Resistance => CombatElementIcons.Resistance((int)bonus.Element),
+                _ => (int?)null
+            };
             foreach (var field in SacredEquipmentBonusDescriptions.Format([bonus], resources))
                 lines.Add(new(string.IsNullOrEmpty(field.Value) ? field.Label : $"{field.Label}: {field.Value}",
-                    ItemDescriptionColors.Modifier(bonus.Code)));
+                    ItemDescriptionColors.Modifier(bonus.Code)) { IconSelector = icon });
         }
         return lines;
     }
@@ -107,13 +115,15 @@ public sealed class ItemDescriptionContentBuilder(GameResStore resources, IReadO
         AddElement(1, damage.FireDamageMinimum, damage.FireDamageMaximum, stats.FireProtection, "Fire", "INVENTAR_RES_FIRE");
         AddElement(2, damage.MagicDamageMinimum, damage.MagicDamageMaximum, stats.MagicProtection, "Magic", "INVENTAR_RES_MAGIC");
         AddElement(3, damage.PoisonDamageMinimum, damage.PoisonDamageMaximum, stats.PoisonProtection, "Poison", "INVENTAR_RES_POISON");
-        void AddElement(uint element, int minimum, int maximum, int protection, string fallback, string resistanceKey)
+        void AddElement(int element, int minimum, int maximum, int protection, string fallback, string resistanceKey)
         {
             var color = ItemDescriptionColors.Modifier((ushort)(801 + element));
             if (minimum != 0 || maximum != 0)
-                lines.Add(new($"{Get(1078 + element, fallback)}: {Range(minimum, maximum)}", color));
+                lines.Add(new($"{Get((uint)(1078 + element), fallback)}: {Range(minimum, maximum)}", color)
+                { IconSelector = CombatElementIcons.Damage(element) });
             if (protection != 0)
-                lines.Add(new($"{resources.GetString(resistanceKey, fallback + " Resistance")}: {Number(protection)}", color));
+                lines.Add(new($"{resources.GetString(resistanceKey, fallback + " Resistance")}: {Number(protection)}", color)
+                { IconSelector = CombatElementIcons.Resistance(element) });
         }
     }
 

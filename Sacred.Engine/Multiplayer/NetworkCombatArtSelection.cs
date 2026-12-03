@@ -3,6 +3,7 @@ using Sacred.Core.Pak.Creature;
 using Sacred.Core.Pak.Weapon;
 using Sacred.Engine.Assets;
 using Sacred.GameplayHost.World;
+using Sacred.Inventory.Stats;
 using Sacred.Network.Gameplay;
 
 namespace Sacred.Engine.Multiplayer;
@@ -29,11 +30,7 @@ internal static class NetworkCombatArtSelection
                 ? definition : null;
         var left = Equipment(GoldCreatureStateLayout.LeftHandEquipmentIndex);
         var right = Equipment(GoldCreatureStateLayout.RightHandEquipmentIndex);
-        // Gold 0x546F80: an offhand shield preserves main-hand usage; two weapons select dual wield.
-        ushort stance = left is { EquipmentType: not SacredEquipmentType.Shield } && right is not null
-            ? (ushort)(left.Value.UsageIdentifier == 0 && right.Value.UsageIdentifier == 0 ? 0 : 8)
-            : (ushort)(right?.UsageIdentifier ?? left?.UsageIdentifier ?? 0);
-        if (stance == 14) stance = 12;
+        var stance = SacredAttackSpeedCalculator.WeaponStance(left, right);
         var specialMounted = (actor.BaseState.Flags & 2) != 0 && actor.MountPartnerReference is > 0;
         if (actor.BaseState.ObjectType is 6 or 7 && special.Code is >= 1030 and <= 1037)
             return GameplayVampiressArtMotion.Select(special.Code, actor.BaseState.Flags, specialMounted);

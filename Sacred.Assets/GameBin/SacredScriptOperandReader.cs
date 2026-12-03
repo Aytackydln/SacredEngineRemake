@@ -91,6 +91,9 @@ public static class SacredScriptOperandReader
                 case SacredScriptArgumentKind.MouseoverMode1:
                 case SacredScriptArgumentKind.MouseoverMode2:
                 case SacredScriptArgumentKind.MouseoverShortRange:
+                case SacredScriptArgumentKind.ObjectDeliveryFlag1:
+                case SacredScriptArgumentKind.ObjectDeliveryFlag2:
+                case SacredScriptArgumentKind.ObjectSkipDirectDelivery:
                 case SacredScriptArgumentKind.TriggerStateOn:
                 case SacredScriptArgumentKind.TriggerStateOff:
                 case SacredScriptArgumentKind.TriggerState8000On:

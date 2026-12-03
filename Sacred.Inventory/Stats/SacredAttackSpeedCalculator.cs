@@ -1,7 +1,10 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Sacred.Core.GameBin.Balance;
+using Sacred.Core.Pak.Items;
 using Sacred.Core.Pak.Weapon;
+using Sacred.Inventory.Actors;
 
 namespace Sacred.Inventory.Stats;
 
@@ -10,6 +13,26 @@ namespace Sacred.Inventory.Stats;
 /// Weapon skills share the casting-speed curve at Balance.bin global +0xF4.</summary>
 public sealed class SacredAttackSpeedCalculator(SacredSkillCurveLayout curve)
 {
+    public short Calculate(SacredGameActor actor, uint creatureType)
+    {
+        var left = actor.EquipmentSlots.FirstOrDefault(slot => slot.Type == EquipmentSlotType.LeftHand)?.Equipment;
+        var right = actor.EquipmentSlots.FirstOrDefault(slot => slot.Type == EquipmentSlotType.RightHand)?.Equipment;
+        var skills = actor.Progression.Template?.StartingSkills.Concat(actor.TotalStats.Skills.Keys).Distinct().ToArray() ?? [];
+        var highestWeaponLevel = actor.Inventory.EquippedItems.Where(item => item.Definition.Item.ModelDesc.Category is
+            SacredItemCategory.Weapon or SacredItemCategory.Projectile).Select(item => (int)item.Level).DefaultIfEmpty().Max();
+        return Calculate(creatureType, creatureType == 7 ? 0x2000U : 0, 0, actor.Progression.Level, skills,
+            actor.TotalStats, WeaponStance(left, right), left, right, highestWeaponLevel);
+    }
+
+    public static ushort WeaponStance(SacredEquipment? left, SacredEquipment? right)
+    {
+        // Gold 0x546F80 preserves the main-hand usage when the offhand is a shield.
+        var stance = left is { EquipmentType: not SacredEquipmentType.Shield } && right is not null
+            ? (ushort)(left.Value.UsageIdentifier == 0 && right.Value.UsageIdentifier == 0 ? 0 : 8)
+            : (ushort)(right?.UsageIdentifier ?? left?.UsageIdentifier ?? 0);
+        return stance == 14 ? (ushort)12 : stance;
+    }
+
     public short Calculate(uint creatureType, uint objectFlags, uint valueFlags, int level,
         ReadOnlySpan<byte> skillOrder, SacredActorStats stats, ushort stance,
         SacredEquipment? left, SacredEquipment? right, int highestWeaponLevel)

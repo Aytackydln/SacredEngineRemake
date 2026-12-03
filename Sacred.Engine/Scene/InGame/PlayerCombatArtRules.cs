@@ -1,11 +1,10 @@
 using System;
 using System.Linq;
 using Sacred.Core.CombatArts;
-using Sacred.Core.Pak.Items;
-using Sacred.Core.Pak.Weapon;
 using Sacred.Engine.Assets;
 using Sacred.GameplayHost.World;
 using Sacred.Inventory.Actors;
+using Sacred.Inventory.Stats;
 
 namespace Sacred.Engine.Scene.InGame;
 
@@ -35,10 +34,7 @@ internal static class PlayerCombatArtRules
         }
         var left = actor.EquipmentSlots.FirstOrDefault(slot => slot.Type == EquipmentSlotType.LeftHand)?.Equipment;
         var right = actor.EquipmentSlots.FirstOrDefault(slot => slot.Type == EquipmentSlotType.RightHand)?.Equipment;
-        ushort stance = left is { EquipmentType: not SacredEquipmentType.Shield } && right is not null
-            ? (ushort)(left.Value.UsageIdentifier == 0 && right.Value.UsageIdentifier == 0 ? 0 : 8)
-            : (ushort)(right?.UsageIdentifier ?? left?.UsageIdentifier ?? 0);
-        if (stance == 14) stance = 12;
+        var stance = SacredAttackSpeedCalculator.WeaponStance(left, right);
         GameplayCombatArtAnimation? selected;
         if (type is 6 or 7 && code is >= 1030 and <= 1037)
             selected = GameplayVampiressArtMotion.Select(code, flags, false);
@@ -52,12 +48,7 @@ internal static class PlayerCombatArtRules
         if (selected is not { } art || art.RateSource == GameplayCombatArtRateSource.Fixed) return selected;
         if (art.RateSource == GameplayCombatArtRateSource.CastSpeed)
             return castSpeed > 0 ? art with { Speed = art.Speed * castSpeed * .01f } : null;
-        if (assets.AttackSpeedCalculator is not { } calculator) return null;
-        var skills = actor.Progression.Template?.StartingSkills.Concat(actor.TotalStats.Skills.Keys).Distinct().ToArray() ?? [];
-        var level = actor.Inventory.EquippedItems.Where(item => item.Definition.Item.ModelDesc.Category is
-            SacredItemCategory.Weapon or SacredItemCategory.Projectile).Select(item => (int)item.Level).DefaultIfEmpty().Max();
-        var speed = calculator.Calculate(type, flags, 0, actor.Progression.Level,
-            skills, actor.TotalStats, stance, left, right, level);
-        return speed > 0 ? art with { Speed = art.Speed * Math.Min(220, (int)speed) * .01f } : null;
+        return actor.AttackSpeedPercent is > 0 and var speed
+            ? art with { Speed = art.Speed * Math.Min(220, (int)speed) * .01f } : null;
     }
 }

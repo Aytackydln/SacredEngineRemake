@@ -5,6 +5,26 @@ namespace Sacred.Network.Gameplay;
 
 public static class GoldCombatCodec
 {
+    public static GoldMessage CreateOwnedMelee(byte slot, GoldObjectPosition position, uint motion, float rate, uint facing)
+    {
+        if (slot is 0 or > 16 || position.Surface > byte.MaxValue || position.Sector is 0 or > ushort.MaxValue ||
+            motion is 0 or > byte.MaxValue || !float.IsFinite(rate) || rate <= 0 ||
+            !float.IsFinite(BitConverter.UInt32BitsToSingle(facing)))
+            throw new ArgumentException("Invalid owned melee attack operands.");
+        var bytes = new byte[GoldCombatLayout.AttackPrefixSize];
+        Write(GoldCombatLayout.ReferenceOffset, slot);
+        Write(GoldCombatLayout.XOffset, unchecked((uint)position.X));
+        Write(GoldCombatLayout.YOffset, unchecked((uint)position.Y));
+        Write(GoldCombatLayout.SurfaceOffset, position.Surface);
+        Write(GoldCombatLayout.SectorOffset, position.Sector);
+        Write(GoldCombatLayout.MotionOffset, motion);
+        Write(GoldCombatLayout.SpeedOffset, BitConverter.SingleToUInt32Bits(rate));
+        Write(GoldCombatLayout.FacingOffset, facing);
+        return new(GoldCombatLayout.BattleOpcode, slot, slot, 0, bytes);
+
+        void Write(int offset, uint value) => BinaryPrimitives.WriteUInt32LittleEndian(bytes.AsSpan(offset), value);
+    }
+
     public static GoldCombatEvent Decode(GoldMessage message)
     {
         ArgumentNullException.ThrowIfNull(message);
@@ -36,5 +56,18 @@ public static class GoldCombatCodec
                 Word(GoldCombatLayout.SurfaceOffset), Word(GoldCombatLayout.SectorOffset)),
             Word(GoldCombatLayout.MotionOffset), Word(GoldCombatLayout.SpeedOffset), Word(GoldCombatLayout.FacingOffset),
             bytes.Slice(size, (int)count).ToArray(), bytes[(size + (int)count)..].ToArray());
+    }
+
+    public static GoldMessage CreateMeleeDamage(byte slot, uint target, ushort damage, uint weaponType)
+    {
+        if (slot is 0 or > 16 || target <= 16 || damage == 0)
+            throw new ArgumentException("Expected a nonzero melee hit from the local hero against a world creature.");
+        var bytes = new byte[GoldCombatLayout.DamageSize];
+        BinaryPrimitives.WriteUInt32LittleEndian(bytes.AsSpan(GoldCombatLayout.ReferenceOffset), target);
+        BinaryPrimitives.WriteUInt32LittleEndian(bytes.AsSpan(GoldCombatLayout.DamageOffset), damage);
+        BinaryPrimitives.WriteUInt32LittleEndian(bytes.AsSpan(GoldCombatLayout.DamageResourceOffset), weaponType);
+        BinaryPrimitives.WriteUInt32LittleEndian(bytes.AsSpan(GoldCombatLayout.AttackerOffset), slot);
+        // The ordinary melee contact at 0x4EA3F0 initializes both impact operands to zero.
+        return new(GoldCombatLayout.DamageOpcode, slot, slot, 0, bytes);
     }
 }

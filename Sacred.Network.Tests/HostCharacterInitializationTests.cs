@@ -154,6 +154,26 @@ public sealed class HostCharacterInitializationTests
     }
 
     [TestMethod]
+    public void UnpublishedEquipmentProbeReturnsItsGrantAfterExistingReservations()
+    {
+        var pool = new GoldObjectReferencePool();
+        pool.Apply(GoldReferenceBatch.FromPayload(Words(0x153, [300, 200, 500]).Payload));
+        Assert.IsTrue(pool.TryAllocate(out var actor));
+        Assert.IsTrue(pool.TryAllocateProbe(out var probe));
+        Assert.AreEqual(200u, probe);
+        Assert.IsTrue(pool.IsAllocatedProbe(probe));
+        Assert.ThrowsException<InvalidOperationException>(() => pool.ReturnProbe(actor));
+        pool.ReturnProbe(probe);
+        Assert.IsFalse(pool.IsAllocated(probe));
+        Assert.ThrowsException<InvalidOperationException>(() => pool.ReturnProbe(probe));
+        CollectionAssert.AreEqual(new uint[] { 500, 200 }, pool.PeekAvailable(2));
+        pool.Consume([500, 200]);
+        Assert.AreEqual(0, pool.GetAllocationOrder(actor));
+        Assert.AreEqual(2, pool.GetAllocationOrder(500));
+        Assert.AreEqual(3, pool.GetAllocationOrder(200));
+    }
+
+    [TestMethod]
     public async Task CharacterConsumesSharedReservationsOnceAndCannotBypassNativeActorEntry()
     {
         var source = ReadSource();

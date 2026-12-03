@@ -9,6 +9,8 @@ public readonly struct SacredSpellDefinitionLayout
 {
     public const int Size = 0x78;
     [FieldOffset(0)] public readonly ushort Code;
+    [FieldOffset(0x30)] public readonly uint DisabledIconSelector;
+    [FieldOffset(0x38)] public readonly uint EnabledIconSelector;
     [FieldOffset(0x40)] public readonly float RegenerationBase;
     [FieldOffset(0x44)] public readonly float RegenerationPerLevel;
 }

@@ -17,13 +17,7 @@ public static class WorldCreatureScriptControl
 
         var relation = actor.RelationClass;
         var runtime = actor.RuntimeFlags;
-        if (aggression >= 0 || (behavior & 0xc000) != 0)
-        {
-            var mercenary = (behavior & 0x4000) != 0 || relation == (uint)SacredCreatureClass.Mercenary;
-            relation = (uint)(aggression == 1 ? (mercenary ? SacredCreatureClass.Human : SacredCreatureClass.Monster)
-                : (mercenary ? SacredCreatureClass.Mercenary : SacredCreatureClass.Npc));
-            runtime &= ~0x40u;
-        }
+        relation = ApplyScriptedRelation(behavior, aggression, relation, ref runtime);
         var status = flagInput == 0 ? (ushort)(actor.Flags2B7 & ~8) : flagInput > 0 ? (ushort)(actor.Flags2B7 | 8) : actor.Flags2B7;
         var ai = new SacredCreatureInitialAiState(BinaryPrimitives.ReadUInt16LittleEndian(actor.KiState),
             BinaryPrimitives.ReadUInt16LittleEndian(actor.KiState.AsSpan(2)), actor.ThinkInterval, actor.ThinkElapsed)
@@ -33,4 +27,20 @@ public static class WorldCreatureScriptControl
         BinaryPrimitives.WriteUInt16LittleEndian(ki.AsSpan(2), ai.State);
         return actor with { KiState = ki, ThinkInterval = ai.Interval, ThinkElapsed = ai.Elapsed, RelationClass = relation, RuntimeFlags = runtime, BehaviorFlags = behavior, Flags2B7 = status };
     }
+
+    private static uint ApplyScriptedRelation(uint behavior, int aggression, uint relation, ref uint runtime)
+    {
+        if (OverridesRelation(behavior, aggression)) runtime &= ~0x40u;
+        return ResolveRelation(behavior, aggression, relation);
+    }
+
+    public static uint ResolveRelation(uint behavior, int aggression, uint initialRelation)
+    {
+        if (!OverridesRelation(behavior, aggression)) return initialRelation;
+        var mercenary = (behavior & 0x4000) != 0 || initialRelation == (uint)SacredCreatureClass.Mercenary;
+        return (uint)(aggression == 1 ? (mercenary ? SacredCreatureClass.Human : SacredCreatureClass.Monster)
+            : (mercenary ? SacredCreatureClass.Mercenary : SacredCreatureClass.Npc));
+    }
+
+    private static bool OverridesRelation(uint behavior, int aggression) => aggression >= 0 || (behavior & 0xc000) != 0;
 }

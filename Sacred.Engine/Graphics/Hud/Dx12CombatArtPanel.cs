@@ -1,6 +1,6 @@
 using System.Collections.Generic;
 using System.Numerics;
-using ImGuiNET;
+using Sacred.Engine.Graphics.GameUi;
 using Sacred.Core.GameRes;
 using Sacred.Inventory.Actors;
 using Sacred.UI.CombatArts;
@@ -12,46 +12,40 @@ namespace Sacred.Engine.Graphics.Hud;
 internal static class Dx12CombatArtPanel
 {
     public static void Build(CombatArtPanelState state, SacredGameActor actor, InventoryPanelAssets assets,
-        GameResStore resources, bool gold, ImDrawListPtr draw, IReadOnlyDictionary<string, int> textures,
+        GameResStore resources, bool gold, GameUiDrawList draw, IReadOnlyDictionary<string, int> textures,
         Vector2 origin, float scale)
     {
         var artwork = new Dx12UiArtwork(draw, textures, origin, scale);
-        var panelSize = new Vector2(InventoryTabsLayout.Width, InventoryTabsLayout.ContentHeight);
-        draw.AddRectFilled(origin, origin + panelSize * scale, 0xEA181613);
         var x = 0f;
-        draw.PushClipRect(origin, origin + panelSize * scale, true);
         foreach (var background in assets.CombatArts.Backgrounds[actor.CharacterClass])
         {
-            artwork.Draw(background, new(x, 0));
+            artwork.Draw(background, new(x, 0), actor.CharacterClass == SacredCharacterClass.WoodElf ? 0xCFFFFFFF : 0xAFFFFFFF);
             x += background.Size.X;
         }
-        draw.PopClipRect();
-        draw.AddRect(origin, origin + panelSize * scale, 0xFF837259, 0, ImDrawFlags.None, 2 * scale);
-        for (var index = 0; index < state.Available.Count; index++)
+        var localMouse = (GameUiFrame.Current.Pointer - origin) / scale;
+        var hoveredCode = CombatArtPanelLayout.HitTest(actor, localMouse);
+        foreach (var slot in CombatArtPanelLayout.GetSlots(actor))
         {
-            var art = state.Available[index];
-            var rank = state.Rank(art.Code);
-            var cell = CombatArtPanelLayout.Cell(index);
+            var rank = state.Rank(slot.Code);
+            var cell = slot.Bounds;
             var minimum = origin + cell.Position * scale;
-            var maximum = minimum + cell.Size * scale;
-            DrawIcon(art.Code, gold, draw, textures, minimum, cell.Size * scale,
-                rank > 0 ? 0xFFFFFFFF : 0xAA999999);
-            if (state.SelectedCode == art.Code)
-                draw.AddRect(minimum, maximum, 0xFF32B9DA, 0, ImDrawFlags.None, 2 * scale);
-            Text(draw, minimum + new Vector2(0, CombatArtPanelLayout.IconSize + 2) * scale,
-                scale * .85f, $"Level {rank}", rank > 0 ? 0xFFE6DFCE : 0xFF908B81);
-            var mouse = ImGuiNET.ImGui.GetIO().MousePos;
-            if (mouse.X >= minimum.X && mouse.Y >= minimum.Y && mouse.X < maximum.X && mouse.Y < maximum.Y)
+            if (assets.CombatArts.GetIcon(slot.Code, rank > 0) is { } icon)
+                artwork.Draw(icon, cell.Position, size: cell.Size);
+            else
+                DrawIcon(slot.Code, gold, draw, textures, minimum, cell.Size * scale,
+                    rank > 0 ? 0xFFFFFFFF : 0xAA999999);
+            if (state.SelectedCode == slot.Code)
+                draw.AddRect(minimum, origin + cell.Maximum * scale, 0xFF6093BB, 0, 2 * scale);
+            if (hoveredCode == slot.Code)
             {
-                var name = resources.Strings.GetValueOrDefault(art.NameResourceId, $"Combat art {art.Code}");
-                ImGuiNET.ImGui.SetTooltip($"{name}\n{(rank > 0 ? $"Level {rank}. Drag to a combat quickslot, or select and click a slot." : "Not learned.")}");
+                var nameId = Sacred.Core.CombatArts.SacredCombatArtDefinition.GetNameResource(slot.Code) ?? 0;
+                var name = resources.Strings.GetValueOrDefault(nameId, $"Combat art {slot.Code}");
+                GameUiFrame.Current.Tooltip($"{name}\n{(rank > 0 ? $"Level {rank}" : "Not learned.")}");
             }
         }
-        if (state.Available.Count == 0)
-            Text(draw, origin + new Vector2(8, 70) * scale, scale, "No combat arts available.");
     }
 
-    public static void DrawIcon(ushort code, bool gold, ImDrawListPtr draw,
+    public static void DrawIcon(ushort code, bool gold, GameUiDrawList draw,
         IReadOnlyDictionary<string, int> textures, Vector2 minimum, Vector2 size, uint tint = 0xFFFFFFFF)
     {
         if (CharacterCombatArtIconSelectors.Resolve(code, gold) is { } icon &&
@@ -62,6 +56,6 @@ internal static class Dx12CombatArtPanel
             Text(draw, minimum + new Vector2(4), 1, code.ToString(), tint);
     }
 
-    private static void Text(ImDrawListPtr draw, Vector2 position, float scale, string text, uint color = 0xFFE6DFCE) =>
-        draw.AddText(ImGuiNET.ImGui.GetFont(), 14 * scale, position, color, text);
+    private static void Text(GameUiDrawList draw, Vector2 position, float scale, string text, uint color = 0xFFE6DFCE) =>
+        draw.AddText(GameUiFrame.Current.Body, 14 * scale, position, color, text);
 }

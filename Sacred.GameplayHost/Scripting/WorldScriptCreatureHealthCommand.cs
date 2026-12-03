@@ -6,12 +6,23 @@ namespace Sacred.GameplayHost.Scripting;
 /// <summary>Gold 0x48E280 explicit-resource SetHP for a local initial creature.</summary>
 public static class WorldScriptCreatureHealthCommand
 {
+    internal static string? ReadRegionTarget(SacredScriptCommand command)
+    {
+        if (command.Opcode != SacredScriptExecutionOpcodes.SetCreatureHitPoints) return null;
+        var operands = SacredScriptOperandReader.Read(command);
+        if (operands.Count != 2 || operands[0] is not { Kind: SacredScriptArgumentKind.NullTerminatedString, Text: { } name } ||
+            !name.StartsWith("res:", StringComparison.OrdinalIgnoreCase) ||
+            operands[1] is not { Kind: SacredScriptArgumentKind.Integer, Integer: > 0 and <= 100 }) return null;
+        return name;
+    }
+
     public static void Apply(WorldScriptExecutionContext context, SacredScriptCommand command,
         WorldScriptCreatureWorld world, WorldScriptCreatureAssets assets,
         WorldScriptCreatureRuntime runtime, Action<string> log)
     {
-        if (!context.IsExecutingStartup || !context.Multiplayer)
-            throw new NotSupportedException("SetHP requires its compared multiplayer startup caller.");
+        if (!context.Multiplayer || (!context.IsExecutingStartup &&
+            (!context.IsInitializingRegion || context.HasActiveHero != true || ReadRegionTarget(command) is null)))
+            throw new NotSupportedException("SetHP requires its compared multiplayer startup or region caller.");
         var name = ""; var percentage = 0;
         foreach (var operand in SacredScriptOperandReader.Read(command))
         {
@@ -31,6 +42,6 @@ public static class WorldScriptCreatureHealthCommand
         if (actor.Base.Owner != runtime.Owner)
             throw new NotSupportedException("SetHP foreign ownership requires native authority transfer.");
         world.UpdateScriptActor(WorldCreatureScriptHitPoints.Apply(actor, percentage));
-        log($"Startup SetHP: ref {reference}, percentage {percentage}; current health private, no death dispatch or publication.");
+        log($"Script SetHP: ref {reference}, percentage {percentage}; current health and result flag updated.");
     }
 }

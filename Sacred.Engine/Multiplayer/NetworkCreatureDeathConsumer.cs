@@ -21,17 +21,24 @@ internal sealed class NetworkCreatureDeathConsumer
          state.Instance == actor.InstanceVersion && state.Hidden);
 
     public void CollectDisappearance(IEnumerable<GoldReplicatedObject> creatures, uint localPlayer,
-        SacredParticleQuality quality, Func<GoldReplicatedObject, WorldObjectFxAttachment?> actor, WorldReceivedFxSystem effects)
+        SacredParticleQuality quality, Func<GoldReplicatedObject, WorldObjectFxAttachment?> actor,
+        Func<GoldReplicatedObject, bool> usesImmediateEffect, WorldReceivedFxSystem effects)
     {
         foreach (var creature in creatures)
-            if (_states.TryGetValue(creature.BaseState.ObjectReference, out var state) && !state.Hidden &&
-                state.Age > SacredNetworkCorpseRules.CleanupDelay(quality) &&
-                SacredNetworkCorpseRules.CanDisappear(creature, localPlayer) && actor(creature) is { } source &&
-                effects.EmitCorpseDisappearance(creature, source))
-            {
-                state.Hidden = true;
-                EngineLog.WriteLine($"Network corpse hidden: ref {creature.BaseState.ObjectReference}; elapsed {state.Age:0.###}; quality {quality}; reference retained.");
-            }
+        {
+            var reference = creature.BaseState.ObjectReference;
+            if (!_states.TryGetValue(reference, out var state) || state.Hidden) continue;
+            var immediate = usesImmediateEffect(creature);
+            var eligible = immediate ? SacredNetworkCorpseRules.CanPlayImmediateDeath(creature, localPlayer)
+                : state.Age > SacredNetworkCorpseRules.CleanupDelay(quality) &&
+                    SacredNetworkCorpseRules.CanDisappear(creature, localPlayer);
+            if (!eligible || actor(creature) is not { } source) continue;
+            var emitted = immediate ? effects.EmitImmediateDeathEffect(reference, source) :
+                effects.EmitCorpseDisappearance(creature, source);
+            if (!emitted) continue;
+            state.Hidden = true;
+            EngineLog.WriteLine($"Network corpse hidden: ref {reference}; elapsed {state.Age:0.###}; quality {quality}; immediate {immediate}; reference retained.");
+        }
     }
     private readonly HashSet<uint> _dead = [];
     private readonly List<uint> _stale = [];

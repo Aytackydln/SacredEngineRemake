@@ -11,6 +11,9 @@ internal static class HealthVisibilityChecks
         { if (!result) throw new Exception("Health visibility: " + message); checks++; }
         foreach (var row in doc.RootElement.GetProperty("hover").EnumerateArray())
             Check(SacredCreatureHealthDisplay.Hover(row.GetProperty("timer").GetSingle()) == row.GetProperty("result").GetSingle(), "native hover clock");
+        foreach (var row in doc.RootElement.GetProperty("playerattacks").EnumerateArray())
+            if ((row.GetProperty("source_flags").GetUInt32() & 0x40) != 0)
+                Check(SacredCreatureHealthDisplay.PlayerAttackSeconds == row.GetProperty("result").GetSingle(), "native player attack clock");
         foreach (var row in doc.RootElement.GetProperty("aging").EnumerateArray())
             Check(SacredCreatureHealthDisplay.Advance(row.GetProperty("timer").GetSingle(), row.GetProperty("seconds").GetSingle()) == row.GetProperty("result").GetSingle(), "native timer aging");
         foreach (var row in doc.RootElement.GetProperty("alpha").EnumerateArray())

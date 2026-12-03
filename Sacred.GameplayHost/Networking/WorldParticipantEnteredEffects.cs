@@ -18,7 +18,10 @@ internal sealed class WorldParticipantEnteredEffects(WorldCreatureConstructionAs
         ushort Sector, int X, int Y, Vector3 Projected);
 
     private readonly List<Placement> _pending = [];
+    private readonly List<GoldObjectBaseState> _entered = [];
     public int Count => _pending.Count;
+    internal IReadOnlyList<GoldObjectBaseState> Entered => _entered;
+    internal void Retire(ushort sector) => _entered.RemoveAll(effect => effect.Sector == sector);
 
     public void Stage(WorldScriptExecutionContext context, SacredScriptCommand command, SacredParticleQuality quality)
     {
@@ -54,6 +57,7 @@ internal sealed class WorldParticipantEnteredEffects(WorldCreatureConstructionAs
                 placement.Sector, placement.X, placement.Y, 0, 0, 0, factory.NextAllocationCounter(), owner, 0);
             var snapshot = placement.Effect.Create(identity, placement.Projected, placement.Recipe);
             publications.Send(GoldObjectStateCodec.Create(0x16F, owner, snapshot.ToPayload()), applyLocally: true);
+            _entered.Add(snapshot.BaseState with { Flags = snapshot.BaseState.Flags | 0x80000000u });
         }
         _pending.Clear();
     }

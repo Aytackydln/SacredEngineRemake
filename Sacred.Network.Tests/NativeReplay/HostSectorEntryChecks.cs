@@ -55,7 +55,7 @@ internal static class HostSectorEntryChecks
             // Seed a previous rule to exercise the native erase-before-lookup.
             context.AddSpawnEquipment(SacredScriptSpawnEquipment.Read(SacredCompiledScriptReader.Read(code).Single(command => command.Opcode == 115)));
             var sector = new WorldScriptSectorEnvironment(source);
-            var population = new WorldParticipantPopulationCommand(definitions, balance) { ClockMilliseconds = () => row.GetProperty("milliseconds").GetUInt32() };
+            var population = new WorldSectorPopulationCommand(definitions, balance) { ClockMilliseconds = () => row.GetProperty("milliseconds").GetUInt32() };
             Check(WorldScriptSectorEntryCallback.TryInvoke(context, sector, 1, (ushort)index, selected =>
             {
                 new WorldScriptExecutor(context, (state, command) =>
@@ -73,15 +73,38 @@ internal static class HostSectorEntryChecks
         {
             var sector = new WorldScriptSectorEnvironment(source);
             var environmentBefore = sector.ToPayload();
-            var population = new WorldParticipantPopulationCommand(definitions, balance) { ClockMilliseconds = () => milliseconds };
+            var population = new WorldSectorPopulationCommand(definitions, balance) { ClockMilliseconds = () => milliseconds };
             Check(population.SupportsEntry(weightedCommand, 2, sector) == nativeReturns, "Gold high-bandwidth timer runs before weighted placement");
-            if (!nativeReturns) continue;
+            if (!nativeReturns)
+            {
+                Check(population.EntryBlocker(weightedCommand, 2, sector).Contains("1 surviving rows with total weight 100") &&
+                    sector.ToPayload().SequenceEqual(environmentBefore), "weighted preflight reports the exact blocker without mutating the sector");
+                continue;
+            }
             var context = new WorldScriptExecutionContext(new(), [], ReadOnlyMemory<byte>.Empty, true)
                 { CurrentSector = sector, IsEnteringSector = true };
             population.Execute(context, weightedCommand, 2);
             Check(population.ExecutedCommands == 1 && population.ClearedSchedules == 0 &&
                 sector.ToPayload().SequenceEqual(environmentBefore), "timer return retains the spawn schedule and timestamp");
         }
+        using var weightProof = HostSectorInitializationChecks.Read(root, "native-bellevue-population-weights");
+        var commandBytes = Bytes(weightProof.RootElement, "command_hex");
+        var authored = SacredScriptPopulationReader.Read(SacredCompiledScriptReader.Read(commandBytes).Single());
+        var weights = new WorldPopulationWeights(authored.Types);
+        Check(weights.Total == 100 && weights.Count == 4, "Bellevue keeps both authored duplicate resource rows");
+        var expectedSelection = weightProof.RootElement.GetProperty("selection_by_rand").EnumerateArray().ToArray();
+        for (var draw = 0; draw < expectedSelection.Length; draw++)
+            Check(weights.SelectIndex(draw) == expectedSelection[draw].GetInt32(), "native weighted boundary");
+        foreach (var row in weightProof.RootElement.GetProperty("level_variation").EnumerateArray())
+        {
+            var random = new SacredRandomSequence(row.GetProperty("seed").GetUInt32());
+            Check(WorldPopulationLevel.Vary(row.GetProperty("level").GetInt32(), random) == row.GetProperty("varied").GetInt32() &&
+                random.State == row.GetProperty("random_state").GetUInt32(), "native run-level variation and RNG advance");
+        }
+        var randomWithoutSelection = new SacredRandomSequence(94);
+        var tooLight = new WorldPopulationWeights([new(567, 5, 1), new(577, -4, 1)]);
+        Check(tooLight.Draw(randomWithoutSelection) is null && randomWithoutSelection.State == 94,
+            "signed weight total one returns before drawing");
         return checks;
         void Check(bool value, string reason) { if (!value) throw new Exception("Host sector Enter: " + reason); checks++; }
     }

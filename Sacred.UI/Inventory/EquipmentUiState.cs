@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using Sacred.Inventory.Actors;
 using Sacred.UI.CombatArts;
 
@@ -8,11 +9,13 @@ namespace Sacred.UI.Inventory;
 public sealed class EquipmentUiState
 {
     public SacredGameActor? Actor { get; private set; }
+    public short? ReportedAttackSpeedPercent { get; set; }
     public bool IsOpen { get; private set; }
     public int? SelectedSlot { get; private set; }
     public InventoryPanelLayout? Layout { get; set; }
     public InventoryTab ActiveTab { get; private set; }
     public CombatArtPanelState CombatArts { get; } = new();
+    public BackpackContents Backpack { get; private set; } = BackpackContents.Empty;
     public ItemHoverState ItemHover { get; } = new();
     public event Action? Changed;
 
@@ -20,6 +23,7 @@ public sealed class EquipmentUiState
     {
         if (ReferenceEquals(Actor, actor)) return;
         Actor = actor;
+        ReportedAttackSpeedPercent = null;
         ItemHover.Clear();
         SelectedSlot = null;
         Layout = null;
@@ -30,11 +34,20 @@ public sealed class EquipmentUiState
     {
         SetOpen(false);
         Actor = null;
+        ReportedAttackSpeedPercent = null;
         ItemHover.Clear();
         SelectedSlot = null;
         Layout = null;
         ActiveTab = InventoryTab.Inventory;
+        Backpack = BackpackContents.Empty;
         CombatArts.Bind(null);
+    }
+
+    public void SetBackpack(BackpackContents backpack)
+    {
+        Backpack = backpack;
+        if (ItemHover.BackpackItem is { } hovered && !backpack.Items.Any(item => ReferenceEquals(item, hovered)))
+            ItemHover.Clear();
     }
 
     public void SetOpen(bool open)

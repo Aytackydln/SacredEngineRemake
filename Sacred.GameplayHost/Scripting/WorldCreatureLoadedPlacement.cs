@@ -13,9 +13,11 @@ public static class WorldCreatureLoadedPlacement
     /// <summary>Call after the original factory floor search. Elevated blockers
     /// retain their explicit floor. If the search leaves surface zero, the native
     /// caller can still insert on the ground blocker; walkability is not a second
-    /// creation veto. Other special tile behaviors remain unsupported.</summary>
+    /// creation veto. The ground exit in Sector52042Enter likewise retains its
+    /// outdoor position and inserts into the resolved tile.</summary>
     public static bool SupportsTile(WldxTileRecord tile, GoldObjectPosition position, uint floor) =>
         tile.Properties.Behavior == WldxTileBehavior.None ||
+        (position.Surface == 0 && floor == 0 && tile.Properties.Behavior == WldxTileBehavior.IndoorExit) ||
         (position.Surface == 0 && floor == 0 || position.Surface > 0 && floor != 0) &&
         tile.Properties.Behavior is WldxTileBehavior.MovementBlockerA or WldxTileBehavior.MovementBlockerB;
 

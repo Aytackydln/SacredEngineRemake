@@ -11,6 +11,21 @@ namespace Sacred.GameplayHost.Scripting;
 
 public sealed partial class WorldScriptObjectWorld
 {
+    internal void RetireEnteredDoors(ushort sector)
+    {
+        var world = Creatures!;
+        for (var index = _objects.Count - 1; index >= 0; index--)
+        {
+            var door = _objects[index];
+            if (door.BaseState.Sector != sector || !Sacred.GameplayHost.Networking.WorldSectorDeparture.IsTransient(door.BaseState)) continue;
+            world.Terrain!.UnlinkEnteredObject(door.BaseState, door.StaticSurfaceReference, door.NextOnTile);
+            world.Terrain.RemoveEnteredDoor(door);
+            world.Factory.Activation.DeactivateInitial(door.Node);
+            if (_triggers is WorldScriptTriggerRegistry registry)
+                registry.DetachObject(door.BaseState.TriggerReference, door.BaseState.ObjectReference);
+            _objects.RemoveAt(index);
+        }
+    }
     internal bool TryCreateParticipantDoor(WorldScriptExecutionContext context, SacredScriptCommand command, Action publishPrefix)
     {
         if (!TryGetEnteredDoor(command, out var door, out var descriptor)) return false;
@@ -57,8 +72,8 @@ public sealed partial class WorldScriptObjectWorld
 
         var name = SacredScriptTriggerOpcodes.NamePrefix + door.TriggerReference;
         if (_triggers.Find(name) is not { } trigger || !_triggers.Records.TryGetValue(trigger, out var state) ||
-            state.Flags != 0x81 || state.State != 0 || state.Referent != 0)
-            throw new NotSupportedException($"Entered Door requires its fresh closed trigger '{name}'.");
+            state.Flags != 0x81 || state.State != 0)
+            throw new NotSupportedException($"Entered Door requires its closed trigger '{name}'.");
         _ = GoldScriptResourceCodec.Create(_owner, _owner, name, trigger);
         _ = _references.PeekAvailable(1);
         return (position, trigger, SacredStartupHeading.ToDirection(descriptor.ModelDesc.Angle3D));

@@ -42,11 +42,14 @@ public sealed class WorldScriptDefinitions
     public WorldScriptDefinition? Find(WorldDefinitionKind kind, string name) =>
         _records.FirstOrDefault(record => record.Kind == kind && WorldScriptNameComparer.Instance.Equals(record.Name, name));
 
+    internal int FindPositionIndex(string name) => _records.FindIndex(record =>
+        record.Kind == WorldDefinitionKind.Position && WorldScriptNameComparer.Instance.Equals(record.Name, name));
+
     public void DefinePosition(string name, int x, int y, int radius = -1, int surface = -1)
     {
         if (name.Length == 0 || x == -1 || y == -1) return;
         var value = WorldScriptDefinition.Create(WorldDefinitionKind.Position, name, [x, y, radius, surface, 0, 0, 0, 0]);
-        var index = _records.FindIndex(record => record.Kind == WorldDefinitionKind.Position && WorldScriptNameComparer.Instance.Equals(record.Name, name));
+        var index = FindPositionIndex(name);
         if (index < 0) _records.Add(value);
         else _records[index] = value;
     }
