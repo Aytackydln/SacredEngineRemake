@@ -54,34 +54,45 @@ internal sealed class GameServerSectorInterest
 
     private void Advance()
     {
-        if (_send is { IsCompleted: false }) return;
-        if (_send is not null)
-        {
-            try { _send.GetAwaiter().GetResult(); }
-            catch (Exception error)
-            {
-                Status = "failed: " + error.Message;
-                EngineLog.WriteLine($"Network sector interest {Status}.");
-                _connection.Stop();
-                _send = null;
-                return;
-            }
-            _send = null;
-            Status = $"waiting for sector {_replicas.SectorInterest.Center} confirmations";
-        }
-        if (_waiting)
-        {
-            if (!_replicas.SectorInterest.IsConfirmed) return;
-            _waiting = false;
-            Status = $"sector {_replicas.SectorInterest.Center} confirmed: {_replicas.Sectors.Count} active sectors";
-            EngineLog.WriteLine($"Network interest: {Status}.");
-        }
+        if (!TryCompleteSend() || !TryConfirmNeighborhood()) return;
         if (_desired == 0 || _desired == _replicas.SectorInterest.Center) return;
+        StartInterestRequest();
+    }
+
+    private bool TryCompleteSend()
+    {
+        if (_send is not { } send) return true;
+        if (!send.IsCompleted) return false;
+        _send = null;
+        try { send.GetAwaiter().GetResult(); }
+        catch (Exception error)
+        {
+            Status = "failed: " + error.Message;
+            EngineLog.WriteLine($"Network sector interest {Status}.");
+            _connection.Stop();
+            return false;
+        }
+        Status = $"waiting for sector {_replicas.SectorInterest.Center} confirmations";
+        return true;
+    }
+
+    private bool TryConfirmNeighborhood()
+    {
+        if (!_waiting) return true;
+        if (!_replicas.SectorInterest.IsConfirmed) return false;
+        _waiting = false;
+        Status = $"sector {_replicas.SectorInterest.Center} confirmed: {_replicas.Sectors.Count} active sectors";
+        EngineLog.WriteLine($"Network interest: {Status}.");
+        return true;
+    }
+
+    private void StartInterestRequest()
+    {
         var request = GoldSectorInterestPlanner.Create(_index, _desired, _replicas.SectorInterest.Center, _freeReferences());
         _replicas.BeginSectorInterest(request);
         _send = SendHostRequest is { } sendHostRequest ? sendHostRequest(request) : SendParticipantAsync(request);
         _waiting = true;
-        Status = $"sector interest {_desired}, previous {request.PreviousSector}; sending";
+        Status = $"sector interest {request.CurrentSector}, previous {request.PreviousSector}; sending";
         EngineLog.WriteLine($"Network interest: {Status}.");
     }
 

@@ -5,6 +5,7 @@ using Sacred.Assets.Executable;
 using Sacred.Core.Runtime;
 using Sacred.Core.World;
 using Sacred.GameplayHost.Networking;
+using Sacred.GameplayHost.Scripting;
 
 internal static class HostAmbientScanChecks
 {
@@ -28,8 +29,8 @@ internal static class HostAmbientScanChecks
             new WorldAmbientPopulationGenerator(definitions, random, Tile, (_, _) => false, (type, x, y) =>
             {
                 var tail = (ushort)(random.Next() % 6); _ = random.Next();
-                var dy = (float)((random.Next() % 101 - 50) * (double)0.02f); var dx = (float)((random.Next() % 101 - 50) * (double)0.02f);
-                var direction = BitConverter.GetBytes(dx).Concat(BitConverter.GetBytes(dy)).Concat(new byte[4]).ToArray();
+                var vector = WorldCreatureAmbientPlacement.DrawEnteredDirection(random);
+                var direction = BitConverter.GetBytes(vector.X).Concat(BitConverter.GetBytes(vector.Y)).Concat(BitConverter.GetBytes(vector.Z)).ToArray();
                 created.Add((type, World(x), World(y), tail, direction));
                 int World(int value) => row.GetProperty("control_word").GetInt32() == 0x7f ? SacredWorldCoordinates.TileCenterToWorldStartup(value) : SacredWorldCoordinates.TileCenterToWorld(value);
             }).Execute(new(51, 38), environment[0xd7], environment[0xf7], environment[0xf8]);

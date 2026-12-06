@@ -47,7 +47,7 @@ public static class SacredScriptControlFlowReader
         {
             if (code.Length - offset < SacredScriptCommandHeaderLayout.SerializedSize)
                 throw new InvalidDataException($"Missing script instruction at 0x{offset:X}.");
-            var length = BinaryPrimitives.ReadUInt16LittleEndian(code.Span[(offset + 2)..]);
+            var length = BinaryPrimitives.ReadUInt16LittleEndian(code.Span[(offset + SacredScriptCommandHeaderLayout.ByteLengthOffset)..]);
             if (length < SacredScriptCommandHeaderLayout.SerializedSize || length > maximum || length > code.Length - offset)
                 throw new InvalidDataException($"Invalid script instruction length {length} at 0x{offset:X}.");
             var command = new SacredScriptCommand(offset, code.Slice(offset, length));

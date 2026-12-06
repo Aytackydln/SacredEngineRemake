@@ -18,7 +18,7 @@ internal sealed class Dx12ModelTextureCache : IDisposable
 {
     public int MaxConcurrentLoads { get; set; } = 2;
 
-    private readonly AssetManager _assets;
+    private readonly EngineTextureAssets _assets;
     private readonly Dx12TextureUploader _uploader;
     private readonly Dx12TextureUploadWorker _uploads;
     private readonly List<PendingModelUpload> _pendingUploads = [];
@@ -37,7 +37,7 @@ internal sealed class Dx12ModelTextureCache : IDisposable
     private ulong _preparedModelSetRevision = ulong.MaxValue;
 
     public Dx12ModelTextureCache(
-        AssetManager assets,
+        EngineTextureAssets assets,
         Dx12TextureUploader uploader,
         Dx12TextureUploadWorker uploads,
         ID3D12GraphicsCommandList commandList,

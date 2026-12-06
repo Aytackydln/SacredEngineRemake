@@ -44,13 +44,7 @@ internal static class WorldHostStartupPreparation
             ? new WorldScriptObjectWorld(templates, references, sectors, triggers, slot, 0, hasActiveHero: false)
             : new WorldScriptObjectWorld(templates, references, sectors, triggers, slot, activeHero.Counter, hasActiveHero: true);
         var automaticLevels = activeHero is null ? null : new WorldHostStartupAutomaticLevels(activeHero, replicas, sectorIndex);
-        var runtime = new WorldScriptCreatureRuntime(slot, replicas.Session.Difficulty, false,
-            activeHero is null ? 0u : replicas.Session.Lobby.Control.Roster.NativePlayerCount, () => unchecked((uint)Environment.TickCount))
-        { EffectProjection = WorldStartupEffectProjection.ComparedGold, SessionGameFlags = replicas.Session.GameFlags,
-            AutomaticLevelInputs = automaticLevels is null ? null : automaticLevels.Read,
-            LiveRegionLevelInputs = automaticLevels is null ? null : automaticLevels.ReadLiveRegion,
-            EnteredAutomaticLevelInputs = automaticLevels is null ? null : automaticLevels.ReadEntered,
-            EnteredPlayerCount = () => replicas.Session.Lobby.Control.Roster.NativePlayerCount };
+        var runtime = CreateCreatureRuntime(slot, replicas, automaticLevels);
         objects.Creatures = new(WorldScriptCreatureAssets.Load(installation, templates, sectorIndex, activeHero?.Hero), references,
             objects.AllocationCounter, runtime,
             activeHero?.Random ?? new SacredRandomSequence(unchecked((uint)Environment.TickCount)), log, activeHero);
@@ -71,6 +65,22 @@ internal static class WorldHostStartupPreparation
             AmbientPopulation = new(() => SacredAmbientPopulationDefinitions.Load(installation)),
             PopulationDefinitions = new(() => populationDefinitions ?? SacredPopulationDefinitions.Load(installation)),
             PopulationBalance = new(() => populationBalance ?? PopulationBalanceBinReader.Load(Path.Combine(installation, "bin", "Balance.bin")))
+        };
+    }
+
+    private static WorldScriptCreatureRuntime CreateCreatureRuntime(byte slot, GoldWorldReplica replicas,
+        WorldHostStartupAutomaticLevels? automaticLevels)
+    {
+        var roster = replicas.Session.Lobby.Control.Roster;
+        return new(slot, replicas.Session.Difficulty, false,
+            automaticLevels is null ? 0u : roster.NativePlayerCount, () => unchecked((uint)Environment.TickCount))
+        {
+            EffectProjection = WorldStartupEffectProjection.ComparedGold,
+            SessionGameFlags = replicas.Session.GameFlags,
+            AutomaticLevelInputs = automaticLevels is null ? null : automaticLevels.Read,
+            LiveRegionLevelInputs = automaticLevels is null ? null : automaticLevels.ReadLiveRegion,
+            EnteredAutomaticLevelInputs = automaticLevels is null ? null : automaticLevels.ReadEntered,
+            EnteredPlayerCount = () => roster.NativePlayerCount
         };
     }
 }

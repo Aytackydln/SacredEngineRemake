@@ -11,10 +11,10 @@ public static class SacredScriptConditionReader
     public static bool? Evaluate(SacredScriptCommand command, bool multiplayer, Func<string, int?> variable)
     {
         ArgumentNullException.ThrowIfNull(variable);
-        var data = command.Bytes.Span;
-        if (data.Length < 5 || BinaryPrimitives.ReadUInt16LittleEndian(data[2..]) != data.Length) return null;
+        if (!command.HasValidLength()) return null;
         if (command.Opcode is not (SacredScriptControlOpcodes.If or SacredScriptControlOpcodes.ElseIf)) return null;
-        var operands = data[4..];
+        var operands = command.GetOperandBytes().Span;
+        if (operands.IsEmpty) return null;
         if (operands.Length == 1 && operands[0] == SacredScriptConditionTags.MultiplayerActive) return multiplayer;
         if (operands.Length == 1 && operands[0] == SacredScriptConditionTags.MultiplayerInactive) return !multiplayer;
         if (operands.Length > 0 && operands[0] == SacredScriptVariableBitConditionLayout.SetTag)

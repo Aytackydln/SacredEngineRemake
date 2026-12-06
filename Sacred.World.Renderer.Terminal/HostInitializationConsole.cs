@@ -190,8 +190,7 @@ internal static class HostInitializationConsole
                     case "sector":
                         try
                         {
-                            var sector = session.Replicas.SectorWork.Work.Values.OrderBy(work=>work.Id)
-                                .FirstOrDefault(work=>work.State is Sacred.Network.Gameplay.GoldSectorWorkState.Queued or Sacred.Network.Gameplay.GoldSectorWorkState.Executing)?.Entry.Sector
+                            var sector = session.Replicas.SectorWork.PeekNextPending()?.Entry.Sector
                                 ?? session.ActiveHero?.Actor.Base.Sector ?? throw new InvalidOperationException("No entered hero.");
                             var result = await session.InitializeSectorAsync(options.GameDirectory,sector,cancel.Token);
                             var work = session.RegionInitialization!.InitialSector;

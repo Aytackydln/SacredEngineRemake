@@ -47,14 +47,14 @@ internal static class NetworkActorAppearance
         SacredItemInstance? ResolveHand(uint reference) =>
             replicas.Objects.TryGetValue(reference, out var item) &&
             (item.BaseState.Flags & GoldObjectLifecycleLayout.InactiveFlag) == 0 && item.Item is { } values &&
-            assets.TryGetEquipmentDefinition(item.BaseState.ObjectType, out var definition) && !definition.IsAppearanceFallback
+            assets.Catalog.TryGetEquipmentDefinition(item.BaseState.ObjectType, out var definition) && !definition.IsAppearanceFallback
                 ? SacredItemInstance.FromNativeObjectRecords(definition, item.BaseState.ObjectType, values.ItemData, values.Records)
                 : null;
     }
 
     public static SacredGameActor Create(AssetManager assets, GoldReplicatedObject creature, GoldWorldReplica replicas)
     {
-        var item = assets.GetItem(creature.BaseState.ObjectType)!.Value;
+        var item = assets.Catalog.GetItem(creature.BaseState.ObjectType)!.Value;
         var actor = assets.CreateNetworkActor(assets.CreatureTemplates?.ResolveTemplate(item));
         if (creature.BaseState.ObjectReference == replicas.LocalPlayerSlot && replicas.LocalCharacterValues is { } saved)
             actor.Progression.ImportNativeObjectValues(saved.Block08);
@@ -66,7 +66,7 @@ internal static class NetworkActorAppearance
         {
             if (!replicas.Objects.TryGetValue(references[index], out var equipped) ||
                 (equipped.BaseState.Flags & GoldObjectLifecycleLayout.InactiveFlag) != 0 ||
-                !assets.TryGetEquipmentDefinition(equipped.BaseState.ObjectType, out var definition) || definition.IsAppearanceFallback) continue;
+                !assets.Catalog.TryGetEquipmentDefinition(equipped.BaseState.ObjectType, out var definition) || definition.IsAppearanceFallback) continue;
             var type = index switch
             {
                 GoldCreatureStateLayout.LeftHandEquipmentIndex => EquipmentSlotType.LeftHand,

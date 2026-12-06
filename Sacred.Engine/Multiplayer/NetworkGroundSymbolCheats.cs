@@ -19,22 +19,22 @@ internal static class NetworkGroundSymbolCheats
         if (value.StartsWith("hover ", StringComparison.OrdinalIgnoreCase))
         {
             var target = value[6..].Trim();
-            view.DebugCreaturePointer = null;
+            view.Targeting.DebugCreaturePointer = null;
             if (target.Equals("live", StringComparison.OrdinalIgnoreCase))
-            { view.DebugHealthHoverEnabled = false; message = "Health hover restored to the pointer."; }
+            { view.Targeting.DebugHealthHoverEnabled = false; message = "Health hover restored to the pointer."; }
             else if (target.Split(' ', StringSplitOptions.RemoveEmptyEntries) is ["at", var x, var y] &&
                 float.TryParse(x, NumberStyles.Float, CultureInfo.InvariantCulture, out var px) && float.IsFinite(px) &&
                 float.TryParse(y, NumberStyles.Float, CultureInfo.InvariantCulture, out var py) && float.IsFinite(py))
             {
-                view.DebugHealthHoverEnabled = false;
-                view.DebugCreaturePointer = new Vector2(px, py);
+                view.Targeting.DebugHealthHoverEnabled = false;
+                view.Targeting.DebugCreaturePointer = new Vector2(px, py);
                 message = $"Health hover probe at render pixel {px:0.##}/{py:0.##}.";
             }
             else if (target.Equals("off", StringComparison.OrdinalIgnoreCase) || uint.TryParse(target, out _))
             {
-                view.DebugHealthHover = uint.TryParse(target, out var hovered) ? hovered : null;
-                view.DebugHealthHoverEnabled = true;
-                message = $"Health hover override: {view.DebugHealthHover?.ToString() ?? "off"}.";
+                view.Targeting.DebugHealthHover = uint.TryParse(target, out var hovered) ? hovered : null;
+                view.Targeting.DebugHealthHoverEnabled = true;
+                message = $"Health hover override: {view.Targeting.DebugHealthHover?.ToString() ?? "off"}.";
             }
             else message = "Use set server-ground-symbols hover <reference|at x y|off|live>.";
             return true;

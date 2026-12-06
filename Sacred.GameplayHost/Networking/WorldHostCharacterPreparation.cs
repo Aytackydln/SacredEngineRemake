@@ -42,27 +42,26 @@ public sealed class WorldHostCharacterPreparation
     /// placement must still resolve/apply it; its raw sector may be zero.</summary>
     public SacredMultiplayerStartPositionLayout EntryPosition { get; }
     public bool IsCurrent => _isCurrent();
-    public string ActorBindingBlocker => HeroConstruction.Actor.RestoredPhysical is null
-        ? "Native pre-StartCode saved-hero physical/model import is pending; the private initial factory actor cannot grant readiness."
-        : HeroConstruction.Actor.RestoredCreature is null
-            ? "Host physical import completed; saved creature scalar/art/combo/status normalization remains pending before inventory and placement."
-            : !HeroConstruction.Actor.HeroPostLoadCompleted
-                ? "Host hero file import completed; C0 post-load actions remain pending before saved object construction."
-            : !HeroConstruction.SavedItemsRestored
-                ? "Host hero physical/value imports completed; actual saved object construction remains pending before equipment and placement."
-            : !HeroConstruction.SavedItemPostLoadCompleted
-                ? "C2 saved item damage/price normalization remains pending before reference and inventory binding."
-            : HeroConstruction.InventoryBinding is null
-                ? "C2 item normalization completed; actual equipment references and inventories remain unbound."
-            : !HeroConstruction.Actor.SavedWorldPreludeCompleted
-                ? "Saved-position world loading, actual hero reinsertion and surface actions remain pending before body reactivation."
-            : !HeroConstruction.Actor.ModelReactivated
-                ? "C0/C2 reference graphs completed; original outer-loader body model reactivation remains pending."
-            : !HeroConstruction.Actor.SavedLoaderTailPrepared
-                ? "Original body reactivation completed with a real bind pose; final saved equipment/inventory/heading preparation remains pending."
-            : !HeroConstruction.Actor.CampaignEntryPlaced
-                ? "Saved world/body/final-loader preparation completed; original campaign inventory quest reset, retirement and placement remain pending."
-            : HeroConstruction.RuntimePublication is null
-                ? "Native entered actor requires current-state serialization and value snapshots before publication."
-                : "Current actor/item/inventory export verified on the original entered graph; session local-hero binding and shared startup inputs/callbacks still guard StartCode.";
+
+    internal void RestoreCharacterAndItems()
+    {
+        var saved = Source.Records.Hero.Creature;
+        HeroConstruction.RestorePhysical(Source.Installation, saved);
+        HeroConstruction.RestoreCreature(Source.Installation, saved);
+        HeroConstruction.CompleteHeroPostLoad();
+        HeroConstruction.RestoreSavedItems(Source.Installation, ReferencePlan);
+        HeroConstruction.CompleteSavedItemPostLoad();
+        HeroConstruction.BindSavedEquipmentAndInventories(ReferencePlan);
+    }
+
+    internal void PrepareWorldEntry()
+    {
+        HeroConstruction.CompleteSavedWorldPrelude(Source.Installation);
+        HeroConstruction.ReactivateBodyModel();
+        HeroConstruction.PrepareSavedLoaderTail();
+        HeroConstruction.PlaceCampaignEntry(EntryPosition);
+        HeroConstruction.PrepareRuntimePublication(ReferencePlan);
+    }
+
+    public string ActorBindingBlocker => WorldHostCharacterDiagnostics.DescribeBinding(HeroConstruction);
 }

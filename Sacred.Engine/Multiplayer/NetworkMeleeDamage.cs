@@ -54,7 +54,7 @@ internal sealed class NetworkMeleeDamage(AssetManager assets, SacredNetworkWorld
         (creature.BehaviorFlags & 0x80000) == 0 && (creature.Word2B7 & 0x4000) == 0;
 
     private SacredCreatureTemplate? Template(GoldReplicatedObject actor) =>
-        assets.GetItem(actor.BaseState.ObjectType) is { } item ? assets.CreatureTemplates?.ResolveTemplate(item) : null;
+        assets.Catalog.GetItem(actor.BaseState.ObjectType) is { } item ? assets.CreatureTemplates?.ResolveTemplate(item) : null;
 
     private SacredAttackValues? Fight(GoldReplicatedObject actor, SacredCreatureTemplate template, out ushort level)
     {

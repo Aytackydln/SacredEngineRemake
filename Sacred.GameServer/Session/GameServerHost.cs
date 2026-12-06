@@ -64,6 +64,8 @@ public sealed partial class GameServerHost : IDisposable
     public GameServerHost(GameServerConfig config, AdmissionRules rules, LanAnnouncer? lan, Simulation.HostClock? clock = null)
     {
         _config = config; _rules = rules; _lan = lan; _clock = clock ?? new Simulation.HostClock();
+        _adminSnapshot = new(_adminGate, MaxSlots);
+        _adminChat = new(_adminGate);
         _acceptor = new TcpAcceptor(config.TcpPort, _inbox, config.BindAddress);
         _listeners.Add(_acceptor);
         InitializeSession();

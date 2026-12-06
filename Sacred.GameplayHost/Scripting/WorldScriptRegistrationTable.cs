@@ -76,11 +76,10 @@ public sealed class WorldScriptRegistrationTable
 
     internal void Append(SacredScriptCommand command)
     {
-        var data = command.Bytes.Span;
-        if (command.Opcode != SacredScriptRegistrationLayout.Opcode || data.Length != SacredScriptRegistrationLayout.SerializedSize + 4 ||
-            BinaryPrimitives.ReadUInt16LittleEndian(data[2..]) != data.Length)
+        if (command.Opcode != SacredScriptRegistrationLayout.Opcode || !command.HasValidLength() ||
+            command.GetOperandBytes().Length != SacredScriptRegistrationLayout.SerializedSize)
             throw new InvalidDataException("Opcode 40 requires one complete embedded 80-byte registration.");
-        var record = data[4..].ToArray();
+        var record = command.GetOperandBytes().ToArray();
         if (_records.Count == 0)
         {
             var reserved = record.ToArray();

@@ -1,5 +1,4 @@
 using Sacred.Network.Connection;
-using Sacred.Network.Gameplay;
 
 namespace Sacred.GameplayHost.Networking;
 
@@ -28,10 +27,8 @@ public sealed class WorldHostSectorFinalPatches
             hero.RequireCurrent();
             if (!ReferenceEquals(session.RegionInitialization?.InitialSector, owner)) throw new InvalidOperationException("Final sector patches belong to a different sector instruction.");
             var init = owner;
-            var first = session.Replicas.SectorWork.Work.Values.OrderBy(work => work.Id)
-                .FirstOrDefault(work => work.State is GoldSectorWorkState.Queued or GoldSectorWorkState.Executing);
-            if (init.Restoration?.IsCompleted != true || !ReferenceEquals(first, init.Instruction) ||
-                first?.State != GoldSectorWorkState.Executing || !first.ExecuteScripts || !first.ApplyPatches)
+            var first = session.Replicas.SectorWork.PeekNextPending();
+            if (init.Restoration?.IsCompleted != true || !init.OwnsExecutingEnter(first) || !first.ApplyPatches)
                 throw new NotSupportedException("Final sector patches require completed restoration on the same executing instruction.");
             var startup = session.Startup!;
             var context = startup.Execution;

@@ -44,13 +44,13 @@ internal sealed class NetworkCreatureDeathConsumer
     private readonly List<uint> _stale = [];
 
     public void Update(IEnumerable<GoldReplicatedObject> creatures,
-        IReadOnlyDictionary<uint, (string Key, NetworkActorPresentation Actor)> actors, float seconds) =>
+        IReadOnlyDictionary<uint, NetworkActorModelEntry> actors, float seconds) =>
         UpdateCore(creatures is IReadOnlyList<GoldReplicatedObject> list ? ReadOnlyListSpan.Of(list) : creatures.ToArray(),
             actors, seconds);
 
     // Runs every frame: no LINQ, no per-frame set or array, and the creature span is walked without an enumerator.
     private void UpdateCore(ReadOnlySpan<GoldReplicatedObject> creatures,
-        IReadOnlyDictionary<uint, (string Key, NetworkActorPresentation Actor)> actors, float seconds)
+        IReadOnlyDictionary<uint, NetworkActorModelEntry> actors, float seconds)
     {
         var dead = _dead;
         dead.Clear();

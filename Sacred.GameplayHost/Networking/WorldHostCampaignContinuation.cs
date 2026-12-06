@@ -16,7 +16,7 @@ internal static class WorldHostCampaignContinuation
         try
         {
             return state.PostStartup.TryExecute(new(session.AdmissionReceipt is not null, session.IsCurrent,
-                flags, hero.Actor.Base.ObjectReference), cancellationToken);
+                flags, hero.Actor.Base.ObjectReference), cancellationToken, log);
         }
         catch (WorldScriptExecutionFailure failure)
         {

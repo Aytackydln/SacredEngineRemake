@@ -13,9 +13,7 @@ using Sacred.Engine.Rendering;
 using Sacred.Engine.Scene;
 using Sacred.Engine.Scene.InGame;
 using Sacred.Granny.Abstractions;
-using Sacred.Granny.Diagnostics;
 using Sacred.Particles;
-using Sacred.Particles.Diagnostics;
 using Sacred.World;
 
 namespace Sacred.Engine;
@@ -120,153 +118,13 @@ internal sealed partial class SacredGameRuntime : IDisposable
     {
         ApplyGameServerDebugRequests();
         ApplySectorStreamingRequests();
-        if (_debugUiControls.RequestedStaticCutoutsEnabled is { } staticCutouts)
-        {
-            _debugUiControls.RequestedStaticCutoutsEnabled = null;
-            _renderer.StaticCutoutsEnabled = staticCutouts;
-            EngineLog.WriteLine($"Debug input: {_renderer.StaticCutoutStatus}");
-        }
-        if (_debugUiControls.RequestedStaticCutoutBudgetMiB is { } staticCutoutBudget)
-        {
-            _debugUiControls.RequestedStaticCutoutBudgetMiB = null;
-            _renderer.StaticCutoutBudgetMiB = staticCutoutBudget;
-            EngineLog.WriteLine($"Debug input: {_renderer.StaticCutoutStatus}");
-        }
-        if (_debugUiControls.RequestedSkinningMode is { } skinningMode)
-        {
-            _debugUiControls.RequestedSkinningMode = null;
-            if (_renderer.WorldInitialized) _renderer.SetSkinningMode(skinningMode);
-            EngineLog.WriteLine($"Debug input: model skinning {skinningMode}");
-        }
-        if (_debugUiControls.RequestedParticleSimulation is { } particleSimulation)
-        {
-            _debugUiControls.RequestedParticleSimulation = null;
-            _inGameScene?.SetParticleSimulation(particleSimulation);
-        }
-        if (_debugUiControls.RequestedHdrEnabled is { } hdrEnabled)
-        {
-            _debugUiControls.RequestedHdrEnabled = null;
-            if (_renderer.IsHdrEnabled != hdrEnabled)
-                _renderer.ToggleHdr();
-        }
-
-        if (_debugUiControls.RequestedFramePacingMode is { } framePacingMode)
-        {
-            _debugUiControls.RequestedFramePacingMode = null;
-            _framePacing.SetMode(framePacingMode);
-        }
-
-        if (_debugUiControls.RequestedManualFrameRate is { } manualFrameRate)
-        {
-            _debugUiControls.RequestedManualFrameRate = null;
-            _framePacing.SetManualFrameRate(manualFrameRate);
-        }
-
-        if (_debugUiControls.RequestedLowLatencyMode is { } lowLatencyMode)
-        {
-            _debugUiControls.RequestedLowLatencyMode = null;
-            _framePacing.SetLowLatencyMode(lowLatencyMode);
-        }
-
-        if (_debugUiControls.RequestedWorldLightingMode is { } worldLightingMode)
-        {
-            _debugUiControls.RequestedWorldLightingMode = null;
-            _inGameScene?.SetWorldLightingMode(worldLightingMode);
-        }
-
-        if (_debugUiControls.RequestedBorderlessFullscreen is { } fullscreen)
-        {
-            _debugUiControls.RequestedBorderlessFullscreen = null;
-            _window.SetBorderlessFullscreen(fullscreen);
-        }
-
-        if (_debugUiControls.RequestedParticleQuality is { } particleQuality)
-        {
-            _debugUiControls.RequestedParticleQuality = null;
-            _inGameScene?.SetParticleQuality(particleQuality);
-        }
-
-        if (_debugUiControls.RequestedRenderResolutionPercentage is { } renderResolutionPercentage)
-        {
-            _debugUiControls.RequestedRenderResolutionPercentage = null;
-            _renderer.SetRenderResolutionPercentage(renderResolutionPercentage);
-        }
-
-        if (_debugUiControls.RequestedAutoRenderResolution is { } autoResolution)
-        {
-            _debugUiControls.RequestedAutoRenderResolution = null;
-            _renderer.SetAutoRenderResolution(autoResolution);
-        }
-
-        if (_debugUiControls.RequestedAutoRenderResolutionRange is { } autoResolutionRange)
-        {
-            _debugUiControls.RequestedAutoRenderResolutionRange = null;
-            _renderer.SetAutoRenderResolutionRange(autoResolutionRange.Minimum, autoResolutionRange.Maximum);
-        }
-
-        if (_debugUiControls.RequestedAutoRenderResolutionStepSnapping is { } autoResolutionStepSnapping)
-        {
-            _debugUiControls.RequestedAutoRenderResolutionStepSnapping = null;
-            _renderer.SetAutoRenderResolutionStepSnapping(
-                autoResolutionStepSnapping.Enabled,
-                autoResolutionStepSnapping.StepPercentage);
-        }
-
-        if (_debugUiControls.RequestedRenderScalingMode is { } renderScalingMode)
-        {
-            _debugUiControls.RequestedRenderScalingMode = null;
-            _renderer.SetRenderScalingMode(renderScalingMode);
-        }
-
-        if (_debugUiControls.RequestedCollisionMode is { } collisionMode)
-        {
-            _debugUiControls.RequestedCollisionMode = null;
-            _inGameScene?.SetCollisionMode(collisionMode);
-        }
-
-        if (_debugUiControls.RequestedPlayerMovementSpeedMultiplier is { } movementSpeedMultiplier)
-        {
-            _debugUiControls.RequestedPlayerMovementSpeedMultiplier = null;
-            _inGameScene?.SetPlayerMovementSpeedMultiplier(movementSpeedMultiplier);
-        }
-
-        if (_debugUiControls.RequestedPlayerEquipmentRemoval is { } equipmentSlot)
-        {
-            _debugUiControls.RequestedPlayerEquipmentRemoval = null;
-            _inGameScene?.RemovePlayerEquipment(equipmentSlot);
-        }
-
-        if (_debugUiControls.RequestedPlayerRemoveAllEquipment)
-        {
-            _debugUiControls.RequestedPlayerRemoveAllEquipment = false;
-            _inGameScene?.RemoveAllPlayerEquipment();
-        }
-
-        if (_debugUiControls.RequestedPlayerItemSet is { } itemSet)
-        {
-            _debugUiControls.RequestedPlayerItemSet = null;
-            _inGameScene?.EquipPlayerItemSet(itemSet);
-        }
-
-        if (_debugUiControls.RequestedPlayerCharacter is { } characterEntryId)
-        {
-            _debugUiControls.RequestedPlayerCharacter = null;
-            _inGameScene?.SelectPlayerCharacter(characterEntryId);
-        }
-
-        while (_debugUiControls.ParticleRequests.TryDequeue(out var particleRequest))
-            _inGameScene?.ExecutePlayerParticleRequest(particleRequest);
-
-        if (_debugUiControls.RequestedPlayerLevel is { } playerLevel)
-        {
-            _debugUiControls.RequestedPlayerLevel = null;
-            _inGameScene?.SetPlayerLevel(playerLevel);
-        }
-        if (_debugUiControls.RequestedAllCombatArtsLevelOne)
-        {
-            _debugUiControls.RequestedAllCombatArtsLevelOne = false;
-            _inGameScene?.SetAllCombatArtsLevelOne();
-        }
+        RendererDebugUi.ApplyGraphicsRequests(_debugUiControls, _renderer, _inGameScene);
+        FrameTimingDebugUi.ApplyRequests(_debugUiControls, _framePacing);
+        PlayerDebugUi.ApplyLightingRequest(_debugUiControls, _inGameScene);
+        WindowDebugUi.ApplyRequests(_debugUiControls, _window);
+        PlayerDebugUi.ApplyParticleQualityRequest(_debugUiControls, _inGameScene);
+        RendererDebugUi.ApplyResolutionRequests(_debugUiControls, _renderer);
+        PlayerDebugUi.ApplyPlayerRequests(_debugUiControls, _inGameScene);
 
         if (_debugUiControls.ScreenshotRequested)
         {
@@ -280,34 +138,10 @@ internal sealed partial class SacredGameRuntime : IDisposable
         SynchronizeCampaignControls();
         _debugUiControls.SectorLoadMode = _sectorLoadMode;
         _debugUiControls.WaitForSectorGpuUploads = _waitForSectorGpuUploads;
-        _debugUiControls.StaticCutoutsEnabled = _renderer.StaticCutoutsEnabled;
-        _debugUiControls.StaticCutoutBudgetMiB = _renderer.StaticCutoutBudgetMiB;
-        _debugUiControls.HdrEnabled = _renderer.IsHdrEnabled;
-        _debugUiControls.FramePacingMode = _framePacing.Mode;
-        _debugUiControls.ManualFrameRate = _framePacing.ManualFrameRate;
-        _debugUiControls.LowLatencyMode = _latency.Mode;
-        _debugUiControls.WorldLightingMode =
-            _inGameScene?.WorldLightingMode ?? _initialSaveState.WorldLightingMode;
-        _debugUiControls.BorderlessFullscreen = _window.IsBorderlessFullscreen;
-        _debugUiControls.ParticleQuality = _inGameScene?.ParticleQuality ?? _initialSaveState.ParticleQuality;
-        _debugUiControls.ParticleSimulation = _inGameScene?.ParticleSimulation ?? _initialSaveState.ParticleSimulation;
-        _debugUiControls.SkinningMode = _renderer.SkinningMode;
-        _debugUiControls.CollisionMode = _inGameScene?.CollisionMode ?? CollisionCheatMode.Walk;
-        _debugUiControls.PlayerMovementSpeedMultiplier =
-            _inGameScene?.PlayerMovementSpeedMultiplier ?? _initialSaveState.PlayerMovementSpeedMultiplier;
-        _debugUiControls.RenderResolutionPercentage = (int)MathF.Round(_renderer.RenderResolutionPercentage * 100);
-        _debugUiControls.AutoRenderResolution = _renderer.AutoRenderResolution;
-        _debugUiControls.AutoRenderResolutionMinimumPercentage =
-            _renderer.AutoRenderResolutionMinimumPercentage;
-        _debugUiControls.AutoRenderResolutionMaximumPercentage =
-            _renderer.AutoRenderResolutionMaximumPercentage;
-        _debugUiControls.AutoRenderResolutionStepSnapping =
-            _renderer.AutoRenderResolutionStepSnapping;
-        _debugUiControls.AutoRenderResolutionStepPercentage =
-            _renderer.AutoRenderResolutionStepPercentage;
-        _debugUiControls.RenderScalingMode = _renderer.RenderScalingMode;
-        _debugUiControls.Player = _inGameScene?.CreatePlayerDebugPanelState();
-        _debugUiControls.PlayerParticles = _inGameScene?.CreatePlayerParticlePanelState();
+        RendererDebugUi.Synchronize(_debugUiControls, _renderer);
+        FrameTimingDebugUi.Synchronize(_debugUiControls, _framePacing, _latency);
+        WindowDebugUi.Synchronize(_debugUiControls, _window);
+        PlayerDebugUi.Synchronize(_debugUiControls, _inGameScene, _initialSaveState);
     }
 
     public SacredGameSaveState CaptureSaveState()
@@ -639,10 +473,7 @@ internal sealed partial class SacredGameRuntime : IDisposable
 
         if (_inGameScene is not null)
         {
-            var applied = _inGameScene.TrySetCheatOption(command.Option, command.Value, out var sceneMessage);
-            if (applied)
-            {
-            }
+            _inGameScene.TrySetCheatOption(command.Option, command.Value, out var sceneMessage);
 
             EngineLog.WriteLine($"Cheat: {sceneMessage}");
             return;
@@ -690,220 +521,32 @@ internal sealed partial class SacredGameRuntime : IDisposable
         if (TrySetServerDisconnectOption(option, value, out message)) return true;
         if (_gameServer.TrySetOption(option, value, out message)) return true;
         if (TrySetSectorStreamingOption(option, value, out message)) return true;
-        switch (option.ToLowerInvariant())
+        return TrySetLocalCheatOption(option, value, out message);
+    }
+
+    private bool TrySetLocalCheatOption(string option, string value, out string message)
+    {
+        option = option.ToLowerInvariant();
+        if (TrySetWorldMapCheatOption(option, value, out message) is bool mapApplied)
+            return mapApplied;
+        if (DesktopCheatOptions.Apply(option, value, _window, _renderer, out message) is bool desktopApplied)
+            return desktopApplied;
+        if (RendererCheatOptions.Apply(option, value, _renderer, _inGameScene, out message) is bool rendererApplied)
+            return rendererApplied;
+        if (TimingCheatOptions.Apply(option, value, _renderer, _framePacing, out message) is bool timingApplied)
+            return timingApplied;
+
+        switch (option)
         {
-            case "static-cutouts" when TryParseBoolean(value, out var cutouts):
-                _renderer.StaticCutoutsEnabled = cutouts;
-                message = _renderer.StaticCutoutStatus;
-                return true;
-            case "static-cutouts" when value.Equals("status", StringComparison.OrdinalIgnoreCase):
-                message = _renderer.StaticCutoutStatus;
-                return true;
-            case "static-cutouts" when value.Equals("reset-stats", StringComparison.OrdinalIgnoreCase):
-                _renderer.ResetStaticSpriteStatistics();
-                message = "sprite preparation statistics reset";
-                return true;
-            case "static-cutout-budget" when int.TryParse(value, out var cutoutBudget) && cutoutBudget is >= 0 and <= 4096:
-                _renderer.StaticCutoutBudgetMiB = cutoutBudget;
-                message = _renderer.StaticCutoutStatus;
-                return true;
-            case "halo-layering" when TryParseBoolean(value, out var haloLayering):
-                _renderer.SetLightHaloLayering(haloLayering);
-                message = $"light halos {(haloLayering ? "follow their source sprite" : "use the diagnostic overlay pass")}";
-                return true;
-            case "terminal" when TryParseBoolean(value, out var terminalOpen):
-                _debugUiControls.Terminal.SetOpen(terminalOpen);
-                _window.Input.TerminalWantsInput = terminalOpen;
-                message = $"cheat terminal {(terminalOpen ? "opened" : "closed")}";
-                return true;
-            case "map-fit" when _scenes.ActiveScene is WorldMapScene mapScene:
-                mapScene.FitMap();
-                message = "map fitted to viewport";
-                return true;
-            case "map":
-                return TrySetWorldMap(value, out message);
-            case "map-ui" when _scenes.ActiveScene is WorldMapScene mapUiScene:
-                return mapUiScene.TrySetUiCheat(value, out message);
-            case "map-panel" when TryParseBoolean(value, out var mapPanel):
-                _worldMapControls.DebugPanelVisible = mapPanel;
-                message = $"map debug panel {(mapPanel ? "visible" : "hidden")}";
-                return true;
-            case "map-names" when TryParseBoolean(value, out var mapNames):
-                _worldMapControls.RegionNamesVisible = mapNames;
-                message = $"map region names {(mapNames ? "visible" : "hidden")}";
-                return true;
-            case "minimap" when TryParseBoolean(value, out var minimapVisible):
-                _worldMapControls.MinimapVisible = minimapVisible;
-                _inGameScene?.SetMinimapVisible(minimapVisible);
-                message = $"minimap cheat {(minimapVisible ? "on" : "off")}";
-                return true;
-            case "map-npcs" when TryParseBoolean(value, out var mapNpcs):
-                _worldMapControls.RegionNpcsVisible = mapNpcs;
-                message = $"map region NPCs {(mapNpcs ? "visible" : "hidden")}";
-                return true;
             case "campaign":
                 return TrySetCampaign(value, out message);
-            case "particle-panel" when value is "play" or "toggles":
-                _debugUiControls.PlayerPanelVisible = true;
-                _debugUiControls.RequestedParticlePanelOpen = true;
-                _debugUiControls.RequestedParticlePreviewMode = value == "play";
-                message = $"particle panel showing {value}";
-                return true;
-            case "graphics-panel" when TryParseBoolean(value, out var graphicsPanel):
-                _debugUiControls.GraphicsPanelVisible = graphicsPanel;
-                message = $"graphics panel {(graphicsPanel ? "visible" : "hidden")}";
-                return true;
-            case "player-panel" when TryParseBoolean(value, out var playerPanel):
-                _debugUiControls.PlayerPanelVisible = playerPanel;
-                message = $"player panel {(playerPanel ? "visible" : "hidden")}";
-                return true;
-            case "particle-panel" when TryParseBoolean(value, out var particlePanel):
-                _debugUiControls.PlayerPanelVisible = true;
-                _debugUiControls.RequestedParticlePanelOpen = particlePanel;
-                message = $"particle panel {(particlePanel ? "opened" : "closed")}";
-                return true;
-            case "hdr" when TryParseBoolean(value, out var hdrEnabled):
-                if (_renderer.IsHdrEnabled != hdrEnabled)
-                    _renderer.ToggleHdr();
-                message = $"HDR {(hdrEnabled ? "enabled" : "disabled")}";
-                return true;
-            case "hdr-brightness" when float.TryParse(value, out var frameWhiteNits) && float.IsFinite(frameWhiteNits):
-                _renderer.SetHdrBrightness(frameWhiteNits);
-                message = $"HDR frame white {_renderer.HdrBrightnessSettings.SceneBrightnessNits:0.##} nits; native effect intensity";
-                return true;
-            case "hdr-brightness" when value.Equals("os", StringComparison.OrdinalIgnoreCase):
-                message = _renderer.ResetHdrBrightnessToOs()
-                    ? $"HDR frame white {_renderer.HdrBrightnessSettings.SceneBrightnessNits:0.##} nits from OS SDR white"
-                    : "OS SDR white unavailable; frame brightness unchanged";
-                return true;
-            case "hdr-scene-format" when value.Equals("packed", StringComparison.OrdinalIgnoreCase) ||
-                                        value.Equals("fp16", StringComparison.OrdinalIgnoreCase):
-                _renderer.SetPackedHdrScene(value.Equals("packed", StringComparison.OrdinalIgnoreCase));
-                message = $"HDR scene format {(_renderer.UsesPackedHdrScene ? "packed" : "fp16")}";
-                return true;
-            case "hdr-unlit-multiplier" when float.TryParse(value, out var unlitMultiplier) && float.IsFinite(unlitMultiplier):
-                _renderer.SetHdrUnlitColorMultiplier(unlitMultiplier);
-                message = $"HDR unlit objects color multiplier {_renderer.HdrBrightnessSettings.UnlitColorMultiplier:0.##}x";
-                return true;
-            case "hdr-particle-multiplier" when float.TryParse(value, out var particleMultiplier) && float.IsFinite(particleMultiplier):
-                _renderer.SetHdrParticleColorMultiplier(particleMultiplier);
-                message = $"HDR particles color multiplier {_renderer.HdrBrightnessSettings.ParticleColorMultiplier:0.##}x";
-                return true;
-            case "frame-log" when TryParseBoolean(value, out var frameLog):
-                _renderer.FrameTiming.Enabled = frameLog;
-                message = $"frame timing log {(frameLog ? "enabled" : "disabled")}";
-                return true;
-            case "animation-hz" when int.TryParse(value, out var animationHz) && animationHz is >= 1 and <= 1000:
-                Sacred.Granny.Animation.GrnCpuPoseRequestAdapter.UpdatesPerSecond = animationHz;
-                message = $"animation update rate {animationHz} Hz";
-                return true;
-            case "animation-log" when TryParseBoolean(value, out var animationLog):
-                _renderer.FrameTiming.Animation.Reset();
-                AnimationPerformance.Enabled = animationLog;
-                ParticlePerformance.Enabled = animationLog;
-                message = $"animation timing log {(animationLog ? "enabled" : "disabled")}";
-                return true;
-            case "skin-preparation" when TryParseBoolean(value, out var skinPreparation):
-                if (!_renderer.WorldInitialized) { message = "skin preparation requires a loaded world"; return false; }
-                _renderer.SetSkinPreparation(skinPreparation);
-                message = $"GPU skin preparation {(skinPreparation ? "enabled" : "disabled")}; independent of model skinning selection";
-                return true;
-            case "window-size":
-                var dimensions = value.Split('x', StringSplitOptions.TrimEntries);
-                if (dimensions.Length != 2 || !int.TryParse(dimensions[0], out var windowWidth) ||
-                    !int.TryParse(dimensions[1], out var windowHeight) ||
-                    windowWidth is < 320 or > 16384 || windowHeight is < 320 or > 16384 ||
-                    _window.IsBorderlessFullscreen || _window.WindowedMaximized)
-                {
-                    message = "window-size requires <width>x<height> (320..16384) in a restored window";
-                    return false;
-                }
-                _window.SetWindowedSize(windowWidth, windowHeight);
-                message = $"window resized to {windowWidth}x{windowHeight}";
-                return true;
-            case "viewport":
-                message = $"viewport client {_window.ClientWidth}x{_window.ClientHeight}, output {_renderer.OutputWidth}x{_renderer.OutputHeight}, scene {_renderer.RenderWidth}x{_renderer.RenderHeight}, resolution {_renderer.RenderResolutionPercentage * 100:0.##}%, auto {_renderer.AutoRenderResolution}";
-                return true;
-            case "quit":
-                _window.RequestQuit();
-                message = "shutdown requested";
-                return true;
-            case "particle-stats":
-                message = _renderer.ParticleGpuStatus;
-                return true;
-            case "skin-stats":
-                message = _renderer.SkinningStatus;
-                return true;
-            case "shader-reload":
-                _renderer.ReloadShaders();
-                message = "shader reload requested";
-                return true;
-            case "skinning" when Enum.TryParse<SkinningMode>(value, true, out var skinningMode) && Enum.IsDefined(skinningMode):
-                if (!_renderer.WorldInitialized) { message = "model skinning requires a loaded world"; return false; }
-                _renderer.SetSkinningMode(skinningMode);
-                message = $"model skinning set to {skinningMode}; " +
-                    (skinningMode == SkinningMode.GpuOnly ? "CPU fallback disabled; unavailable GPU draws skipped" : "CPU fallback allowed");
-                return true;
-            case "gpu-only" when TryParseBoolean(value, out var gpuOnly):
-                if (!_renderer.WorldInitialized || _inGameScene is null) { message = "GPU-only requires a loaded world"; return false; }
-                _renderer.SetSkinningMode(gpuOnly ? SkinningMode.GpuOnly : SkinningMode.Auto);
-                _inGameScene.SetParticleSimulation(gpuOnly ? ParticleSimulationMode.GpuOnly : ParticleSimulationMode.Auto);
-                message = gpuOnly ? "GPU-only enabled; CPU skinning/simulation fallbacks disabled; pose sampling, particle births and lifetime accounting remain on CPU" : "GPU-only disabled; automatic GPU selection with CPU fallback restored";
-                return true;
-            case "gpu-skinning" when TryParseBoolean(value, out var gpuSkinning):
-                if (!_renderer.WorldInitialized) { message = "GPU skinning requires a loaded world"; return false; }
-                _renderer.SetGpuSkinning(gpuSkinning);
-                message = gpuSkinning ? "GPU skeletal drawing requested; pose-only playback when ready" : "CPU skeletal drawing requested; current poses prepared before drawing";
-                return true;
-            case "gpu-pose" when TryParseBoolean(value, out var gpuPose):
-                if (!_renderer.WorldInitialized) { message = "GPU pose playback requires a loaded world"; return false; }
-                _renderer.SetGpuPosePlayback(gpuPose);
-                message = gpuPose ? "GPU pose playback requested for independent/world models; remaining CPU consumers are reported by gpu-pose-status" : "CPU pose playback restored at the current requested sample";
-                return true;
-            case "gpu-pose-status":
-                message = _renderer.GpuPoseStatus;
-                return true;
-            case "world-gpu-emission" when TryParseBoolean(value, out var worldEmission):
-                if (_inGameScene is null || !_renderer.WorldInitialized) { message = "World emission requires a loaded world"; return false; }
-                _inGameScene.SetWorldEmission(worldEmission);
-                message = worldEmission ? "GPU-owned world-object emission enabled; previews/equipment retain their selected backends" : "World-object emission explicitly restored to its previous simulation backend";
-                return true;
-            case "pacing" when TryParseFramePacing(value, out var pacingMode):
-                _framePacing.SetMode(pacingMode);
-                message = $"frame pacing set to {_framePacing.Status}";
-                return true;
-            case "fps" when int.TryParse(value, out var manualFrameRate):
-                _framePacing.SetManualFrameRate(manualFrameRate);
-                message = $"manual frame rate set to {_framePacing.ManualFrameRate} FPS";
-                return true;
-            case "latency" when TryParseLowLatencyMode(value, out var latencyMode):
-                _framePacing.SetLowLatencyMode(latencyMode);
-                message = $"low latency set to {latencyMode}";
-                return true;
             case "granny" when TryParseGrannyBackend(value, out var grannyBackend):
                 _grannyBackend = grannyBackend;
                 message = $"Granny implementation set to {FormatGrannyBackend(grannyBackend)}; restart to reload game assets";
                 return true;
-            case "resolution" or "res" when value.Equals("auto", StringComparison.OrdinalIgnoreCase):
-                _renderer.SetAutoRenderResolution(true);
-                message = "render resolution set to auto (1:1 tiles)";
-                return true;
-            case "resolution" or "res" when int.TryParse(value, out var resolutionPercentage):
-                _renderer.SetRenderResolutionPercentage(Math.Clamp(resolutionPercentage, 25, 200));
-                message = $"render resolution set to {_renderer.RenderResolutionPercentage * 100:0.##}%";
-                return true;
-            case "autoscale" or "autoresolution" or "auto-resolution" when TryParseBoolean(value, out var autoScale):
-                _renderer.SetAutoRenderResolution(autoScale);
-                message = $"auto resolution scaling {(autoScale ? "enabled (1:1 tiles)" : "disabled")}";
-                return true;
-            case "scaling" when Enum.TryParse<RenderScalingMode>(value, ignoreCase: true, out var scalingMode):
-                _renderer.SetRenderScalingMode(scalingMode);
-                message = $"render scaling mode set to {scalingMode}";
-                return true;
-            default:
-                message = "Unknown option. Type 'help' for commands.";
-                return false;
         }
+        message = "Unknown option. Type 'help' for commands.";
+        return false;
     }
 
     private static int NormalizeWindowDimension(int dimension, int fallback) =>
@@ -911,46 +554,6 @@ internal sealed partial class SacredGameRuntime : IDisposable
 
     private static float NormalizePlayerMovementSpeedMultiplier(float value) =>
         float.IsFinite(value) ? Math.Clamp(value, 0.25f, 4.0f) : 1.0f;
-
-    private static bool TryParseBoolean(string value, out bool enabled)
-    {
-        enabled = value.Equals("on", StringComparison.OrdinalIgnoreCase) ||
-                  value.Equals("true", StringComparison.OrdinalIgnoreCase);
-        return enabled || value.Equals("off", StringComparison.OrdinalIgnoreCase) ||
-               value.Equals("false", StringComparison.OrdinalIgnoreCase);
-    }
-
-    private static bool TryParseFramePacing(string value, out FramePacingMode mode)
-    {
-        mode = value.ToLowerInvariant() switch
-        {
-            "vrr" => FramePacingMode.VariableRefreshRate,
-            "vsync" => FramePacingMode.VSync,
-            "limit" or "limiter" => FramePacingMode.MonitorRefreshLimiter,
-            "manual" => FramePacingMode.Manual,
-            _ => default
-        };
-        return value.Equals("vrr", StringComparison.OrdinalIgnoreCase) ||
-               value.Equals("vsync", StringComparison.OrdinalIgnoreCase) ||
-               value.Equals("limit", StringComparison.OrdinalIgnoreCase) ||
-               value.Equals("limiter", StringComparison.OrdinalIgnoreCase) ||
-               value.Equals("manual", StringComparison.OrdinalIgnoreCase);
-    }
-
-    private static bool TryParseLowLatencyMode(string value, out LowLatencyMode mode)
-    {
-        mode = value.ToLowerInvariant() switch
-        {
-            "off" => LowLatencyMode.Off,
-            "on" => LowLatencyMode.On,
-            "boost" or "onplusboost" => LowLatencyMode.OnPlusBoost,
-            _ => default
-        };
-        return value.Equals("off", StringComparison.OrdinalIgnoreCase) ||
-               value.Equals("on", StringComparison.OrdinalIgnoreCase) ||
-               value.Equals("boost", StringComparison.OrdinalIgnoreCase) ||
-               value.Equals("onplusboost", StringComparison.OrdinalIgnoreCase);
-    }
 
     private static bool TryParseGrannyBackend(string value, out GrnBackendKind backend)
     {

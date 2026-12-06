@@ -68,7 +68,7 @@ internal sealed class NetworkQuickbarUiBinding(AssetManager assets, BottomHudSta
 
         SacredEquipment? Resolve(uint reference) => world.Objects.TryGetValue(reference, out var item) &&
             item.Item is not null && (item.BaseState.Flags & GoldObjectLifecycleLayout.InactiveFlag) == 0 &&
-            assets.TryGetEquipmentDefinition(item.BaseState.ObjectType, out var equipment) && !equipment.IsAppearanceFallback
+            assets.Catalog.TryGetEquipmentDefinition(item.BaseState.ObjectType, out var equipment) && !equipment.IsAppearanceFallback
                 ? equipment : null;
     }
 }

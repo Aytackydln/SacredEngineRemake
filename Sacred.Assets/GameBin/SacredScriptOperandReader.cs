@@ -11,10 +11,10 @@ public static class SacredScriptOperandReader
     public static IReadOnlyList<SacredScriptOperand> Read(SacredScriptCommand command)
     {
         var data = command.Bytes.Span;
-        if (data.Length < 4 || BinaryPrimitives.ReadUInt16LittleEndian(data[2..]) != data.Length)
+        if (!command.HasValidLength())
             throw new InvalidDataException("Invalid script instruction header.");
         var result = new List<SacredScriptOperand>();
-        var offset = 4;
+        var offset = SacredScriptCommandHeaderLayout.SerializedSize;
         while (offset < data.Length)
         {
             var start = offset;

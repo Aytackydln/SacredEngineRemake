@@ -17,7 +17,16 @@ public static class WorldCreatureScriptBaseAttribute
         SacredCreatureTemplate template, WorldCreatureScalarResultAssets results,
         SacredCreatureLevelBalance levels, SacredCreatureBalance progression,
         SacredCreatureLevelDefinitions definitions, SacredEquipmentGenerationData equipment,
-        uint difficulty, uint localReference, bool networking, uint players)
+        uint difficulty, uint localReference, bool networking, uint players) =>
+        Apply(actor, index, value, template, results, levels, progression, definitions,
+            equipment, difficulty, localReference, networking, players, null);
+
+    internal static WorldCreatureInitialActor Apply(WorldCreatureInitialActor actor, int index, int value,
+        SacredCreatureTemplate template, WorldCreatureScalarResultAssets results,
+        SacredCreatureLevelBalance levels, SacredCreatureBalance progression,
+        SacredCreatureLevelDefinitions definitions, SacredEquipmentGenerationData equipment,
+        uint difficulty, uint localReference, bool networking, uint players,
+        IReadOnlyDictionary<uint, WorldEquipmentInitialItem>? installedEquipment)
     {
         var values = actor.Component.Values.ToArray();
         var health = actor.Component.Health;
@@ -29,14 +38,19 @@ public static class WorldCreatureScriptBaseAttribute
         if ((uint)index < SacredActorValuesLayout.BaseAttributeCount)
             BinaryPrimitives.WriteUInt16LittleEndian(values.AsSpan(SacredActorValuesLayout.BaseAttributesOffset + index * 2), (ushort)Math.Clamp(value, 0, 100));
         var marker = values[80];
-        var next = WorldCreatureScriptLevel.Apply(actor with { Component = actor.Component with { Values = values } },
+        var levelInput = actor with { Component = actor.Component with { Values = values } };
+        // Keep the installed items for the final results pass after the native health-ratio restore.
+        if (installedEquipment is not null)
+            levelInput = levelInput with { EquipmentReferences = new uint[actor.EquipmentReferences.Length] };
+        var next = WorldCreatureScriptLevel.Apply(levelInput,
             template, level, results, levels, progression, definitions, difficulty, localReference, networking, 0, players);
+        next = next with { EquipmentReferences = actor.EquipmentReferences };
         next.Component.Values[80] = marker;
         var nextMaximum = BinaryPrimitives.ReadInt32LittleEndian(next.Component.Health.AsSpan(SacredCreatureHealthLayout.MaximumHitPointsOffset));
         var restored = unchecked(nextMaximum * (unchecked(current * 100) / maximum)) / 100;
         BinaryPrimitives.WriteInt32LittleEndian(next.Component.Health.AsSpan(SacredCreatureHealthLayout.CurrentHitPointsOffset), restored);
         next = WorldCreatureEquippedResults.Apply(next, template, results, equipment,
-            new Dictionary<uint, WorldEquipmentInitialItem>(), difficulty, localReference, networking, players);
+            installedEquipment ?? new Dictionary<uint, WorldEquipmentInitialItem>(), difficulty, localReference, networking, players);
         return next with { Component = next.Component with { ResultValid = 1 } };
     }
 }

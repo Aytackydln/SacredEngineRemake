@@ -1,4 +1,5 @@
 using Sacred.Core.World;
+using Sacred.Core.World.Sector;
 using System.Buffers.Binary;
 
 namespace Sacred.GameplayHost.Scripting;
@@ -35,18 +36,15 @@ public sealed class WorldScriptPositionTiles
 
     public void SetHead(int x,int y,uint reference)
     {
-        if (GetTile(x,y) is null) throw new InvalidDataException("Cannot link an NPC outside the original sector grid.");
-        var id=_grid.GetSector(x,y);_sectors.TryGetSector(id,out var entry);
-        var index=unchecked((ushort)((y-SacredSectorCoordinates.ToTileOrigin(entry.RawY))*64+x-SacredSectorCoordinates.ToTileOrigin(entry.RawX)));
-        BinaryPrimitives.WriteUInt32LittleEndian(_loaded[id].AsSpan(index*WldxTileRecord.Size+8),reference);
+        var cell = GetCell(x, y) ?? throw new InvalidDataException("Cannot link an NPC outside the original sector grid.");
+        BinaryPrimitives.WriteUInt32LittleEndian(cell.Bytes.AsSpan(cell.Offset + WldxTileRecord.WorldObjectChainHeadOffset), reference);
     }
 
     public (byte[] Bytes, int Offset)? GetCell(int x, int y)
     {
         if (GetTile(x,y) is null) return null;
         var id = _grid.GetSector(x,y); _sectors.TryGetSector(id,out var entry);
-        var index = unchecked((ushort)((y-SacredSectorCoordinates.ToTileOrigin(entry.RawY))*64+x-SacredSectorCoordinates.ToTileOrigin(entry.RawX)));
-        return (_loaded[id],index*WldxTileRecord.Size);
+        return (_loaded[id], TileIndex(x, y, entry) * WldxTileRecord.Size);
     }
 
     public WldxTileRecord? GetTile(int x, int y)
@@ -68,7 +66,7 @@ public sealed class WorldScriptPositionTiles
                 }
                 _retained.Clear(); _retained.AddRange(retention.Retained);
                 tiles = _read(id, entry);
-                if (tiles.Length != 64 * 64 * WldxTileRecord.Size)
+                if (tiles.Length != Sector.TileCount * Sector.TileCount * WldxTileRecord.Size)
                     throw new InvalidDataException("Script-position sector has an invalid outdoor tile table.");
                 _loaded.Add(id, tiles);
                 _initialize(id, tiles);
@@ -76,12 +74,17 @@ public sealed class WorldScriptPositionTiles
             }
             catch { _invalidated = true; throw; }
         }
-        // Native 0x634C12 uses the low word of this complete tile index.
-        var originX = SacredSectorCoordinates.ToTileOrigin(entry.RawX);
-        var originY = SacredSectorCoordinates.ToTileOrigin(entry.RawY);
-        var index = unchecked((ushort)((y - originY) * 64 + x - originX));
-        if (index >= 64 * 64)
+        var index = TileIndex(x, y, entry);
+        if (index >= Sector.TileCount * Sector.TileCount)
             throw new InvalidDataException("Script-position tile lies outside its resolved sector payload.");
         return WldxTileRecord.FromBytes(tiles.AsSpan(index * WldxTileRecord.Size));
+    }
+
+    // Native 0x634C12 uses the low word of this complete tile index.
+    private static ushort TileIndex(int x, int y, in KeyxSectorRecord entry)
+    {
+        var originX = SacredSectorCoordinates.ToTileOrigin(entry.RawX);
+        var originY = SacredSectorCoordinates.ToTileOrigin(entry.RawY);
+        return unchecked((ushort)((y - originY) * Sector.TileCount + x - originX));
     }
 }

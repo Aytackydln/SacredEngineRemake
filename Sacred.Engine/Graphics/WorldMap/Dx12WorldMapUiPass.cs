@@ -21,7 +21,7 @@ internal sealed class Dx12WorldMapUiPass : IDisposable
     private WorldMapUiAssets? _assets;
     private bool _failed;
 
-    public Dx12WorldMapUiPass(AssetManager assets, string gameDirectory,
+    public Dx12WorldMapUiPass(EngineTextureAssets assets, string gameDirectory,
         Dx12DeviceContext graphics, Dx12TextureUploader uploader)
     {
         _graphics = graphics;

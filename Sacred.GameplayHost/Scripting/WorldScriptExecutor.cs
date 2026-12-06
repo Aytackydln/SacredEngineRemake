@@ -5,7 +5,7 @@ namespace Sacred.GameplayHost.Scripting;
 
 /// <summary>Executes native flat branch order against changing state. A missing world handler
 /// stops the run; enumerated commands and registered callbacks are never counted as executed effects.</summary>
-public sealed class WorldScriptExecutor
+public sealed partial class WorldScriptExecutor
 {
     private readonly WorldScriptExecutionContext _context;
     private readonly Func<WorldScriptExecutionContext, SacredScriptCommand, bool>? _worldHandler;
@@ -57,9 +57,7 @@ public sealed class WorldScriptExecutor
                 // Restart reloads the definition, then checks deleted and quest gates.
                 // It enters after the name-prefix checks at Gold 0x46BC21.
                 if (unchecked((byte)function.Deleted) != 0) return;
-                if (firstEntry && (HasPrefix(function.Name, "InitRg") && (function.Name.Contains("Pools", StringComparison.Ordinal) ||
-                    function.Name.Contains("(DQ_Quest)", StringComparison.Ordinal)) || HasPrefix(function.Name, "DQTrgRegion") ||
-                    HasPrefix(function.Name, "DQStartRegion"))) return;
+                if (firstEntry && WorldScriptFunctionEntryPolicy.IsExcluded(function.Name)) return;
                 if (function.Quest >= 0)
                 {
                     var active = _context.QuestActive?.Invoke(function.Quest) ?? _context.Quests?.IsActive(function.Quest);
@@ -124,13 +122,10 @@ public sealed class WorldScriptExecutor
             _context.IsInvalidated = true;
             cancellationToken.ThrowIfCancellationRequested();
         }
-        for (var index = 0; index < _context.Functions.Count; index++)
-            if (WorldScriptNameComparer.Instance.Equals(_context.Functions[index].Name, name))
-            {
-                Invoke(index, cancellationToken);
-                return true;
-            }
-        return false;
+        var index = WorldScriptFunctionLookup.FindFirst(_context.Functions, name);
+        if (index < 0) return false;
+        Invoke(index, cancellationToken);
+        return true;
     }
 
     private void Execute(string script, ReadOnlyMemory<byte> code, int fileOffset, CancellationToken cancellationToken)
@@ -151,83 +146,13 @@ public sealed class WorldScriptExecutor
                     _context.VariableCallerIndex = null;
                 Trace(current, false);
                 _context.BeforeCommand?.Invoke(current);
-                switch (current.Opcode)
+                if (current.Opcode == SacredScriptExecutionOpcodes.RestartFunction && script == "FunkCode.bin")
                 {
-                    case SacredScriptControlOpcodes.Nop: break;
-                    case SacredScriptExecutionOpcodes.RestartFunction when script == "FunkCode.bin":
-                        _context.Record(current.Opcode);
-                        (_functionFrame ?? throw new InvalidDataException("Restart requires a function dispatcher frame.")).RestartRequested = true;
-                        return;
-                    case SacredScriptCommandHeaderLayout.CreateObjectOpcode when _context.ObjectWorld is not null:
-                        _context.ObjectWorld.Create(_context, current);
-                        break;
-                    case SacredScriptCreateCreature.Opcode when _context.CreatureWorld is not null:
-                        _context.CreatureWorld.Create(_context, current);
-                        WorldScriptVariableCallerEffects.CompleteCreature(_context, current);
-                        break;
-                    case SacredScriptDoorOpcodes.SetObjectState when _context.CreatureWorld is IWorldScriptObjectStateWorld objectState:
-                        objectState.SetObjectState(_context,current);
-                        break;
-                    case SacredScriptCommandHeaderLayout.SetCreatureStateOpcode when _context.CreatureWorld is IWorldScriptCreatureStateWorld state:
-                        state.SetState(_context,current);
-                        break;
-                    case SacredScriptExecutionOpcodes.SetCreatureBaseAttribute when _context.CreatureWorld is IWorldScriptCreatureAttributeWorld attributes:
-                        attributes.SetBaseAttribute(_context, current);
-                        break;
-                    case SacredScriptExecutionOpcodes.SetCreatureHitPoints when _context.CreatureWorld is IWorldScriptCreatureHealthWorld health:
-                        health.SetHitPoints(_context, current);
-                        break;
-                    case SacredScriptCommandHeaderLayout.EquipItemOpcode when _context.CreatureWorld is IWorldScriptEquipmentWorld equipment:
-                        equipment.Equip(_context, current);
-                        break;
-                    case SacredScriptExecutionOpcodes.QuestBook:
-                        WorldScriptQuestBook.Apply(_context,current);
-                        break;
-                    case SacredScriptExecutionOpcodes.QuestCompassPosition:
-                        WorldScriptQuestCompass.Apply(_context, current);
-                        break;
-                    case SacredScriptExecutionOpcodes.QuestCompassObject:
-                        WorldScriptQuestObjectCompass.Apply(_context, current);
-                        break;
-                    case SacredScriptExecutionOpcodes.PlayerInformation:
-                        WorldScriptPlayerInformation.Apply(_context, current);
-                        break;
-                    case SacredScriptExecutionOpcodes.Popup:
-                        WorldScriptPopup.Apply(_context, current);
-                        break;
-                    case SacredScriptExecutionOpcodes.TriggerQuest:
-                        WorldScriptQuestTrigger.Apply(_context,current,
-                            index=>WorldScriptEmptyFunctionResult.Invoke(_context,index,callback=>Invoke(callback,cancellationToken)),
-                            index=>Invoke(index,cancellationToken));
-                        break;
-                    case SacredScriptExecutionOpcodes.ActivateQuest:
-                        if (_context.Quests is null) throw new InvalidDataException("Quest activation requires the original quest table.");
-                        if (_context.IsInitializingRegion)
-                        {
-                            _context.Quests.ExecuteRegion(current, _context, index =>
-                            {
-                                // Native false returns for zero/out-of-range
-                                // callbacks are ignored by quest activation.
-                                if (index != 0 && (uint)index < _context.Functions.Count) Invoke(index, cancellationToken);
-                            });
-                            break;
-                        }
-                        _context.Quests.ExecuteAssociated(current, _context.IsExecutingStartup, _context.AssociatedCreatureReference,
-                            (index, reference) =>
-                            {
-                                if (reference == 0) Invoke(index, cancellationToken);
-                                else InvokeAssociatedCreature(index, reference, cancellationToken);
-                            });
-                        break;
-                    case SacredScriptExecutionOpcodes.CallFunction:
-                        Call(current);
-                        break;
-                    default:
-                        if (!WorldScriptSectorHandlers.Execute(_context, current) &&
-                            !WorldScriptDefinitionHandlers.Execute(_context, current) && _worldHandler?.Invoke(_context, current) != true)
-                            throw new InvalidDataException($"Missing world handler for opcode {current.Opcode}.");
-                        break;
+                    _context.Record(current.Opcode);
+                    (_functionFrame ?? throw new InvalidDataException("Restart requires a function dispatcher frame.")).RestartRequested = true;
+                    return;
                 }
+                Dispatch(current, cancellationToken);
                 _context.Record(current.Opcode);
                 AfterCommand?.Invoke();
             }
@@ -271,19 +196,11 @@ public sealed class WorldScriptExecutor
                 observer(new(script, command with { Bytes = command.Bytes.ToArray() },
                     Array.AsReadOnly(_calls.ToArray()), predicate));
         }
-        void Call(SacredScriptCommand command)
-        {
-            var operands = SacredScriptOperandReader.Read(command);
-            if (operands.Count != 1 || operands[0].Kind != SacredScriptArgumentKind.NullTerminatedString)
-                throw new InvalidDataException("Function call requires native object/resource association semantics for these operands.");
-            Invoke(_context.FindFunction(WorldScriptDefinitionHandlers.Text(operands[0])), cancellationToken);
-        }
+
     }
 
     private void RequireValid()
     {
         if (_context.IsInvalidated) throw new InvalidOperationException("Discard the failed/cancelled script context before retrying.");
     }
-    private static bool HasPrefix(string value, string prefix) => value.Length >= prefix.Length &&
-        WorldScriptNameComparer.Instance.Equals(value[..prefix.Length], prefix);
 }

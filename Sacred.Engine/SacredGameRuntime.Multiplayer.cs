@@ -7,6 +7,7 @@ using Sacred.Core.World;
 using Sacred.Engine.Multiplayer;
 using Sacred.Engine.Scene;
 using Sacred.Network.Admission;
+using Sacred.Network.Gameplay;
 
 namespace Sacred.Engine;
 
@@ -92,25 +93,30 @@ internal sealed partial class SacredGameRuntime
         if (_serverJoin is not { } join) return;
         var wasFinished = join.IsFinished;
         if (_inGameScene is { } scene) join.ParticleQuality = scene.ParticleQuality;
-        join.Update(replicas =>
-        {
-            if (_inGameScene is null) return false;
-            if (_scenes.ActiveSceneId != GameSceneId.InGame)
-            {
-                _scenes.RequestSwitch(GameSceneId.InGame);
-                return false;
-            }
-            _inGameScene.ConfigureNetworkConnection(_gameServer);
-            _inGameScene.BindNetworkWorld(replicas);
-            return true;
-        }, () =>
-        {
-            if (_inGameScene?.NetworkBindingError is { } error) throw new InvalidOperationException(error);
-            if (_inGameScene?.NetworkWorldReady != true) return false;
-            join.SetSectorPatchWorld(_inGameScene.NetworkWorld);
-            return true;
-        });
+        join.Update(TryBindServerJoinScene, () => TryCompleteServerJoinSceneBinding(join));
         if (!wasFinished && join.IsReady) _debugUiControls.GameServer.Visible = false;
+    }
+
+    private bool TryBindServerJoinScene(GoldWorldReplica replicas)
+    {
+        if (_inGameScene is not { } scene) return false;
+        if (_scenes.ActiveSceneId != GameSceneId.InGame)
+        {
+            _scenes.RequestSwitch(GameSceneId.InGame);
+            return false;
+        }
+        scene.ConfigureNetworkConnection(_gameServer);
+        scene.BindNetworkWorld(replicas);
+        return true;
+    }
+
+    private bool TryCompleteServerJoinSceneBinding(GameServerJoinSession join)
+    {
+        if (_inGameScene is not { } scene) return false;
+        if (scene.NetworkBindingError is { } error) throw new InvalidOperationException(error);
+        if (!scene.NetworkWorldReady) return false;
+        join.SetSectorPatchWorld(scene.NetworkWorld);
+        return true;
     }
 
     internal void RequestServerConnection(string endpoint) => _cheats.Submit("set server " + endpoint);

@@ -16,10 +16,11 @@ public sealed partial class WorldScriptStartupTerrain
         var y = SacredWorldCoordinates.WorldToTile(basis.Y);
         var cell = floor == 0 ? Tiles.GetCell(x, y) : Surfaces?.IndoorCell(x, y, floor);
         if (cell is not { } target) return;
-        var head = BinaryPrimitives.ReadUInt32LittleEndian(target.Bytes.AsSpan(target.Offset + 8));
+        var link = target.Bytes.AsSpan(target.Offset + WldxTileRecord.WorldObjectChainHeadOffset);
+        var head = BinaryPrimitives.ReadUInt32LittleEndian(link);
         if (head == basis.ObjectReference)
         {
-            BinaryPrimitives.WriteUInt32LittleEndian(target.Bytes.AsSpan(target.Offset + 8), next == head ? 0u : next);
+            BinaryPrimitives.WriteUInt32LittleEndian(link, next == head ? 0u : next);
             return;
         }
         var visited = new HashSet<uint>();

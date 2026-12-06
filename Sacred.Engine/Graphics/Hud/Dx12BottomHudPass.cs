@@ -37,12 +37,12 @@ internal sealed class Dx12BottomHudPass : IDisposable
     {
         _graphics = graphics;
         _uploader = uploader;
-        _load = BottomHudAssets.LoadAsync(gameDirectory, name => assets.LoadTextureAsync(name));
+        _load = BottomHudAssets.LoadAsync(gameDirectory, name => assets.Textures.LoadTextureAsync(name));
         _previews = new(assets, graphics, uploader);
         _inventory = new(assets, gameDirectory, graphics, uploader);
-        _portraits = new(assets, gameDirectory, graphics, uploader);
-        _npcOverheads = new(assets, gameDirectory, graphics, uploader);
-        _itemHover = new(assets, gameDirectory, graphics, uploader);
+        _portraits = new(assets.Textures, gameDirectory, graphics, uploader);
+        _npcOverheads = new(assets.Textures, gameDirectory, graphics, uploader);
+        _itemHover = new(assets.Catalog, assets.Resources, assets.Textures, gameDirectory, graphics, uploader);
         _showEnemyInfo = Dx12EnemyHoverPanel.ReadEnabled(gameDirectory);
     }
     public void BuildNpcOverheads(SceneState scene)

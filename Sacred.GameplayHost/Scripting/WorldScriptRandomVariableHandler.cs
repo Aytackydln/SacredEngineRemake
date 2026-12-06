@@ -23,7 +23,7 @@ internal static class WorldScriptRandomVariableHandler
             switch (operand.Kind)
             {
                 case SacredScriptArgumentKind.NullTerminatedString:
-                    var text = WorldScriptDefinitionHandlers.Text(operand);
+                    var text = WorldScriptOperands.Text(operand);
                     if (text.Contains('+'))
                         throw new InvalidDataException("Random-variable name expansion needs its native normalization/caller comparison.");
                     if (count == 0) name = text;
@@ -35,7 +35,7 @@ internal static class WorldScriptRandomVariableHandler
                     count++;
                     break;
                 case SacredScriptArgumentKind.Integer:
-                    var integer = WorldScriptDefinitionHandlers.Integer(context, operand);
+                    var integer = WorldScriptOperands.Integer(context, operand);
                     if (lower < 0) lower = integer;
                     else upper = integer;
                     count++;

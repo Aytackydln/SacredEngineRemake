@@ -25,10 +25,9 @@ public sealed class WorldHostSectorRestoration
             hero.RequireCurrent();
             if (!ReferenceEquals(session.RegionInitialization?.InitialSector, owner)) throw new InvalidOperationException("Sector restoration belongs to a different sector instruction.");
             var init = owner;
-            var first = session.Replicas.SectorWork.Work.Values.OrderBy(work => work.Id)
-                .FirstOrDefault(work => work.State is GoldSectorWorkState.Queued or GoldSectorWorkState.Executing);
+            var first = session.Replicas.SectorWork.PeekNextPending();
             if (!init.IsCompleted || init.SectorEntry?.IsCompleted != true || init.AmbientPopulation?.IsCompleted != true ||
-                !ReferenceEquals(first, init.Instruction) || first?.State != GoldSectorWorkState.Executing || !first.ExecuteScripts)
+                !init.OwnsExecutingEnter(first))
                 throw new NotSupportedException("Sector restoration requires the same executing instruction and completed ambient generation.");
             var startup = session.Startup!;
             var context = startup.Execution;

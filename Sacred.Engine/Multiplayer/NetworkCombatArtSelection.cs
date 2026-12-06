@@ -15,7 +15,7 @@ internal static class NetworkCombatArtSelection
     {
         if (actor.Cast is { } cast)
         {
-            var template = assets.GetItem(actor.BaseState.ObjectType) is { } item
+            var template = assets.Catalog.GetItem(actor.BaseState.ObjectType) is { } item
                 ? assets.CreatureTemplates?.ResolveTemplate(item) : null;
             var mounted = (actor.BaseState.Flags & 2) != 0 && actor.MountPartnerReference is > 0;
             var motion = GameplayCastMotion.Select(cast.Code, actor.BaseState.ObjectType,
@@ -26,7 +26,7 @@ internal static class NetworkCombatArtSelection
         if (actor.SpecialMove is not { } special) return null;
         SacredEquipment? Equipment(int index) => world.Objects.TryGetValue(actor.Creature!.EquipmentReferences[index], out var equipped) &&
             (equipped.BaseState.Flags & GoldObjectLifecycleLayout.InactiveFlag) == 0 && equipped.Item is not null &&
-            assets.TryGetEquipmentDefinition(equipped.BaseState.ObjectType, out var definition) && !definition.IsAppearanceFallback
+            assets.Catalog.TryGetEquipmentDefinition(equipped.BaseState.ObjectType, out var definition) && !definition.IsAppearanceFallback
                 ? definition : null;
         var left = Equipment(GoldCreatureStateLayout.LeftHandEquipmentIndex);
         var right = Equipment(GoldCreatureStateLayout.RightHandEquipmentIndex);
@@ -36,7 +36,7 @@ internal static class NetworkCombatArtSelection
             return GameplayVampiressArtMotion.Select(special.Code, actor.BaseState.Flags, specialMounted);
         if (GameplayDaemonTargetedArt.Handles(actor.BaseState.ObjectType, special.Code))
             return GameplayDaemonTargetedArt.Select(actor.BaseState.ObjectType, special.Code, specialMounted,
-                world.Objects.TryGetValue(special.TargetReference, out var target) && assets.GetItem(target.BaseState.ObjectType) is { } targetItem &&
+                world.Objects.TryGetValue(special.TargetReference, out var target) && assets.Catalog.GetItem(target.BaseState.ObjectType) is { } targetItem &&
                 GameplayDaemonTargetedArt.IsTargetCategory((byte)targetItem.ModelDesc.Category));
         if (specialMounted) return null;
         var selected = actor.BaseState.ObjectType is 6 or 7 && (actor.BaseState.Flags & 0x2000) != 0 &&

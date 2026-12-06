@@ -36,7 +36,7 @@ internal sealed class Dx12InventoryPanelPass : IDisposable
         _resources = assets.Resources;
         _statLabels = new(_resources);
         _gold = assets.CreatureTemplates?.Entries.FirstOrDefault()?.RecordSize == 86;
-        _loading = InventoryPanelAssets.LoadAsync(gameDirectory, name => assets.LoadTextureAsync(name));
+        _loading = InventoryPanelAssets.LoadAsync(gameDirectory, name => assets.Textures.LoadTextureAsync(name));
     }
 
     public void Build(EquipmentUiState state, Dx12EquipmentPreviewPass previews, GameUiFont font, Vector2 viewport)

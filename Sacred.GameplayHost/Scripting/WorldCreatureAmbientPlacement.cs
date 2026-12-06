@@ -1,4 +1,6 @@
+using Sacred.Core.Runtime;
 using Sacred.Core.World;
+using Sacred.Network.Gameplay;
 
 namespace Sacred.GameplayHost.Scripting;
 
@@ -7,6 +9,13 @@ namespace Sacred.GameplayHost.Scripting;
 /// separate runtime-interest gate applied by the caller.</summary>
 internal static class WorldCreatureAmbientPlacement
 {
+    public static GoldPhysicalVector DrawEnteredDirection(SacredRandomSequence random)
+    {
+        var y = (float)((random.Next() % 101 - 50) * (double)0.02f);
+        var x = (float)((random.Next() % 101 - 50) * (double)0.02f);
+        return new(x, y, 0);
+    }
+
     public static WorldCreatureInitialActor Place(WorldCreatureInitialActor actor, WorldCreatureLoadedPlacementPlan plan)
     {
         if (!actor.Node.Active || (actor.Base.Flags & 0x10000000) == 0 || actor.EquipmentReferences.Any(value => value != 0) ||

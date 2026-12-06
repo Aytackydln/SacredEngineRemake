@@ -99,7 +99,7 @@ internal sealed class CheatsController : IDisposable
     {
         if (parts.Length == 1)
             return new NoClipCheatCommand(null);
-        if (parts.Length == 2 && TryParseBoolean(parts[1], out var enabled))
+        if (parts.Length == 2 && CheatOptionValues.TryParseBoolean(parts[1], out var enabled))
             return new NoClipCheatCommand(enabled);
         return new InvalidCheatCommand("Usage: noclip [on|off]");
     }
@@ -140,14 +140,6 @@ internal sealed class CheatsController : IDisposable
 
         position = new Vector2(x, y);
         return true;
-    }
-
-    private static bool TryParseBoolean(string value, out bool enabled)
-    {
-        enabled = value.Equals("on", StringComparison.OrdinalIgnoreCase) ||
-                  value.Equals("true", StringComparison.OrdinalIgnoreCase);
-        return enabled || value.Equals("off", StringComparison.OrdinalIgnoreCase) ||
-               value.Equals("false", StringComparison.OrdinalIgnoreCase);
     }
 }
 

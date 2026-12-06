@@ -36,13 +36,20 @@ public sealed class WorldAmbientPopulationGenerator(SacredAmbientPopulationDefin
                 var special = definitions.UsesSpecialType(region);
                 var fog = groundFog(x, y);
                 if (fog && !special) continue;
-                uint type;
-                if (random.Next() % 3 == 0) type = definitions.FirstType;
-                else { _ = random.Next(); type = definitions.SecondType; }
-                if (special && (fog || random.Next() % 3 == 0)) type = definitions.SpecialType;
+                var type = SelectCreatureType(special, fog);
                 create(type, x, y);
                 Created++;
             }
     }
+
+    private uint SelectCreatureType(bool special, bool fog)
+    {
+        uint type;
+        if (random.Next() % 3 == 0) type = definitions.FirstType;
+        else { _ = random.Next(); type = definitions.SecondType; }
+        if (special && (fog || random.Next() % 3 == 0)) type = definitions.SpecialType;
+        return type;
+    }
+
     private bool Eligible(int x, int y, sbyte lower) => tile(x, y)?.IsEligible(-2, lower) == true;
 }

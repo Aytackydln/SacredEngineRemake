@@ -14,6 +14,7 @@ public sealed class SacredNetworkWorldBinding : IDisposable
     private SacredNetworkTerrainStream? _terrain;
     private SacredNetworkPatchTerrain? _patchTerrain;
     private SacredWorldArchive? _archive;
+    private bool _disposed;
     private readonly SacredNetworkSectorCopies _copies = new();
     public SacredNetworkSectorPatches SectorPatches { get; private set; } = null!;
     public SacredNetworkDoorStates DoorStates { get; private set; } = null!;
@@ -58,11 +59,12 @@ public sealed class SacredNetworkWorldBinding : IDisposable
         ? Replicas.SectorWork.PendingCount + Replicas.SectorWork.FailedCount : 0;
     public void Update()
     {
+        if (!IsCurrentSession) return;
         DoorStates.Update();
         _terrain?.Update();
         if (_terrain?.IsSettled == true)
             foreach (var sector in Sectors.Values) _copies.Synchronize(sector);
-        if (IsCurrentSession && _archive is { } archive && SectorPatches.ApplyReceived(Sectors,
+        if (_archive is { } archive && SectorPatches.ApplyReceived(Sectors,
                 id => archive.TryGetSectorCoordinate(id, out var coord) ? coord : null))
             _terrain?.PublishTileChanges();
     }
@@ -84,8 +86,15 @@ public sealed class SacredNetworkWorldBinding : IDisposable
         SectorPatches.NotifyEntered(work.Entry.Sector);
         return true;
     }
-    public void Dispose() { _terrain?.Dispose(); _patchTerrain?.Dispose(); }
-    public bool IsCurrentSession => Replicas.LocalPlayerSlot == PlayerSlot && Replicas.SessionVersion == SessionVersion;
+    public void Dispose()
+    {
+        if (_disposed) return;
+        _disposed = true;
+        _terrain?.Dispose();
+        _patchTerrain?.Dispose();
+    }
+
+    public bool IsCurrentSession => !_disposed && Replicas.LocalPlayerSlot == PlayerSlot && Replicas.SessionVersion == SessionVersion;
     public GoldReplicatedObject LocalHero => IsCurrentSession && Replicas.Objects.TryGetValue(PlayerSlot, out var hero)
         ? hero : throw new InvalidOperationException("Bound participant session has ended.");
     public Vector2 LocalPosition => SacredNetworkPosition.ToTiles(LocalHero.BaseState);
@@ -154,29 +163,47 @@ public sealed class SacredNetworkWorldBinding : IDisposable
         var sectorRevision = replicas.SectorInterest.Revision;
         if (slot == 0 || !replicas.Objects.TryGetValue(slot, out var hero) || hero.Creature is null)
             throw new InvalidOperationException("World binding requires a seeded participant hero.");
-        var entries = replicas.Sectors.Values.ToArray();
-        if (!entries.Any(entry => entry.Sector == hero.BaseState.Sector))
+        var heroSector = hero.BaseState.Sector;
+        var interestCenter = replicas.SectorInterest.Center;
+        var center = interestCenter == 0 ? heroSector : interestCenter;
+        var confirmed = replicas.Sectors.Keys.ToArray();
+        if (!confirmed.Contains(heroSector))
             throw new InvalidOperationException("World binding requires confirmation of the hero's sector.");
-        // Capture IDs before yielding; replicas continue updating on the connection owner's thread.
-        var tasks = entries.Select(async entry =>
+        cancellationToken.ThrowIfCancellationRequested();
+        // Replica state belongs to the update thread. Only authored sector data is read after yielding.
+        var doors = new SacredNetworkDoorStates(replicas, archive.ObjectScript.InitialDoors);
+        var registrations = replicas.WorldBanks.Registrations;
+        var triggerPatches = replicas.WorldBanks.TriggerPatches;
+        var tasks = confirmed.Select(async id =>
         {
-            var sector = await archive.TryLoadSectorById(entry.Sector).ConfigureAwait(false)
-                ?? throw new InvalidDataException($"Confirmed network sector {entry.Sector} is absent from authored world data.");
-            return (entry.Sector, Data: sector);
+            var sector = await archive.TryLoadSectorById(id).ConfigureAwait(false)
+                ?? throw new InvalidDataException($"Confirmed network sector {id} is absent from authored world data.");
+            return (Id: id, Data: sector);
         }).ToArray();
         var loaded = await Task.WhenAll(tasks).ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
         // A caller checks session identity again when committing this result on its update thread.
-        var binding = new SacredNetworkWorldBinding(replicas, loaded.ToDictionary(row => row.Sector, row => row.Data), slot, sessionVersion, hero.BaseState.Sector);
-        binding._archive=archive;
-        binding.DoorStates = new(replicas, archive.ObjectScript.InitialDoors);
-        binding._patchTerrain = new(archive, binding._copies);
-        binding.SectorPatches = new(archive.ReadStaticRecord, binding._patchTerrain, replicas.WorldBanks.Registrations);
-        binding.SectorPatches.BindTriggerPatches(replicas.WorldBanks.TriggerPatches);
-        var copies = loaded.ToDictionary(row => row.Sector, row => binding._copies.Create(row.Data));
-        foreach (var sector in copies.Values) binding._copies.Synchronize(sector);
-        binding._terrain = new(binding._patchTerrain.LoadVisible,
-            replicas, copies.ToFrozenDictionary(), new(copies[hero.BaseState.Sector].Coord, copies.Values.ToArray(), 0), sessionVersion, sectorRevision);
-        return binding;
+        var binding = new SacredNetworkWorldBinding(replicas, loaded.ToDictionary(row => row.Id, row => row.Data), slot, sessionVersion, heroSector)
+        {
+            _archive = archive,
+            DoorStates = doors
+        };
+        try
+        {
+            binding._patchTerrain = new(archive, binding._copies);
+            binding.SectorPatches = new(archive.ReadStaticRecord, binding._patchTerrain, registrations);
+            binding.SectorPatches.BindTriggerPatches(triggerPatches);
+            var copies = loaded.ToDictionary(row => row.Id, row => binding._copies.Create(row.Data));
+            foreach (var sector in copies.Values) binding._copies.Synchronize(sector);
+            var world = new VisibleWorld(copies[heroSector].Coord, copies.Values.ToArray(), 0);
+            binding._terrain = new(binding._patchTerrain.LoadVisible, replicas, copies.ToFrozenDictionary(),
+                world, sessionVersion, sectorRevision, center);
+            return binding;
+        }
+        catch
+        {
+            binding.Dispose();
+            throw;
+        }
     }
 }

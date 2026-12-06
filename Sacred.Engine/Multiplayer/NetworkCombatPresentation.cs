@@ -9,7 +9,7 @@ internal sealed class NetworkCombatPresentation
 {
     private GoldConsumerCursor? _cursor;
     public void Update(GoldWorldReplica world, SceneState scene,
-        IReadOnlyDictionary<uint, (string Key, NetworkActorPresentation Actor)> actors, float seconds)
+        IReadOnlyDictionary<uint, NetworkActorModelEntry> actors, float seconds)
     {
         _cursor ??= world.Consumers.CreateCursor("combat-log", work => work.Value is GoldCombatNotification);
         while (world.Consumers.TryPeek(_cursor, out var work))

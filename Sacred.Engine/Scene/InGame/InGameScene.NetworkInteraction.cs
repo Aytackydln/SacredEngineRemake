@@ -64,14 +64,14 @@ internal sealed partial class InGameScene
             if (_networkPresentation is not { } presentation || !NetworkWorldReady || _networkMovement is null)
                 message = "Attack targeting waits for a bound participant world and model.";
             else if (value.Equals("status", StringComparison.OrdinalIgnoreCase))
-                message = presentation.AttackTargetStatus;
+                message = presentation.Targeting.AttackTargetStatus;
             else if (value.Split(' ', StringSplitOptions.RemoveEmptyEntries) is ["at", var x, var y, var mode] &&
                 mode is "approach" or "ctrl" &&
                 float.TryParse(x, NumberStyles.Float, CultureInfo.InvariantCulture, out var px) && float.IsFinite(px) &&
                 float.TryParse(y, NumberStyles.Float, CultureInfo.InvariantCulture, out var py) && float.IsFinite(py))
             {
                 _networkMovement.TryAttackAt(new Vector2(px, py), Renderer.RenderWidth, Renderer.RenderHeight, mode == "ctrl");
-                message = presentation.AttackTargetStatus;
+                message = presentation.Targeting.AttackTargetStatus;
             }
             else
             {
@@ -80,9 +80,9 @@ internal sealed partial class InGameScene
                     message = "Use set server-attack-target <creature reference|nearest|status|at x y approach|at x y ctrl>.";
                 else
                 {
-                    var target = nearest ? presentation.SelectNearestAttackTarget() : presentation.SelectAttackTarget(targetReference);
+                    var target = nearest ? presentation.Targeting.SelectNearestAttackTarget() : presentation.Targeting.SelectAttackTarget(targetReference);
                     if (target is not null) _networkMovement.QueueMelee(target, inPlace: false);
-                    message = presentation.AttackTargetStatus;
+                    message = presentation.Targeting.AttackTargetStatus;
                 }
             }
             return true;

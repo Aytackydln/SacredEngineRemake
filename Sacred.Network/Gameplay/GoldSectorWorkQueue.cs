@@ -40,18 +40,28 @@ public sealed class GoldSectorWorkQueue
         }
     }
 
+    /// <summary>Inspect the earliest queued or executing instruction without advancing the queue.</summary>
+    public GoldSectorWork? PeekNextPending() => _work.Values
+        .Where(work => work.State is GoldSectorWorkState.Queued or GoldSectorWorkState.Executing)
+        .MinBy(work => work.Id);
+
     /// <summary>Serial execution preserves the native nine-slot receive loop order.</summary>
-    public GoldSectorWork? BeginNext()
+    public GoldSectorWork? BeginNext() => PeekNextPending() is { } work ? Begin(work) : null;
+
+    /// <summary>Acquires the expected current row without advancing a different instruction.</summary>
+    public GoldSectorWork? BeginOrResume(GoldSectorWork expected)
     {
-        if (_work.Values.Any(work => work.State is GoldSectorWorkState.Executing or GoldSectorWorkState.Failed)) return null;
-        foreach (var work in _work.Values.OrderBy(work => work.Id))
-            if (work.State == GoldSectorWorkState.Queued)
-            {
-                var executing = work with { State = GoldSectorWorkState.Executing };
-                _work[work.Id] = executing;
-                return executing;
-            }
-        return null;
+        var first = PeekNextPending();
+        if (first is null || !ReferenceEquals(first, expected)) return null;
+        return first.State == GoldSectorWorkState.Executing ? first : Begin(first);
+    }
+
+    private GoldSectorWork? Begin(GoldSectorWork work)
+    {
+        if (_work.Values.Any(row => row.State is GoldSectorWorkState.Executing or GoldSectorWorkState.Failed)) return null;
+        var executing = work with { State = GoldSectorWorkState.Executing };
+        _work[work.Id] = executing;
+        return executing;
     }
 
     /// <returns>False when this completion belongs to a retired session. A live invalid transition throws.</returns>

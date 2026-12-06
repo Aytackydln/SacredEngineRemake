@@ -6,12 +6,13 @@ using Sacred.Core.Pak.Items;
 using Sacred.Core.World;
 using Sacred.Core.World.Sector;
 using Sacred.Engine.Assets;
+using Sacred.GameplayHost.World;
 using Sacred.World.Geometry;
 using Sacred.World.Particles;
 
 namespace Sacred.Engine.Rendering;
 
-internal sealed class TerrainStaticSpriteBuilder(AssetManager assets)
+internal sealed class TerrainStaticSpriteBuilder(IGameplayResourceCatalog catalog, EngineWorldSpriteAssets sprites)
 {
     private const float ObjectShiftX = 47.8f;
     private const float ObjectShiftY = -0.3f;
@@ -76,7 +77,7 @@ internal sealed class TerrainStaticSpriteBuilder(AssetManager assets)
 
                 var footX = staticObject.ProjectedX + ObjectShiftX;
                 var footY = staticObject.ProjectedY + ObjectShiftY;
-                var item = assets.GetItem(staticObject.TypeId);
+                var item = catalog.GetItem(staticObject.TypeId);
                 MiniObjectTextureReference miniObjectReference = default;
                 var isAnimatedMiniObject = item is { } miniObjectItem &&
                                          WorldParticleMapper.TryResolveMiniObject(
@@ -104,7 +105,7 @@ internal sealed class TerrainStaticSpriteBuilder(AssetManager assets)
                     surfaceLightSourceCount++;
                 }
 
-                if (!assets.TryGetStaticSpriteOrRequest(staticObject.TypeId, out var sprite))
+                if (!sprites.TryGetStaticSpriteOrRequest(staticObject.TypeId, out var sprite))
                 {
                     requestsPending = true;
                     missingObjects++;
@@ -113,7 +114,7 @@ internal sealed class TerrainStaticSpriteBuilder(AssetManager assets)
 
                 if (sprite is null)
                 {
-                    var ready = assets.TryGetMiniObjectSpriteOrRequest(
+                    var ready = sprites.TryGetMiniObjectSpriteOrRequest(
                         staticObject.TypeId,
                         staticObject.SpriteParam2E,
                         staticObject.SpriteParam2F,
@@ -176,7 +177,7 @@ internal sealed class TerrainStaticSpriteBuilder(AssetManager assets)
                     var hasHaloAppearance = _animatedHaloAppearances.TryGet(
                         sprite,
                         out var haloAppearance);
-                    if (!assets.TryGetWorldParticleSpriteOrRequest(haloReference.HaloMask, out var haloMask))
+                    if (!sprites.TryGetWorldParticleSpriteOrRequest(haloReference.HaloMask, out var haloMask))
                     {
                         requestsPending = true;
                     }
@@ -205,7 +206,7 @@ internal sealed class TerrainStaticSpriteBuilder(AssetManager assets)
                 TerrainStaticShadow? staticShadow = null;
                 if (item is { } shadowItem && shadowItem.ModelDesc.CastsStaticShadow)
                 {
-                    if (!assets.TryGetStaticShadowAtlasOrRequest(out var shadowAtlas))
+                    if (!sprites.TryGetStaticShadowAtlasOrRequest(out var shadowAtlas))
                     {
                         requestsPending = true;
                     }
@@ -368,7 +369,7 @@ internal sealed class TerrainStaticSpriteBuilder(AssetManager assets)
 
     private int EngineQueueIndex(StaticWorldObject staticObject)
     {
-        var item = assets.GetItem(staticObject.TypeId);
+        var item = catalog.GetItem(staticObject.TypeId);
         return item is { } entry ? WorldStaticDrawOrder.QueueIndex(entry.ModelDesc, staticObject) : 3;
     }
 }

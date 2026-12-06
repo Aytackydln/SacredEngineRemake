@@ -22,6 +22,7 @@ public static class WorldScriptRegionCallbackProfile
         var triggers = context.WorldTriggers as WorldScriptTriggerRegistry;
         var newTriggers = new HashSet<string>(WorldScriptNameComparer.Instance);
         var newActors = new HashSet<string>(WorldScriptNameComparer.Instance);
+        var attributeTargets = new HashSet<string>(WorldScriptNameComparer.Instance);
         var triggerCount = 0u;
         var actorCount = 0;
         WorldScriptDefinitions? definitions = null;
@@ -39,7 +40,7 @@ public static class WorldScriptRegionCallbackProfile
                     throw new NotSupportedException("unresolved region predicate");
             }).Select(command =>
             {
-                if (afterCommand is not null && WorldScriptDefinitionHandlers.ReadRegionVariable(command) is { } variable)
+                if (afterCommand is not null && WorldScriptVariableCommands.ReadRegionVariable(command) is { } variable)
                     previewVariables[variable.Name] = variable.Value;
                 return command;
             }).ToArray();
@@ -52,10 +53,12 @@ public static class WorldScriptRegionCallbackProfile
         foreach (var command in commands)
         {
             if (command.Opcode == SacredScriptControlOpcodes.Nop) continue;
-            if (afterCommand is not null && WorldScriptDefinitionHandlers.ReadRegionVariable(command) is not null) continue;
+            if (afterCommand is not null && WorldScriptVariableCommands.ReadRegionVariable(command) is not null) continue;
             if (afterCommand is not null && WorldScriptCreatureHealthCommand.ReadRegionTarget(command) is { } target &&
                 newActors.Contains(target)) continue;
-            if (command.Opcode == SacredScriptExecutionOpcodes.CallFunction && IsExcludedCall(context, command))
+            if (afterCommand is not null && WorldScriptCreatureAttributeCommand.ReadRegionTarget(command) is { } attributeTarget &&
+                attributeTargets.Contains(attributeTarget)) continue;
+            if (command.Opcode == SacredScriptExecutionOpcodes.CallFunction && WorldScriptFunctionEntryPolicy.IsExcludedCall(context, command))
                 continue;
             if (command.Opcode == SacredScriptExecutionOpcodes.DefinePosition)
             {
@@ -65,7 +68,7 @@ public static class WorldScriptRegionCallbackProfile
                     definitions = new();
                     definitions.Import(context.Definitions.Records);
                 }
-                if (TryPreviewPosition(command, definitions)) continue;
+                if (WorldScriptPositionCommands.TryPreviewRegion(command, definitions)) continue;
             }
             if (command.Opcode == SacredScriptCreateCreature.Opcode && context is { HasActiveHero: false, CreatureWorld: WorldScriptCreatureWorld })
                 continue;
@@ -86,7 +89,9 @@ public static class WorldScriptRegionCallbackProfile
             {
                 try
                 {
-                    actorCount = creatures.PreflightLiveRegionCreature(context, command, actorCount, definitions ?? context.Definitions, newActors);
+                    var preflight = creatures.PreflightLiveRegionCreature(context, command, actorCount, definitions ?? context.Definitions, newActors);
+                    actorCount = preflight.References;
+                    if (preflight.AttributeTarget is { } name) attributeTargets.Add(name);
                     continue;
                 }
                 catch (Exception error) when (error is InvalidDataException or NotSupportedException)
@@ -116,37 +121,5 @@ public static class WorldScriptRegionCallbackProfile
         }
         new WorldScriptExecutor(context) { AfterCommand = afterCommand }.InvokeRegion(index, token);
         return true;
-    }
-
-    private static bool TryPreviewPosition(SacredScriptCommand command, WorldScriptDefinitions definitions)
-    {
-        var operands = SacredScriptOperandReader.Read(command);
-        if (operands.Count is < 3 or > 5 || operands[0] is not
-            { Kind: SacredScriptArgumentKind.NullTerminatedString, Text: { Length: > 0 and < 64 } name } ||
-            name.Contains('$') || name.Contains("+Var(", StringComparison.Ordinal) || name.StartsWith("res:", StringComparison.OrdinalIgnoreCase) ||
-            operands.Skip(1).Any(operand => operand.Kind != SacredScriptArgumentKind.Integer || operand.Integer is null or -1))
-            return false;
-        definitions.DefinePosition(name, operands[1].Integer!.Value, operands[2].Integer!.Value,
-            operands.Count > 3 ? operands[3].Integer!.Value : -1, operands.Count > 4 ? operands[4].Integer!.Value : -1);
-        return true;
-    }
-
-    internal static bool IsExcludedCall(WorldScriptExecutionContext context, SacredScriptCommand command)
-    {
-        var operands = SacredScriptOperandReader.Read(command);
-        if (operands.Count != 1 || operands[0].Kind != SacredScriptArgumentKind.NullTerminatedString) return false;
-        var name = WorldScriptDefinitionHandlers.Text(operands[0]);
-        // Other name shapes first enter object/resource association services.
-        if (name.Contains('+') || name.Contains(':')) return false;
-        for (var index = 1; index < context.Functions.Count; index++)
-        {
-            var target = context.Functions[index];
-            if (!WorldScriptNameComparer.Instance.Equals(target.Name, name)) continue;
-            return Prefix("InitRg") && (target.Name.Contains("Pools", StringComparison.Ordinal) ||
-                target.Name.Contains("(DQ_Quest)", StringComparison.Ordinal)) || Prefix("DQTrgRegion") || Prefix("DQStartRegion");
-            bool Prefix(string prefix) => target.Name.Length >= prefix.Length &&
-                WorldScriptNameComparer.Instance.Equals(target.Name[..prefix.Length], prefix);
-        }
-        return false;
     }
 }

@@ -9,6 +9,7 @@ using Sacred.GameplayHost.Equipment;
 using System.Buffers.Binary;
 using Sacred.GameplayHost.Runtime;
 using Sacred.GameplayHost.Networking;
+using Sacred.Network.Protocol;
 
 namespace Sacred.GameplayHost.Scripting;
 
@@ -26,7 +27,7 @@ public sealed partial class WorldScriptCreatureWorld : IWorldScriptCreatureWorld
     private readonly Action<string> _log;
     private readonly WorldHostActiveHeroBinding? _activeHero;
     private readonly List<WorldScriptCreaturePreparation> _prepared = [];
-    private WorldNpcRangedWeaponSelection? _rangedWeapons;
+    private readonly WorldScriptCreatureAuthoredEquipment _authoredEquipment;
     public WorldScriptCreatureWorld(WorldScriptCreatureAssets assets, GoldObjectReferencePool references,
         WorldObjectAllocationCounter counter, WorldScriptCreatureRuntime runtime, SacredRandomSequence random, Action<string> log)
         : this(assets, references, counter, runtime, random, log, null) { }
@@ -46,6 +47,7 @@ public sealed partial class WorldScriptCreatureWorld : IWorldScriptCreatureWorld
         MapIcons = new(_grid, assets.Equipment?.Naming?.Resources);
         Factory = activeHero?.Factory ?? new(assets.Results, assets.Construction, references, counter, random, runtime.Owner, runtime.Difficulty);
         EquipmentFactory = activeHero?.EquipmentFactory ?? new(references, counter, Factory.Activation, runtime.Owner);
+        _authoredEquipment = new(assets, runtime, Factory, EquipmentFactory, random, log);
         StateCommands = new(this, assets, runtime, log);
         ObjectStateCommands = new(this,log);
         EquipmentCommands = new(this, assets, runtime, log);
@@ -160,7 +162,7 @@ public sealed partial class WorldScriptCreatureWorld : IWorldScriptCreatureWorld
     public WorldScriptEffectWorld? Effects { get; }
 
     private WorldCreatureLoadedPlacementPlan PrepareEnteredCreature(WorldScriptExecutionContext context,
-        WorldScriptCreatureBlueprint blueprint, WorldScriptSectorEnvironment environment)
+        WorldScriptCreatureBlueprint blueprint, WorldScriptSectorEnvironment environment, out bool ambient)
     {
         var creation = blueprint.Creation;
         if (!context.Multiplayer || context.HasActiveHero != true ||
@@ -171,25 +173,42 @@ public sealed partial class WorldScriptCreatureWorld : IWorldScriptCreatureWorld
             throw new NotSupportedException("Entered NPC requires the actual initial multiplayer hero, statistics, player count and entered-sector runtime.");
         _activeHero?.RequireCurrent();
         _runtime.RequireParticipantInitialization?.Invoke(environment);
-        var trader = creation.ConstructionFlags == 4;
-        var ambient = IsEnteredAmbientCreature(blueprint);
-        var supportedExplicit = creation.HasExplicitBehavior && creation.Aggression == -1 &&
-            (trader ? creation.Behavior == 0 : creation.ConstructionFlags == 0 && creation.Behavior == 0x4000);
-        if ((!supportedExplicit && !ambient) ||
-            creation.Flag2B7Mask08Input != -1 || creation.Group != 0 ||
-            creation.AssignedLevelInput != 0 || creation.LevelInput != 0 || creation.PackedSpell != 0 ||
-            creation.DialogSelection is not null || creation.CallbackName is not null || creation.SeeCallbackName is not null ||
-            blueprint.Template.Class is SacredCreatureClass.Hero or SacredCreatureClass.Horse ||
-            WorldScriptCreatureResourceNames.Resolve(creation.Name, Resources, ResourceText) != GoldScriptResourceLayout.UnnamedResource)
-            throw new NotSupportedException("Entered NPC requires its compared unnamed ambient, mercenary or trader construction profile.");
+        var profile = WorldScriptEnteredCreatureGate.RequireProfile(creation, blueprint.Template.Class,
+            blueprint.Equipment.Count, Resources, ResourceText);
+        ambient = profile is WorldScriptEnteredCreatureProfile.Ambient or WorldScriptEnteredCreatureProfile.OutdoorAmbient;
+        RequireEnteredCreatureEquipment(blueprint, profile);
+        var position = WorldScriptCreaturePlacement.Resolve(creation, _grid, _assets.Results.StartupPrecision);
+        if (position is not { } resolved || resolved.Sector != environment.Sector ||
+            Terrain is not { } terrain ||
+            (_runtime.RequireParticipantInitialization is null && !terrain.Tiles.IsLoaded(resolved.Sector)))
+            throw new NotSupportedException("Entered NPC requires its original position on the same loaded callback sector.");
+        var plan = terrain.PreparePlacement(context, resolved);
+        var groundPlacement = plan.Position.Surface == 0 && plan.StaticSurfaceReference == 0 && plan.TriggerReference == 0;
+        if (profile is WorldScriptEnteredCreatureProfile.Trader or WorldScriptEnteredCreatureProfile.Ambient)
+        {
+            if (!groundPlacement && (plan.Position.Surface == 0 || plan.StaticSurfaceReference == 0 || plan.TriggerReference == 0))
+                throw new NotSupportedException("Entered NPC requires its ground tile or its resolved indoor floor and loaded parent trigger.");
+        }
+        else if (!groundPlacement)
+            throw new NotSupportedException("Entered NPC requires its compared outdoor placement without a floor trigger.");
+        _ = _references.PeekAvailable(1 + blueprint.Equipment.Count);
+        return plan;
+    }
+
+    private void RequireEnteredCreatureEquipment(WorldScriptCreatureBlueprint blueprint,
+        WorldScriptEnteredCreatureProfile profile)
+    {
         if (_assets.Equipment is null || _assets.AutomaticLevelDefinitions is null)
             throw new NotSupportedException("Entered NPC requires its original equipped-result and automatic-level definitions.");
-        if (trader)
+        if (profile == WorldScriptEnteredCreatureProfile.Smith && _assets.Services is not { SmithFlags: not 0 } ||
+            profile == WorldScriptEnteredCreatureProfile.ComboMaster && _assets.Services is not { ComboMasterFlags: not 0 })
+            throw new NotSupportedException("Entered NPC requires its original Smith or ComboMaster service definitions.");
+        if (profile == WorldScriptEnteredCreatureProfile.Trader)
         {
             if (blueprint.Equipment.Count != 0 || _assets.Services is not { TraderFlags: not 0 })
                 throw new NotSupportedException("Entered trader requires its original merchant definitions and empty equipment.");
         }
-        else if (!ambient)
+        else if (profile == WorldScriptEnteredCreatureProfile.Mercenary)
         {
             var handEquipment = blueprint.Equipment.Count switch
             {
@@ -202,37 +221,7 @@ public sealed partial class WorldScriptCreatureWorld : IWorldScriptCreatureWorld
                 throw new NotSupportedException("Entered mercenary requires its original weapon and optional shield definitions.");
         }
         foreach (var descriptor in blueprint.Equipment)
-            RequireEquipment(blueprint, descriptor);
-        var position = WorldScriptCreaturePlacement.Resolve(creation, _grid, _assets.Results.StartupPrecision);
-        if (position is not { } resolved || resolved.Sector != environment.Sector ||
-            Terrain is not { } terrain ||
-            (_runtime.RequireParticipantInitialization is null && !terrain.Tiles.IsLoaded(resolved.Sector)))
-            throw new NotSupportedException("Entered NPC requires its original position on the same loaded callback sector.");
-        var plan = terrain.PreparePlacement(context, resolved);
-        var groundPlacement = plan.Position.Surface == 0 && plan.StaticSurfaceReference == 0 && plan.TriggerReference == 0;
-        if (trader || ambient)
-        {
-            if (!groundPlacement && (plan.Position.Surface == 0 || plan.StaticSurfaceReference == 0 || plan.TriggerReference == 0))
-                throw new NotSupportedException("Entered NPC requires its ground tile or its resolved indoor floor and loaded parent trigger.");
-        }
-        else if (!groundPlacement)
-            throw new NotSupportedException("Entered NPC requires its compared outdoor placement without a floor trigger.");
-        _ = _references.PeekAvailable(1 + blueprint.Equipment.Count);
-        return plan;
-    }
-
-    private static bool IsEnteredAmbientCreature(WorldScriptCreatureBlueprint blueprint)
-    {
-        var creation = blueprint.Creation;
-        if (blueprint.Equipment.Count != 0 || creation.HasExplicitBehavior || creation.ConstructionFlags != 0 || creation.Aggression > 0)
-            return false;
-        return blueprint.Template.Class switch
-        {
-            SacredCreatureClass.Animal => creation.Behavior is 0x10 or 0x20 or 0x40,
-            SacredCreatureClass.Human or SacredCreatureClass.Npc => creation.Behavior is 8 or 0x400 or 0x8000,
-            SacredCreatureClass.Elf => creation.Behavior == 0x400,
-            _ => false
-        };
+            _authoredEquipment.RequireSupported(blueprint, descriptor);
     }
 
     internal void PrepareEnteredCreature(WorldScriptExecutionContext context, SacredScriptCommand command,
@@ -241,7 +230,7 @@ public sealed partial class WorldScriptCreatureWorld : IWorldScriptCreatureWorld
         // Entry preflight uses the same literal-only decoder as the native skip
         // check. It must not sample a DefPos or advance the shared RNG.
         var blueprint = WorldScriptCreatureBlueprint.Read(context, command, _assets.Objects, _assets.Creatures);
-        _ = PrepareEnteredCreature(context, blueprint, environment);
+        _ = PrepareEnteredCreature(context, blueprint, environment, out _);
     }
 
     public void Create(WorldScriptExecutionContext context, SacredScriptCommand command)
@@ -266,8 +255,9 @@ public sealed partial class WorldScriptCreatureWorld : IWorldScriptCreatureWorld
             { SkippedEntryCreatures++; return; }
         }
         var blueprint = WorldScriptCreatureBlueprint.Read(context, command, _assets.Objects, _assets.Creatures);
+        var enteredAmbient = false;
         var enteredPlan = entered ? PrepareEnteredCreature(context, blueprint, context.CurrentSector ??
-            throw new InvalidOperationException("Entered NPC needs its executing sector.")) : null;
+            throw new InvalidOperationException("Entered NPC needs its executing sector."), out enteredAmbient) : null;
         var initPlan = initializing ? PrepareInitPlacement(context, blueprint) : null;
         var runtime = entered || initializing || liveRegion ? _runtime with { Players = _runtime.EnteredPlayerCount!() } : _runtime;
         var creation = blueprint.Creation;
@@ -335,7 +325,6 @@ public sealed partial class WorldScriptCreatureWorld : IWorldScriptCreatureWorld
             context.ObjectCallbacks.RegisterCreatureSee(actor.Base.ObjectReference, seen, creation.CallbackName);
             behavior |= 0x400000;
         }
-        var enteredAmbient = entered && IsEnteredAmbientCreature(blueprint);
         // A peaceful animal keeps its constructor relation class when the entered hero is present.
         actor = WorldCreatureScriptControl.Apply(actor, behavior,
             enteredAmbient && blueprint.Template.Class == SacredCreatureClass.Animal ? -1 : creation.Aggression, creation.Flag2B7Mask08Input);
@@ -362,40 +351,7 @@ public sealed partial class WorldScriptCreatureWorld : IWorldScriptCreatureWorld
         _log($"Startup NPC level/behavior/group initialized: ref {actor.Base.ObjectReference}, level {BinaryPrimitives.ReadUInt16LittleEndian(actor.Component.Values.AsSpan(78))} " +
             $"(requested {creation.LevelInput}, assigned {creation.AssignedLevelInput}), dialog {actor.DialogIndex}, sector {actor.Base.Sector}, position {actor.Base.X},{actor.Base.Y},{actor.Base.Surface}, " +
             $"facing {pending.FacingDegrees}, relation {actor.RelationClass}, group {actor.ScriptGroup}; equipment and placed serialization pending.");
-        foreach (var authoredEquipment in blueprint.Equipment)
-        {
-            RequireEquipment(blueprint, authoredEquipment, initializing);
-            var descriptor = authoredEquipment;
-            var clockForItem = _runtime.Clock() / 1000d;
-            byte[] initialValues;
-            if (initializing && RequiresRangedFallback(blueprint, authoredEquipment))
-            {
-                var fit = _runtime.ActiveHeroEquipmentFit!()!.Value;
-                _rangedWeapons ??= new(_assets.Equipment!, EquipmentFactory, Random);
-                var replacement = _rangedWeapons.Resolve(authoredEquipment, BinaryPrimitives.ReadUInt16LittleEndian(actor.Component.Values.AsSpan(78)),
-                    motion => _assets.Motions!.HasMotion(blueprint.Visuals.ModelName, motion), fit.Resource, fit.Values, clockForItem);
-                _log($"NPC weapon fallback: actor {actor.Base.ObjectReference}, authored {authoredEquipment.ItemIndex}, selected {replacement?.ItemIndex ?? 0}.");
-                if (replacement is null) continue;
-                descriptor = replacement.Value;
-                initialValues = _rangedWeapons.CopySharedValues(descriptor.ItemIndex);
-            }
-            else initialValues = descriptor.ModelDesc.Category == SacredItemCategory.Weapon && _rangedWeapons is not null
-                ? _rangedWeapons.CopySharedValues(descriptor.ItemIndex) : _assets.Objects.GetInstance(descriptor.ItemIndex);
-            // For assigned NPCs both supported categories have an eligible hand
-            // slot (0x54B0E0/0x54ACC0); no player model-slot query is required.
-            var equipment = EquipmentFactory.Create(descriptor, initialValues, clockForItem, context.Multiplayer);
-            pending.AddEquipment(equipment); pending.Stage = "equipment constructed";
-            _log($"Startup NPC equipment constructed: actor {actor.Base.ObjectReference}, item ref {equipment.Physical.Base.ObjectReference}, type {equipment.Physical.Base.ObjectType}, counter {equipment.Physical.Base.Byte38}, node period {equipment.Node.PeriodMilliseconds}; generation/installation pending.");
-            WorldScriptCreatureEquipmentValues.Apply(equipment, BinaryPrimitives.ReadUInt16LittleEndian(actor.Component.Values.AsSpan(78)),
-                _runtime.Difficulty, _assets.Equipment ?? throw new InvalidDataException("CreateNPC needs original equipment generation/naming definitions."),
-                Random, _assets.Results.StartupPrecision);
-            pending.Stage = "equipment values prepared";
-            _log($"Startup NPC equipment values prepared: ref {equipment.Physical.Base.ObjectReference}, generated {equipment.Generated}, quality {equipment.Quality}, name '{equipment.Name?.Text}'; installation pending.");
-            actor = WorldCreatureInitialEquipmentInstallation.Apply(actor, equipment, descriptor.ItemIndex, _assets.Equipment,
-                _assets.EquipmentSlots ?? throw new InvalidDataException("CreateNPC needs original equipment slot definitions."), EquipmentFactory.Items, context.Multiplayer);
-            Factory.Update(actor); pending.Actor = actor; pending.Stage = "equipment installed";
-            _log($"Startup NPC equipment installed: actor {actor.Base.ObjectReference}, item ref {equipment.Physical.Base.ObjectReference}, parent {equipment.Physical.AttachmentParent}; actor calculation and placed serialization pending.");
-        }
+        actor = _authoredEquipment.Install(pending, actor, context.Multiplayer, initializing);
         // Gold sets the entered flag before final results. The peaceful unnamed
         // entry branch at 0x48502E also marks the native ambient ownership bit.
         if (entered) actor = actor with { Base = actor.Base with { Flags = actor.Base.Flags | 0x80000000u } };
@@ -405,20 +361,13 @@ public sealed partial class WorldScriptCreatureWorld : IWorldScriptCreatureWorld
             EquipmentFactory.Items, _runtime.Difficulty, _runtime.Owner, context.Multiplayer, runtime.RequirePlayerCount());
         Factory.Update(actor); pending.Actor = actor; pending.Stage = "results initialized";
         _log($"Startup NPC equipped calculation complete: ref {actor.Base.ObjectReference}, result valid {actor.Component.ResultValid}; placed serialization pending.");
-        pending.CreatureState = WorldCreatureInitialSerialization.Write(actor, blueprint.Visuals, EquipmentFactory.Items, _assets.Objects.GetItem);
+        var creatureState = WorldCreatureInitialSerialization.Write(actor, blueprint.Visuals, EquipmentFactory.Items, _assets.Objects.GetItem);
+        pending.CreatureState = creatureState;
         // 0x449D71 clears the original pending bit while writing the base block.
         actor = actor with { Base = actor.Base with { Flags = actor.Base.Flags & ~0x10000u } };
         Factory.Update(actor); pending.Actor = actor; pending.Stage = "creature serialized";
-        _log($"Startup NPC serialization complete: ref {actor.Base.ObjectReference}, {pending.CreatureState.ToPayload().Length} bytes; equipment streams/publication pending.");
-        var publications = WorldCreatureInitialPublication.Prepare(actor, pending.CreatureState, EquipmentFactory.Items, _assets.Objects.GetItem).ToList();
-        if (dialogPublication is not null) publications.Insert(0, dialogPublication);
-        if (liveRegion && context.Multiplayer && (actor.ScriptGroup & 0xFFFF) != 0)
-            publications.Insert(0, GoldScriptGroupCodec.CreateInsert(_runtime.Owner, actor.ScriptGroup, actor.Base.ObjectReference));
-        if (liveRegion && context.Multiplayer && !string.IsNullOrEmpty(creation.CallbackName))
-        {
-            var callback = context.ObjectCallbacks.Records.Last(row => row.ObjectReference == actor.Base.ObjectReference);
-            publications.Add(GoldDeathScriptCodec.Create(_runtime.Owner, GoldDeathScriptRegistration.FromPayload(callback.ToPayload())));
-        }
+        _log($"Startup NPC serialization complete: ref {actor.Base.ObjectReference}, {creatureState.ToPayload().Length} bytes; equipment streams/publication pending.");
+        var publications = PrepareScriptPublications(context, actor, creatureState, dialogPublication, liveRegion, creation);
         foreach (var reference in actor.EquipmentReferences.Take(18).Where(value => value != 0))
         {
             var physical = EquipmentFactory.Items[reference].Physical;
@@ -429,20 +378,22 @@ public sealed partial class WorldScriptCreatureWorld : IWorldScriptCreatureWorld
         _log($"{(entered ? "Entered" : "Startup")} NPC preparation complete: ref {actor.Base.ObjectReference}, {publications.Count} ordered messages queued.");
     }
 
-    private void RequireEquipment(WorldScriptCreatureBlueprint blueprint, ItemsPakEntry descriptor, bool allowParticipantFallback = false)
+    private List<GoldMessage> PrepareScriptPublications(WorldScriptExecutionContext context, WorldCreatureInitialActor actor,
+        GoldCreatureState creatureState, GoldMessage? dialogPublication, bool liveRegion,
+        SacredScriptCreateCreature creation)
     {
-        if (descriptor.ModelDesc.Category is not (SacredItemCategory.Weapon or SacredItemCategory.Shield) ||
-            !_assets.Objects.Equipment.ContainsKey(descriptor.ItemIndex))
-            throw new InvalidDataException("CreateNPC requires its equipment category constructor and resolved original shared definition.");
-        if (RequiresRangedFallback(blueprint, descriptor) && (!allowParticipantFallback ||
-            _assets.Motions is null || _assets.Equipment is not { EquipmentClassFitRules: not null, SelectionPreferences: not null } ||
-            _runtime.ActiveHeroEquipmentFit?.Invoke() is null))
-            throw new InvalidDataException("CreateNPC ranged weapon fallback requires original model motions, selection rules and current hero equipment-fit values.");
-    }
+        var publications = WorldCreatureInitialPublication.Prepare(actor, creatureState, EquipmentFactory.Items, _assets.Objects.GetItem).ToList();
+        if (dialogPublication is not null) publications.Insert(0, dialogPublication);
+        if (liveRegion && context.Multiplayer && (actor.ScriptGroup & 0xFFFF) != 0)
+            publications.Insert(0, GoldScriptGroupCodec.CreateInsert(_runtime.Owner, actor.ScriptGroup, actor.Base.ObjectReference));
+        if (liveRegion && context.Multiplayer && !string.IsNullOrEmpty(creation.CallbackName))
+        {
+            var callback = context.ObjectCallbacks.Records.Last(row => row.ObjectReference == actor.Base.ObjectReference);
+            publications.Add(GoldDeathScriptCodec.Create(_runtime.Owner, GoldDeathScriptRegistration.FromPayload(callback.ToPayload())));
+        }
 
-    private bool RequiresRangedFallback(WorldScriptCreatureBlueprint blueprint, ItemsPakEntry descriptor) =>
-        !WorldCreatureRangedEquipment.CanRetain(_assets.Objects.Equipment[descriptor.ItemIndex].UsageIdentifier,
-            motion => _assets.Motions?.HasMotion(blueprint.Visuals.ModelName, motion) ?? false);
+        return publications;
+    }
 
     internal uint? FindObject(uint resource, WorldScriptExecutionContext context)
     {

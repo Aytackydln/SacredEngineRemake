@@ -13,7 +13,7 @@ internal static class PlayerCombatArtRules
 {
     public static uint CreatureType(AssetManager assets, PlayerCombatContext context)
     {
-        var template = assets.GetItem(context.Asset.ItemId) is { } item ? assets.CreatureTemplates?.ResolveTemplate(item) : null;
+        var template = assets.Catalog.GetItem(context.Asset.ItemId) is { } item ? assets.CreatureTemplates?.ResolveTemplate(item) : null;
         return template?.ItemType ?? context.Actor.Progression.Template?.ItemType ?? 0;
     }
 
@@ -40,7 +40,7 @@ internal static class PlayerCombatArtRules
             selected = GameplayVampiressArtMotion.Select(code, flags, false);
         else if (GameplayDaemonTargetedArt.Handles(type, code))
             selected = GameplayDaemonTargetedArt.Select(type, code, false, selfTarget &&
-                assets.GetItem(context.Asset.ItemId) is { } target &&
+                assets.Catalog.GetItem(context.Asset.ItemId) is { } target &&
                 GameplayDaemonTargetedArt.IsTargetCategory((byte)target.ModelDesc.Category));
         else if (type is 6 or 7 && (flags & 0x2000) != 0 && code is 1073 or 1074 or 1075 && stance is not (7 or 12))
             selected = GameplayVampiressArtMotion.Select(code, flags, false);

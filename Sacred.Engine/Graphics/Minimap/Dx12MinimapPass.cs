@@ -25,7 +25,7 @@ internal sealed class Dx12MinimapPass : IDisposable
     private readonly Dx12TextureUploader _uploader;
     private readonly ID3D12DescriptorHeap _srvHeap;
     private readonly int _descriptorSize;
-    private readonly AssetManager _assets;
+    private readonly EngineTextureAssets _assets;
     private readonly Func<SectorCoord, string?> _resolveTextureName;
     private readonly MinimapLabelRasterizer _labelRasterizer;
     private readonly Dictionary<SectorCoord, Task<TextureAsset?>> _textureLoads = [];
@@ -47,7 +47,7 @@ internal sealed class Dx12MinimapPass : IDisposable
         int descriptorSize,
         int firstSrvSlot,
         int frameCount,
-        AssetManager assets,
+        EngineTextureAssets assets,
         Func<SectorCoord, string?> resolveTextureName,
         string gameDirectory)
     {

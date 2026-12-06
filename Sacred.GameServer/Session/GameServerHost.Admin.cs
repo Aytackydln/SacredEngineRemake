@@ -20,97 +20,27 @@ public sealed partial class GameServerHost : IServerAdmin
 {
     CancellationToken IServerAdmin.StopRequested => _stopCts.Token;
 
-    private const int SnapshotIntervalMs = 250, ChatRingSize = 512, ChatTextChars = 128, ChatNameChars = 32, AdminQueueLimit = 256;
-
-    private sealed class ChatSlot
-    {
-        public long Id, TimeMs;
-        public ChatKind Kind;
-        public int From, To;
-        public int NameLength, TextLength;
-        public readonly char[] Name = new char[ChatNameChars];
-        public readonly char[] Text = new char[ChatTextChars];
-    }
-
-    private struct PlayerSnapshot
-    {
-        public bool Present;
-        public byte Slot;
-        public string Name, Address, Transport;
-        public bool IsHost, InGame, Ready, PasswordAccepted;
-        public uint LatencyMs;
-        public long JoinedMs;
-    }
+    private const int SnapshotIntervalMs = 250, AdminQueueLimit = 256;
 
     private readonly object _adminGate = new();
-    private readonly ChatSlot[] _chat = CreateRing();
-    private long _chatHead;
-    private readonly PlayerSnapshot[] _playerSnapshot = new PlayerSnapshot[MaxSlots + 1];
-    private readonly (PlayerSession? Owner, string Address, long JoinedMs)[] _addressCache = new (PlayerSession?, string, long)[MaxSlots + 1];
-    private ServerOverview _overview = new("", 0, 0, 0, 0, 0, 0, false, false, false, false, 0, 0, 0, false, false, null, "remake");
+    private readonly GameServerAdminSnapshot _adminSnapshot;
+    private readonly GameServerAdminChat _adminChat;
     private long _nextSnapshotMs;
     private readonly ConcurrentQueue<AdminCommand> _adminCommands = new();
     private int _adminQueued;
     private readonly Dictionary<IPAddress, (string Reason, long CreatedMs)> _bans = new();
     private int _udpPort;
 
-    private static ChatSlot[] CreateRing()
-    {
-        var ring = new ChatSlot[ChatRingSize];
-        for (var i = 0; i < ring.Length; i++) ring[i] = new ChatSlot();
-        return ring;
-    }
-
     /// <summary>The UDP (Sacred Bild) port to show in the overview; set by the program after the listener is up.</summary>
     public void SetAdminUdpPort(int port) => _udpPort = port;
 
     // ---- recording (game loop thread) ---------------------------------------------------------------------------------
 
-    /// <summary>Records a chat line from a UTF-16LE payload (the chat text of a 0x003/0x005 message) without allocating.</summary>
-    private void RecordChat(ChatKind kind, PlayerSession? from, int to, ReadOnlySpan<byte> utf16Text)
-    {
-        lock (_adminGate)
-        {
-            var slot = NextChatSlot(kind, from?.Slot ?? 0, to);
-            var count = 0;
-            for (var i = 0; i + 1 < utf16Text.Length && count < ChatTextChars; i += 2)
-            {
-                var c = BinaryPrimitives.ReadUInt16LittleEndian(utf16Text[i..]);
-                if (c == 0) break;
-                slot.Text[count++] = char.IsControl((char)c) ? ' ' : (char)c;
-            }
-            slot.TextLength = count;
-            SetChatName(slot, from);
-        }
-    }
+    private void RecordChat(ChatKind kind, PlayerSession? from, int to, ReadOnlySpan<byte> utf16Text) =>
+        _adminChat.Record(kind, from?.Slot ?? 0, from?.Name ?? "", to, utf16Text);
 
-    /// <summary>Records a line whose text already is a string (server messages, system events); these paths are not per packet.</summary>
-    private void RecordChat(ChatKind kind, PlayerSession? from, int to, string text)
-    {
-        lock (_adminGate)
-        {
-            var slot = NextChatSlot(kind, from?.Slot ?? 0, to);
-            slot.TextLength = Math.Min(text.Length, ChatTextChars);
-            text.CopyTo(0, slot.Text, 0, slot.TextLength);
-            SetChatName(slot, from);
-        }
-    }
-
-    private ChatSlot NextChatSlot(ChatKind kind, int from, int to)
-    {
-        var id = _chatHead + 1;
-        var slot = _chat[(int)((id - 1) % ChatRingSize)];
-        slot.Id = id; slot.TimeMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(); slot.Kind = kind; slot.From = from; slot.To = to;
-        Volatile.Write(ref _chatHead, id);
-        return slot;
-    }
-
-    private static void SetChatName(ChatSlot slot, PlayerSession? from)
-    {
-        var name = from?.Name ?? "";
-        slot.NameLength = Math.Min(name.Length, ChatNameChars);
-        name.CopyTo(0, slot.Name, 0, slot.NameLength);
-    }
+    private void RecordChat(ChatKind kind, PlayerSession? from, int to, string text) =>
+        _adminChat.Record(kind, from?.Slot ?? 0, from?.Name ?? "", to, text);
 
     // ---- loop hook ------------------------------------------------------------------------------------------------------
 
@@ -129,57 +59,26 @@ public sealed partial class GameServerHost : IServerAdmin
         // A command changes what the page shows: refresh the snapshot in this very tick instead of up to 250 ms later.
         if (now < _nextSnapshotMs && !ranCommand) return;
         _nextSnapshotMs = now + SnapshotIntervalMs;
-        lock (_adminGate)
-        {
-            for (var slot = 1; slot <= MaxSlots; slot++)
-            {
-                ref var entry = ref _playerSnapshot[slot];
-                if (_slots[slot] is not { } p || p.State < SessionState.SlotAssigned) { entry.Present = false; continue; }
-                ref var cache = ref _addressCache[slot];
-                if (!ReferenceEquals(cache.Owner, p)) cache = (p, p.Connection.RemoteEndPoint?.Address is { } remote ? Normalize(remote).ToString() : "?", now);
-                entry = new PlayerSnapshot
-                {
-                    Present = true, Slot = (byte)slot, Name = p.Name, Address = cache.Address, Transport = p.Connection.Transport,
-                    IsHost = p.IsHost, InGame = p.InGame, Ready = p.Ready, PasswordAccepted = p.PasswordAccepted, LatencyMs = p.LatencyMs, JoinedMs = cache.JoinedMs,
-                };
-            }
-            _overview = new ServerOverview(
-                _config.ServerName, Tick, now / 1000.0, TcpPort, _udpPort, PlayerCount, _maxPlayers, _locked, _paused, _config.Password is not null,
-                _hostWorldAvailable, _gameFlags, (int)_config.Mode, _config.Level, _config.LobbyHost is not null, Lobby?.IsOnline == true, _config.LobbyHost, "remake");
-        }
+        PublishAdminSnapshot(now);
+    }
+
+    private void PublishAdminSnapshot(long now)
+    {
+        var overview = new ServerOverview(
+            _config.ServerName, Tick, now / 1000.0, TcpPort, _udpPort, PlayerCount, _maxPlayers, _locked, _paused, _config.Password is not null,
+            _hostWorldAvailable, _gameFlags, (int)_config.Mode, _config.Level, _config.LobbyHost is not null, Lobby?.IsOnline == true, _config.LobbyHost, "remake");
+        _adminSnapshot.Publish(_slots, now, overview);
     }
 
     // ---- IServerAdmin (any thread) ----------------------------------------------------------------------------------------
 
-    public ServerOverview Overview() { lock (_adminGate) return _overview; }
+    public ServerOverview Overview() => _adminSnapshot.Overview();
 
-    public IReadOnlyList<PlayerInfo> Players()
-    {
-        var now = _clock.ElapsedMilliseconds;
-        var list = new List<PlayerInfo>(MaxSlots);
-        lock (_adminGate)
-            foreach (var p in _playerSnapshot)
-                if (p.Present)
-                    list.Add(new PlayerInfo(p.Slot, p.Name, p.Address, p.Transport, p.IsHost, p.InGame, p.Ready, p.PasswordAccepted, p.LatencyMs, (now - p.JoinedMs) / 1000.0));
-        return list;
-    }
+    public IReadOnlyList<PlayerInfo> Players() => _adminSnapshot.Players(_clock.ElapsedMilliseconds);
 
-    public long ChatHead => Volatile.Read(ref _chatHead);
+    public long ChatHead => _adminChat.Head;
 
-    public IReadOnlyList<ChatEntry> ChatSince(long afterId, int max)
-    {
-        var list = new List<ChatEntry>();
-        lock (_adminGate)
-        {
-            var head = _chatHead;
-            for (var id = Math.Max(afterId + 1, head - ChatRingSize + 1); id <= head && list.Count < max; id++)
-            {
-                var slot = _chat[(int)((id - 1) % ChatRingSize)];
-                list.Add(new ChatEntry(slot.Id, slot.TimeMs, slot.Kind, slot.From, new string(slot.Name, 0, slot.NameLength), slot.To, new string(slot.Text, 0, slot.TextLength)));
-            }
-        }
-        return list;
-    }
+    public IReadOnlyList<ChatEntry> ChatSince(long afterId, int max) => _adminChat.Since(afterId, max);
 
     public IReadOnlyList<BanEntry> Bans()
     {

@@ -1,7 +1,4 @@
-using Sacred.Assets.Executable;
-using Sacred.Core.Runtime;
 using Sacred.Core.World;
-using Sacred.Core.World.Sector;
 using Sacred.GameplayHost.Scripting;
 using Sacred.Network.Connection;
 using Sacred.Network.Protocol;
@@ -12,9 +9,7 @@ namespace Sacred.GameplayHost.Networking;
 /// preview validates factory placement/reservations without advancing live RNG.</summary>
 public sealed class WorldHostAmbientPopulation
 {
-    private readonly SacredAmbientPopulationDefinitions _definitions;
-    private readonly SacredSectorIndex _index;
-    private readonly SacredSectorGrid _grid;
+    private readonly WorldAmbientPopulationScan _scan;
     private readonly WorldHostAmbientCreatureFactory _factory;
     private int _requestedAtIssued = -1;
     public bool IsCompleted { get; private set; }
@@ -26,9 +21,7 @@ public sealed class WorldHostAmbientPopulation
     internal WorldHostAmbientPopulation(WorldScriptExecutionContext context,
         WorldScriptCreatureWorld world, WorldHostStartupState startup)
     {
-        _definitions = startup.AmbientPopulation.Value;
-        _index = startup.SectorIndex;
-        _grid = startup.SectorGrid;
+        _scan = new(startup.AmbientPopulation.Value, startup.SectorIndex, startup.SectorGrid);
         _factory = world.AmbientFactory(context);
     }
 
@@ -41,13 +34,10 @@ public sealed class WorldHostAmbientPopulation
         var terrain = world.Terrain ?? throw new InvalidOperationException("Ambient scan requires the actual shared terrain.");
         if (context.CurrentSector is not null || context.IsExecutingStartup || context.IsInvalidated || !context.PostStartup.IsCompleted)
             throw new InvalidOperationException("Ambient scan needs valid completed campaign work outside a running callback.");
-        var preview = new SacredRandomSequence(world.Random.State); var planned = 0;
-        Scan(preview, (type, x, y) =>
+        var (planned, expectedRandomState) = _scan.Preview(environment, world.Random, Tile, (type, x, y) =>
         {
-            token.ThrowIfCancellationRequested(); _ = _factory.Validate(type, x, y); planned++;
-            // The compared factory consumes two constructor draws, followed by
-            // the native EnterSector orientation's two draws.
-            for (var index = 0; index < 4; index++) _ = preview.Next();
+            token.ThrowIfCancellationRequested();
+            _ = _factory.Validate(type, x, y);
         });
         Planned = planned;
         if (session.References.Available < planned)
@@ -62,8 +52,9 @@ public sealed class WorldHostAmbientPopulation
         context.CurrentSector = environment; context.IsEnteringSector = true;
         try
         {
-            Scan(world.Random, _factory.Create);
-            if (world.Random.State != preview.State || Created != planned) throw new InvalidOperationException("Ambient generation diverged from its validated reservation/RNG plan.");
+            _scan.Execute(environment, world.Random, Tile, _factory.Create);
+            if (world.Random.State != expectedRandomState || Created != planned)
+                throw new InvalidOperationException("Ambient generation diverged from its validated reservation/RNG plan.");
             await session.SendCallbackPublicationsAsync(Publications, 0, token).ConfigureAwait(false);
             IsCompleted = true;
             return true;
@@ -71,25 +62,11 @@ public sealed class WorldHostAmbientPopulation
         catch { context.IsInvalidated = true; connection.Stop(); throw; }
         finally { context.CurrentSector = null; context.IsEnteringSector = false; }
 
-        void Scan(SacredRandomSequence random, Action<uint, int, int> create)
-        {
-            var value = environment.Value;
-            new WorldAmbientPopulationGenerator(_definitions, random, Tile, Fog, create)
-                .Execute(environment.Coordinate, value.Region, value.LiquidStyleA, value.LiquidStyleB);
-        }
         SacredAmbientTile? Tile(int x, int y)
         {
             token.ThrowIfCancellationRequested();
             return terrain.Tiles.GetTile(x, y) is { } tile ? new(tile.Properties,
                 new(tile.VisualElevationLeft, tile.VisualElevationTop, tile.VisualElevationRight, tile.VisualElevationBottom)) : null;
-        }
-        bool Fog(int x, int y)
-        {
-            if (!_index.TryGetSector(_grid.GetSector(x, y), out var source)) return false;
-            var value = source.Environment;
-            for (var index = 0; index < 4; index++)
-                if (((byte)value.WeatherValid & 1 << index) != 0 && value.Weather[index].Type == SectorWeatherKind.GroundFog) return true;
-            return false;
         }
     }
 }

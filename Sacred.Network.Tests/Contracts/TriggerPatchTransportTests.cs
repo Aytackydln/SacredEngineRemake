@@ -3,9 +3,11 @@ using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
+using Sacred.Core.GameBin.Scripts;
 using Sacred.Core.World;
 using Sacred.Core.World.Pathing;
 using Sacred.Core.World.Sector;
+using Sacred.GameplayHost.Scripting;
 using Sacred.Network.Gameplay;
 using Sacred.Network.Protocol;
 using Sacred.Network.Tests.Infrastructure;
@@ -17,6 +19,24 @@ namespace Sacred.Network.Tests.Contracts;
 public sealed class TriggerPatchTransportTests
 {
     private const BindingFlags Hidden = BindingFlags.Instance | BindingFlags.NonPublic;
+
+    [TestMethod]
+    public void ScriptPositionDuplicatePreservesTheNewMappingAndEndsThePatch()
+    {
+        var state = new WorldScriptTriggerPatches(MovementTriggerInsertionChecks.Index().CreateGrid());
+        var first = new SacredScriptPosition(10, 11, 0);
+        var narrowedDuplicate = first with { Z = 256 };
+        var later = new SacredScriptPosition(12, 11, 2);
+        var marked = new List<SacredScriptPosition>();
+
+        state.Apply(new("TrgTest", [first, narrowedDuplicate, later], 0), _ => 500, marked.Add);
+
+        CollectionAssert.AreEqual(new[] { first }, marked.ToArray());
+        Assert.AreEqual(((ushort)1, first), state.Positions.Single());
+        CollectionAssert.AreEquivalent(new uint[] { 2621616, 2621872 }, state.Mappings.Keys.ToArray());
+        Assert.IsTrue(state.Mappings.Values.All(reference => reference == 500));
+    }
+
     [TestMethod]
     public async Task TcpMappingAndPositionDuplicatesEndTheWholeBatchInNativeOrder()
     {

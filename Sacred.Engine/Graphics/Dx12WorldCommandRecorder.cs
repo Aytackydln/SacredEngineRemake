@@ -28,21 +28,17 @@ internal sealed class Dx12WorldCommandRecorder
     public Dx12WeatherPass? Weather { get; set; }
     private const float MinimumHighlightNits = 1000.0f;
     private readonly ID3D12GraphicsCommandList _commandList;
-    private readonly GpuDescriptorHandle _srvHeapStart;
-    private readonly int _srvDescriptorSize;
-    private readonly Dx12SectorTextureCache _sectorTextures;
-    private readonly Dx12TerrainDebugPass _terrainDebug;
+    private readonly Dx12TerrainCommandPass _terrain;
     private readonly Dx12SpritePass _sprites;
     private readonly Dx12SurfaceLightMapPass _surfaceLights;
-    private readonly Dx12ShadowMap _shadowMap;
+    private readonly Dx12WorldShadowPass _shadows;
     private readonly Dx12PlayerOcclusionMapPass _playerOcclusionMap;
     private readonly Dx12LightHaloPass _lightHalos;
-    private readonly List<TerrainWorldLight> _frameWorldLights = new(65);
+    private readonly Dx12FrameWorldLights _frameWorldLights = new();
     private readonly Dx12ModelPass _models;
     private readonly Dx12WorldPainterPass _worldPainter;
     private readonly Dx12DebugOverlay _debugOverlay;
     private readonly Dx12MinimapPass _minimap;
-    private readonly WorldQuadShaderConstantsUpdater _worldQuadConstants = new();
 
     public Dx12WorldCommandRecorder(
         ID3D12GraphicsCommandList commandList,
@@ -60,13 +56,11 @@ internal sealed class Dx12WorldCommandRecorder
         Dx12MinimapPass minimap)
     {
         _commandList = commandList;
-        _srvHeapStart = srvHeap.GetGPUDescriptorHandleForHeapStart();
-        _srvDescriptorSize = srvDescriptorSize;
-        _sectorTextures = sectorTextures;
-        _terrainDebug = terrainDebug;
         _sprites = sprites;
         _surfaceLights = surfaceLights;
-        _shadowMap = shadowMap;
+        _shadows = new(commandList, shadowMap, sprites, models);
+        _terrain = new(commandList, srvHeap.GetGPUDescriptorHandleForHeapStart(), srvDescriptorSize,
+            sectorTextures, terrainDebug, sprites, surfaceLights);
         _playerOcclusionMap = playerOcclusionMap;
         _lightHalos = lightHalos;
         _models = models;
@@ -75,7 +69,7 @@ internal sealed class Dx12WorldCommandRecorder
         _minimap = minimap;
     }
 
-    public unsafe void Record(
+    public void Record(
         SacredCamera camera,
         IReadOnlyList<TerrainSectorComposition> sectorImages,
         IReadOnlyList<TerrainLiquidSprite> liquidSprites,
@@ -123,7 +117,7 @@ internal sealed class Dx12WorldCommandRecorder
             worldSpriteRevision);
         FrameProfiler.End(FrameStage.SpriteInstances, stageStart);
         stageStart = FrameProfiler.Begin();
-        var frameWorldLights = PrepareFrameWorldLights(worldLights, camera, scene.Lighting);
+        var frameWorldLights = _frameWorldLights.Prepare(worldLights, camera, scene.Lighting);
         var lightHaloInstanceCount = _lightHalos.PrepareInstances(
             camera,
             frameWorldLights,
@@ -164,72 +158,9 @@ internal sealed class Dx12WorldCommandRecorder
             renderWidth,
             renderHeight);
 
-        var constants = stackalloc float[WorldQuadShaderLayout.RootConstantsCount];
         stageStart = FrameProfiler.Begin();
-        foreach (var image in sectorImages)
-        {
-            if (!_sectorTextures.TryGet(image.Coord, out var texture))
-                continue;
-
-            var drawPosition = screenTransform.ToScreen(image.IsoX, image.IsoY);
-            var drawWidth = screenTransform.Scale(image.Width);
-            var drawHeight = screenTransform.Scale(image.Height);
-            RecordTerrainLayer(
-                texture.BaseSrvSlot,
-                drawPosition.X,
-                drawPosition.Y,
-                drawWidth,
-                drawHeight,
-                scene.Lighting.WorldSurfaceAmbientColour,
-                false,
-                constants,
-                rootSignature,
-                terrainPipeline,
-                liquidCoverPipeline,
-                displayProfile.SceneWhiteScale,
-                renderWidth,
-                renderHeight);
-
-            if (_sprites.TryGetLiquidRange(image.Coord, out var liquidRange))
-            {
-                _sprites.RecordLiquid(
-                    liquidRange,
-                    scene.Lighting.WorldSurfaceAmbientColour,
-                    displayProfile.SceneWhiteScale,
-                    frame,
-                    renderWidth,
-                    renderHeight);
-            }
-
-            if (texture.HasLiquidCover)
-            {
-                RecordTerrainLayer(
-                    texture.LiquidCoverSrvSlot,
-                    drawPosition.X,
-                    drawPosition.Y,
-                    drawWidth,
-                    drawHeight,
-                    scene.Lighting.WorldSurfaceAmbientColour,
-                    true,
-                    constants,
-                    rootSignature,
-                    terrainPipeline,
-                    liquidCoverPipeline,
-                    displayProfile.SceneWhiteScale,
-                    renderWidth,
-                    renderHeight);
-            }
-
-            if (scene.Debug.BlockedAreasVisible && image.HasBlockedAreaDebugData)
-            {
-                _terrainDebug.Record(_commandList, image, image.BlockedAreaDebugTiles,
-                    image.BlockedAreaDebugOffsetX, image.BlockedAreaDebugOffsetY,
-                    screenTransform, frame, sceneColor.Description.Format,
-                    displayProfile.SceneWhiteScale, renderWidth, renderHeight);
-                _commandList.SetDescriptorHeaps(1, shaderVisibleDescriptorHeaps);
-            }
-        }
-
+        _terrain.Record(sectorImages, scene, frame, sceneColor, shaderVisibleDescriptorHeaps, rootSignature,
+            terrainPipeline, liquidCoverPipeline, displayProfile, renderWidth, screenTransform, renderHeight);
         FrameProfiler.End(FrameStage.RecordTerrain, stageStart);
 
         // Native Floor sprites precede the Shadows queue; Floor2 and Objects follow it.
@@ -240,49 +171,15 @@ internal sealed class Dx12WorldCommandRecorder
         FrameProfiler.End(FrameStage.RecordFloor, stageStart);
 
         stageStart = FrameProfiler.Begin();
-        _shadowMap.Begin(renderWidth, renderHeight);
-        _sprites.RecordStaticShadows(
-            spriteBatch,
-            camera,
-            scene.Lighting,
-            frame,
-            renderWidth,
-            renderHeight);
-        _models.RecordShadows(camera, scene.Models, scene.Lighting, frame.Index);
-        _shadowMap.End();
-        _commandList.OMSetRenderTargets(renderTarget, null);
-        RecordShadowOverlay(
-            rootSignature,
-            shadowOverlayPipeline,
-            constants,
-            renderWidth,
-            renderHeight);
+        _shadows.Record(spriteBatch, camera, scene, frame, renderTarget, rootSignature, shadowOverlayPipeline,
+            renderWidth, renderHeight);
         FrameProfiler.End(FrameStage.RecordShadows, stageStart);
         _commandList.OMSetRenderTargets(renderTarget, depthStencil);
         _commandList.ClearDepthStencilView(depthStencil, ClearFlags.Depth, 1.0f, 0, 0, []);
         // Sprites and models share the native tile traversal below. Ordinary
         // scenery paints in that order without changing the model depth buffer.
-        if (scene.Debug.StairsMapVisible)
-        {
-            _commandList.OMSetRenderTargets(renderTarget, null);
-            _terrainDebug.RecordSectors(_commandList, sectorImages, _sectorTextures, TerrainDebugLayer.Stairs,
-                screenTransform, frame, sceneColor.Description.Format,
-                displayProfile.SceneWhiteScale, renderWidth, renderHeight);
-            _commandList.SetDescriptorHeaps(1, shaderVisibleDescriptorHeaps);
-            _commandList.OMSetRenderTargets(renderTarget, depthStencil);
-            _commandList.ClearDepthStencilView(depthStencil, ClearFlags.Depth, 1.0f, 0, 0, []);
-        }
-
-        if (scene.Debug.TerrainTopologyVisible)
-        {
-            _commandList.OMSetRenderTargets(renderTarget, null);
-            _terrainDebug.RecordSectors(_commandList, sectorImages, _sectorTextures, TerrainDebugLayer.Topology,
-                screenTransform, frame, sceneColor.Description.Format,
-                displayProfile.SceneWhiteScale, renderWidth, renderHeight);
-            _commandList.SetDescriptorHeaps(1, shaderVisibleDescriptorHeaps);
-            _commandList.OMSetRenderTargets(renderTarget, depthStencil);
-            _commandList.ClearDepthStencilView(depthStencil, ClearFlags.Depth, 1.0f, 0, 0, []);
-        }
+        _terrain.RecordDepthDiagnostics(sectorImages, scene, screenTransform, frame, sceneColor, displayProfile,
+            renderTarget, depthStencil, shaderVisibleDescriptorHeaps, renderWidth, renderHeight);
 
         stageStart = FrameProfiler.Begin();
         _worldPainter.Record(spriteBatch, camera, scene, displayProfile, frame, renderWidth, renderHeight);
@@ -345,57 +242,6 @@ internal sealed class Dx12WorldCommandRecorder
             finalColorState);
     }
 
-    private unsafe void RecordShadowOverlay(
-        ID3D12RootSignature rootSignature,
-        ID3D12PipelineState pipeline,
-        float* constants,
-        int renderWidth,
-        int renderHeight)
-    {
-        _worldQuadConstants.Write(
-            constants,
-            new WorldQuadShaderConstants(
-                new Vector4(0.0f, 0.0f, renderWidth, renderHeight),
-                new Vector2(renderWidth, renderHeight),
-                Vector3.One,
-                false,
-                0.0f));
-        _commandList.SetGraphicsRootSignature(rootSignature);
-        _commandList.SetPipelineState(pipeline);
-        _commandList.IASetPrimitiveTopology(PrimitiveTopology.TriangleList);
-        _commandList.SetGraphicsRoot32BitConstants(
-            WorldQuadShaderLayout.RootConstantsRootParameter,
-            WorldQuadShaderLayout.RootConstantsCount,
-            constants,
-            0);
-        _commandList.SetGraphicsRootDescriptorTable(
-            WorldQuadShaderLayout.TextureRootParameter,
-            _shadowMap.ShaderResourceHandle);
-        _commandList.DrawInstanced(6, 1, 0, 0);
-    }
-
-    private IReadOnlyList<TerrainWorldLight> PrepareFrameWorldLights(
-        IReadOnlyList<TerrainWorldLight> worldLights,
-        SacredCamera camera,
-        SceneLighting lighting)
-    {
-        _frameWorldLights.Clear();
-        _frameWorldLights.AddRange(worldLights);
-        if (lighting.PlayerLightDiameter <= 0.0f || lighting.PlayerLightOpacity <= 0.0f)
-            return _frameWorldLights;
-
-        var radius = lighting.PlayerLightDiameter * 0.5f;
-        var playerIsoPosition = IsometricProjection.WorldToIso(camera.WorldCenter) +
-            IsometricProjection.TileAnchorOffset + TerrainElevationProjection.ScreenOffset(camera.SurfaceHeight, 0, 1);
-        _frameWorldLights.Add(new TerrainWorldLight(
-            playerIsoPosition.X - radius,
-            playerIsoPosition.Y - radius,
-            lighting.PlayerLightDiameter,
-            lighting.PlayerLightColour,
-            lighting.PlayerLightOpacity,
-            WorldLightShape.SurfaceIllumination));
-        return _frameWorldLights;
-    }
 
     public void RecordUi(
         SceneState scene,
@@ -421,44 +267,4 @@ internal sealed class Dx12WorldCommandRecorder
                 displayProfile.UiWhiteScale);
     }
 
-    private unsafe void RecordTerrainLayer(
-        int srvSlot,
-        float drawX,
-        float drawY,
-        float drawWidth,
-        float drawHeight,
-        Vector3 ambientColour,
-        bool premultipliedAlpha,
-        float* constants,
-        ID3D12RootSignature rootSignature,
-        ID3D12PipelineState terrainPipeline,
-        ID3D12PipelineState liquidCoverPipeline,
-        float paperWhiteNits,
-        int renderWidth,
-        int renderHeight)
-    {
-        _commandList.SetGraphicsRootSignature(rootSignature);
-        _commandList.SetPipelineState(premultipliedAlpha ? liquidCoverPipeline : terrainPipeline);
-        _commandList.IASetPrimitiveTopology(PrimitiveTopology.TriangleList);
-        _worldQuadConstants.Write(
-            constants,
-            new WorldQuadShaderConstants(
-                new Vector4(drawX, drawY, drawWidth, drawHeight),
-                new Vector2(renderWidth, renderHeight),
-                ambientColour,
-                premultipliedAlpha,
-                paperWhiteNits));
-        _commandList.SetGraphicsRoot32BitConstants(
-            WorldQuadShaderLayout.RootConstantsRootParameter,
-            WorldQuadShaderLayout.RootConstantsCount,
-            constants,
-            0);
-        _commandList.SetGraphicsRootDescriptorTable(
-            WorldQuadShaderLayout.TextureRootParameter,
-            _srvHeapStart + srvSlot * _srvDescriptorSize);
-        _commandList.SetGraphicsRootDescriptorTable(
-            WorldQuadShaderLayout.SurfaceLightMapRootParameter,
-            _surfaceLights.ShaderResourceHandle);
-        _commandList.DrawInstanced(6, 1, 0, 0);
-    }
 }

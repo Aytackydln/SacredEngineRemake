@@ -16,7 +16,7 @@ internal sealed class Dx12WeatherPass : IDisposable
 {
     private readonly ID3D12Device _device;
     private readonly Dx12WeatherTextures _textures;
-    public Dx12WeatherPass(Dx12DeviceContext graphics, AssetManager assets, Dx12TextureUploader uploader)
+    public Dx12WeatherPass(Dx12DeviceContext graphics, EngineTextureAssets assets, Dx12TextureUploader uploader)
     {
         _device = graphics.Device;
         _textures = new(assets, graphics, uploader);

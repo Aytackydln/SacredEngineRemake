@@ -42,25 +42,4 @@ public sealed partial class WorldHostInitializationSession
     }
 
     internal void ObserveCompletedSectorWork(GoldSectorWork work) => SectorWorkCompleted?.Invoke(work);
-
-    private async IAsyncEnumerable<GoldConnectionEvent> ReadHostEventsAsync()
-    {
-        if (_consumedHostMessages is { } consumed) yield return consumed;
-        await foreach (var entry in _connection.Events.ReadAllAsync(_stop.Token).ConfigureAwait(false))
-            yield return entry;
-    }
-
-    private void ApplyHostMessages(IReadOnlyList<GoldMessage> messages)
-    {
-        GoldGameDispatcher.Dispatch(messages, message =>
-        {
-            WorldSession.Apply(message);
-            if (message is GoldAdmissionEvent) _admissionObserved = true;
-            if (message is GoldReferenceBatchEvent batch)
-            {
-                References.Apply(batch.Batch);
-                _log($"Host initialization: received {batch.Batch.Count} object IDs; issued {References.Issued}, available {References.Available}.");
-            }
-        });
-    }
 }

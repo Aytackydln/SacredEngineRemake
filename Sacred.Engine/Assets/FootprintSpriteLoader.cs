@@ -8,7 +8,7 @@ using Sacred.Core.World;
 namespace Sacred.Engine.Assets;
 
 /// <summary>Loads only native footprint names, retaining one atlas per surface kind.</summary>
-internal sealed class FootprintSpriteLoader(AssetManager assets)
+internal sealed class FootprintSpriteLoader(EngineTextureAssets assets)
 {
     private readonly Dictionary<TerrainFootprintKind, Task<StaticSpriteAsset?>> _loads = [];
 

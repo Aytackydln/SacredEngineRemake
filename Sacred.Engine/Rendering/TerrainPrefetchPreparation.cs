@@ -9,7 +9,7 @@ namespace Sacred.Engine.Rendering;
 /// <summary>Resolves the predicted view's baked-sprite exclusions away from the render thread.</summary>
 internal sealed class TerrainPrefetchPreparation(AssetManager assets) : IDisposable
 {
-    private readonly TerrainStaticSpriteBuilder _sprites = new(assets);
+    private readonly TerrainStaticSpriteBuilder _sprites = new(assets.Catalog, assets.WorldSprites);
     private Task<PrefetchResult>? _task;
     private VisibleWorld? _requestedWorld;
     private VisibleWorld? _readyWorld;

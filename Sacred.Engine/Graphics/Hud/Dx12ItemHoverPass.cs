@@ -1,3 +1,4 @@
+using Sacred.Core.GameRes;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -17,7 +18,8 @@ namespace Sacred.Engine.Graphics.Hud;
 /// <summary>Engine adapter for the shared native item description; never draws a main-item preview.</summary>
 internal sealed class Dx12ItemHoverPass : IDisposable
 {
-    private readonly AssetManager _resources;
+    private readonly EngineAssetCatalog _catalog;
+    private readonly GameResStore _resources;
     private readonly Dx12DeviceContext _graphics;
     private readonly Dx12TextureUploader _uploader;
     private readonly Task<ItemDescriptionAssets> _loading;
@@ -30,10 +32,11 @@ internal sealed class Dx12ItemHoverPass : IDisposable
     private IReadOnlyList<ItemDescriptionLine> _lines = [];
     private bool _failed;
 
-    public Dx12ItemHoverPass(AssetManager resources, string gameDirectory, Dx12DeviceContext graphics, Dx12TextureUploader uploader)
+    public Dx12ItemHoverPass(EngineAssetCatalog catalog, GameResStore resources, EngineTextureAssets textures, string gameDirectory, Dx12DeviceContext graphics, Dx12TextureUploader uploader)
     {
+        _catalog = catalog;
         _resources = resources; _graphics = graphics; _uploader = uploader;
-        _loading = ItemDescriptionAssets.LoadAsync(gameDirectory, name => resources.LoadTextureAsync(name));
+        _loading = ItemDescriptionAssets.LoadAsync(gameDirectory, name => textures.LoadTextureAsync(name));
     }
 
     public IEnumerable<Sacred.Core.Pak.Weapon.SacredEquipment> SocketEquipment(SacredGameActor actor)
@@ -45,7 +48,7 @@ internal sealed class Dx12ItemHoverPass : IDisposable
     public IEnumerable<Sacred.Core.Pak.Weapon.SacredEquipment> SocketEquipment(SacredItemInstance? item)
     {
         foreach (var socket in item?.SocketRecords ?? [])
-            if (socket.ItemType != 0 && _resources.TryGetEquipmentResource(socket.ItemType, out var equipment)) yield return equipment;
+            if (socket.ItemType != 0 && _catalog.TryGetEquipmentResource(socket.ItemType, out var equipment)) yield return equipment;
     }
 
     public void Build(SceneState scene, Dx12EquipmentPreviewPass previews, GameUiFont font, Vector2 viewport)
@@ -116,7 +119,7 @@ internal sealed class Dx12ItemHoverPass : IDisposable
             draw.AddRectFilled(minimum, minimum + new Vector2(32) * scale,
                 ItemDescriptionPopupLayout.ToAbgr((socket.Color & 0xFFFFFF) | 0x8F000000));
             artwork.Draw(_assets.Socket, local, ItemDescriptionPopupLayout.ToAbgr((socket.Color & 0xFFFFFF) | 0x5F000000), new Vector2(32));
-            if (socket.ItemType != 0 && _resources.TryGetEquipmentResource(socket.ItemType, out var equipment))
+            if (socket.ItemType != 0 && _catalog.TryGetEquipmentResource(socket.ItemType, out var equipment))
                 previews.Draw(draw, equipment, minimum, scale, false);
         }
     }
@@ -139,7 +142,7 @@ internal sealed class Dx12ItemHoverPass : IDisposable
                 _uploader.CreateShaderResourceView(resource, _graphics.SrvCpuHandle(slot));
             }
             _assets = assets;
-            _content = new(_resources.Resources, _resources.ItemSets, assets.EquipmentRules);
+            _content = new(_resources, _catalog.ItemSets, assets.EquipmentRules);
             EngineLog.WriteLine($"Item hover artwork loaded: {assets.Textures.Count} original atlases.");
             return true;
         }

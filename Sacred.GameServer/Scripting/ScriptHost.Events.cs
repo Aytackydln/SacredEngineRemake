@@ -1,4 +1,5 @@
 using Lua;
+using static Sacred.GameServer.Scripting.ScriptLuaValues;
 
 namespace Sacred.GameServer.Scripting;
 

@@ -10,7 +10,7 @@ internal sealed class NetworkHitReactionConsumer
 {
     private GoldConsumerCursor? _cursor;
     private readonly Dictionary<long, (GoldCombatNotification Hit, float Age)> _pending = [];
-    public void Update(GoldWorldReplica world, IReadOnlyDictionary<uint, (string Key, NetworkActorPresentation Actor)> actors,
+    public void Update(GoldWorldReplica world, IReadOnlyDictionary<uint, NetworkActorModelEntry> actors,
         Func<uint, SacredCreatureClass> creatureClass, float seconds)
     {
         _cursor ??= world.Consumers.CreateCursor("creature-hit-reactions", w => w.Value is GoldCombatNotification { Event: GoldCreatureDamageEvent });

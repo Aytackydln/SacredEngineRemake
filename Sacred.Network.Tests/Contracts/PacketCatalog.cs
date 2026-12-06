@@ -108,6 +108,14 @@ internal static class PacketCatalog
             verify: entry => Assert.AreEqual("Trg740", ((GoldScriptResourceEvent)entry).Name), sender: 2, owns: true);
         Add<GoldHostWorldAvailableEvent>("server host world availability", GoldWorldEntryCodec.HostStartOpcode,
             () => [], verify: entry => Assert.AreEqual((byte)1, entry.Message.Origin));
+        Add<GoldPeerReadyEvent>("native peer readiness", GoldWorldEntryCodec.PeerReadyOpcode, () => [], verify: entry =>
+        {
+            var ready = GoldWorldEntryCodec.CreatePeerReady(1);
+            Assert.AreEqual(ready.Opcode, entry.Message.Opcode);
+            Assert.AreEqual(ready.Sender, entry.Message.Sender);
+            Assert.AreEqual(ready.Origin, entry.Message.Origin);
+            CollectionAssert.AreEqual(ready.Payload, entry.Message.Payload);
+        }, sender: 1);
         Add<GoldWorldBankRequestEvent>("native co-op participant bank request", 0x1B5, () => [], sender: 2);
         Add<GoldWorldEnvironmentEvent>("native co-op host environment request", 0x0B, () => [], verify: entry =>
         {
@@ -139,6 +147,64 @@ internal static class PacketCatalog
                 Assert.AreEqual(0x90400000u, value.BaseState.Flags);
                 Assert.AreEqual((ushort)2503, value.BaseState.Sector);
             }, sender: 1, shorter: [65,66,67,68,145,146,147,148,469,470,471,472]);
+        Add<GoldObjectEvent>("native entered-sector outdoor animal", 0x16F,
+            () => HostEnteredNpcGateChecks.OutdoorAnimalWireExample(RepositoryFiles.Root), PayloadRule.Structured,
+            verify: entry =>
+            {
+                var animal = (GoldObjectEvent)entry;
+                Assert.AreEqual(532u, animal.BaseState.ObjectType);
+                Assert.AreEqual((ushort)2908, animal.BaseState.Sector);
+                Assert.AreEqual((byte)0, animal.BaseState.Surface);
+                Assert.AreEqual(GoldCreatureStateLayout.AmbientOwnershipFlag,
+                    animal.CreatureState!.Word200 & GoldCreatureStateLayout.AmbientOwnershipFlag);
+            }, sender: 1, shorter: [65,66,67,68,145,146,147,148,469,470,471,472]);
+        Add<GoldObjectEvent>("native named region actor", 0x16F,
+            () => HostSectorInitNpcReplayTests.Region24MageWireExample(RepositoryFiles.Root, 0), PayloadRule.Structured,
+            verify: entry => Assert.AreEqual(271u, ((GoldObjectEvent)entry).BaseState.ObjectType), sender: 1,
+            shorter: [65,66,67,68,145,146,147,148,469,470,471,472]);
+        Add<GoldObjectEvent>("native named region actor weapon", 0x16E,
+            () => HostSectorInitNpcReplayTests.Region24MageWireExample(RepositoryFiles.Root, 1), PayloadRule.Structured,
+            verify: entry => Assert.AreEqual(1715u, ((GoldObjectEvent)entry).BaseState.ObjectType), sender: 1,
+            shorter: [49,50,51,52,129,130,131,132,273,274,275,276]);
+        Add<GoldDeathScriptEvent>("native named region actor callback", GoldDeathScriptLayout.Opcode,
+            () => HostSectorInitNpcReplayTests.Region24MageWireExample(RepositoryFiles.Root, 2),
+            verify: entry => Assert.AreEqual("tot2404", ((GoldDeathScriptEvent)entry).Registration.ScriptText), sender: 1);
+        Add<GoldCreatureUpdateEvent>("native region quest giver dialog", 0x11A,
+            () => HostSectorInitNpcReplayTests.Region24QuestGiverWireExample(RepositoryFiles.Root, 0),
+            verify: entry => Assert.AreEqual(86u, ((GoldCreatureUpdateEvent)entry).ObjectReference), sender: 1);
+        Add<GoldObjectEvent>("native armed region quest giver", 0x16F,
+            () => HostSectorInitNpcReplayTests.Region24QuestGiverWireExample(RepositoryFiles.Root, 1), PayloadRule.Structured,
+            verify: entry => Assert.AreEqual(297u, ((GoldObjectEvent)entry).BaseState.ObjectType), sender: 1,
+            shorter: [65,66,67,68,145,146,147,148,469,470,471,472]);
+        Add<GoldObjectEvent>("native region quest giver shield", 0x16E,
+            () => HostSectorInitNpcReplayTests.Region24QuestGiverWireExample(RepositoryFiles.Root, 2), PayloadRule.Structured,
+            verify: entry => Assert.AreEqual(88u, ((GoldObjectEvent)entry).BaseState.ObjectReference), sender: 1,
+            shorter: [49,50,51,52,129,130,131,132]);
+        Add<GoldObjectEvent>("native region quest giver weapon", 0x16E,
+            () => HostSectorInitNpcReplayTests.Region24QuestGiverWireExample(RepositoryFiles.Root, 3), PayloadRule.Structured,
+            verify: entry => Assert.AreEqual(87u, ((GoldObjectEvent)entry).BaseState.ObjectReference), sender: 1,
+            shorter: [49,50,51,52,129,130,131,132,273,274,275,276]);
+        Add<GoldDeathScriptEvent>("native region quest giver callback", GoldDeathScriptLayout.Opcode,
+            () => HostSectorInitNpcReplayTests.Region24QuestGiverWireExample(RepositoryFiles.Root, 4),
+            verify: entry => Assert.AreEqual("mann2404", ((GoldDeathScriptEvent)entry).Registration.ScriptText), sender: 1);
+        Add<GoldObjectEvent>("native named region scout", 0x16F,
+            () => HostSectorInitNpcReplayTests.Region24WireExample(RepositoryFiles.Root, "scouts", 0), PayloadRule.Structured,
+            verify: entry => Assert.AreEqual(286u, ((GoldObjectEvent)entry).BaseState.ObjectType), sender: 1,
+            shorter: [65,66,67,68,145,146,147,148,469,470,471,472]);
+        Add<GoldObjectEvent>("native region soldier with two weapons", 0x16F,
+            () => HostSectorInitNpcReplayTests.Region24WireExample(RepositoryFiles.Root, "soldier", 0), PayloadRule.Structured,
+            verify: entry =>
+            {
+                var soldier = (GoldObjectEvent)entry;
+                Assert.AreEqual(292u, soldier.BaseState.ObjectType);
+                CollectionAssert.AreEquivalent(new uint[] { 87, 88 },
+                    soldier.CreatureState!.EquipmentReferences.ToArray().Where(reference => reference != 0).ToArray());
+            }, sender: 1, shorter: [65,66,67,68,145,146,147,148,469,470,471,472]);
+        foreach (var service in new[] { 0x1000, 0x4000 })
+            Add<GoldObjectEvent>($"native entered sector service {service:X}", 0x16F,
+                () => HostSectorInitNpcReplayTests.Sector53051WireExample(RepositoryFiles.Root, service), PayloadRule.Structured,
+                verify: entry => Assert.AreEqual((uint)service, ((GoldObjectEvent)entry).CreatureState!.ServiceFlags), sender: 1,
+                shorter: [65,66,67,68,145,146,147,148,469,470,471,472]);
         Add<GoldObjectEvent>("native entered-sector indoor trader", 0x16F,
             () => HostEnteredTraderChecks.WireExample(RepositoryFiles.Root), PayloadRule.Structured,
             verify: entry =>
@@ -599,9 +665,15 @@ internal static class PacketCatalog
         Add<GoldRejectionEvent>("admission rejected", 0x3f, () => Words(1, 4));
         foreach (var op in new ushort[] { 0x161, 0x163 })
             Add<GoldMovementEvent>("movement", op, () => Words(500, 2, 300, 400, 0, 2581), PayloadRule.Structured,
-                e => Assert.AreEqual(300, ((GoldMovementEvent)e).Position.X));
-        Add<GoldMovementEndEvent>("movement end", 0x162, () => Words(500, 300, 400, 0, 2581, 90), PayloadRule.RetainedSuffix);
-        Add<GoldIdleEvent>("idle", 0x164, () => Words(500), PayloadRule.RetainedSuffix);
+                e =>
+                {
+                    Assert.AreEqual(300, ((GoldMovementEvent)e).Position.X);
+                    Assert.AreEqual(500u, GoldMovementPacketCodec.GetActorReference(e));
+                });
+        Add<GoldMovementEndEvent>("movement end", 0x162, () => Words(500, 300, 400, 0, 2581, 90), PayloadRule.RetainedSuffix,
+            e => Assert.AreEqual(500u, GoldMovementPacketCodec.GetActorReference(e)));
+        Add<GoldIdleEvent>("idle", 0x164, () => Words(500), PayloadRule.RetainedSuffix,
+            e => Assert.AreEqual(500u, GoldMovementPacketCodec.GetActorReference(e)));
         Add<GoldDoorEvent>("door open", 0x112, () => Words(500), PayloadRule.RetainedSuffix);
         Add<GoldDoorEvent>("door close", 0x111, () => Words(500), PayloadRule.RetainedSuffix);
         foreach (var op in new ushort[] { 0x169, 0x16b, 0x16f, 0x16c, 0x16e })
@@ -673,9 +745,17 @@ internal static class PacketCatalog
         }
         Add<GoldObjectPositionEvent>("owned indoor relocation", 0x165,
             () => GoldObjectPositionCodec.Create(1, 1, new(178947, 135783, 2, 2581), 0x42b40000).Payload,
-            PayloadRule.Exact, e => Assert.AreEqual(new GoldObjectPosition(178947, 135783, 2, 2581), ((GoldObjectPositionEvent)e).Position));
+            PayloadRule.Exact, e =>
+            {
+                Assert.AreEqual(new GoldObjectPosition(178947, 135783, 2, 2581), ((GoldObjectPositionEvent)e).Position);
+                Assert.AreEqual(1u, GoldMovementPacketCodec.GetActorReference(e));
+            });
         Add<GoldObjectPositionEvent>("creature position correction", 0x179, () => Words(500, uint.MaxValue, 42, 257, 0x12345, 0x42b40000),
-            PayloadRule.RetainedSuffix, e => Assert.AreEqual(-1, ((GoldObjectPositionEvent)e).Position.X), owns: true);
+            PayloadRule.RetainedSuffix, e =>
+            {
+                Assert.AreEqual(-1, ((GoldObjectPositionEvent)e).Position.X);
+                Assert.IsNull(GoldMovementPacketCodec.GetActorReference(e));
+            }, owns: true);
         Add<GoldScriptFunctionEvent>("script function replacement", 0x1c4,
             () => [..Words(7), ..new byte[64], ..Words(12, 8, uint.MaxValue, 123, 0x12340000)],
             PayloadRule.RetainedSuffix, e =>

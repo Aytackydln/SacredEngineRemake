@@ -31,10 +31,20 @@ internal static class PostStartupCallbackChecks
         Check(active.PostStartup.TryExecute(inputs) && observedStartup && !active.IsExecutingStartup && active.ExecutedCommands == 1,
             "supported null actor executes inside native startup mode and restores caller scope");
         Reject(() => active.PostStartup.TryExecute(inputs), "completed stage cannot run twice");
-        var pending = Context(functions, code);
-        Check(!pending.PostStartup.TryExecute(inputs with { LocalActorReference = 2 }) && pending.ExecutedCommands == 0 && !pending.IsInvalidated,
+        var boundActorAvailable = false;
+        var pending = Context(functions, code, enteredHero: actor => boundActorAvailable && actor == 2);
+        var boundInputs = inputs with { LocalActorReference = 2 };
+        var campaignLog = new List<string>();
+        Check(!pending.PostStartup.TryExecute(boundInputs, default, campaignLog.Add) && pending.ExecutedCommands == 0 && !pending.IsInvalidated,
             "bound actor waits before startup factories can use the wrong caller profile");
         Reject(() => pending.PostStartup.TryExecute(inputs), "captured actor binding cannot silently change on retry");
+        boundActorAvailable = true;
+        Check(pending.PostStartup.TryExecute(boundInputs, default, campaignLog.Add) && pending.ExecutedCommands == 1 &&
+            pending.AssociatedCreatureReference == 0 && !pending.IsExecutingStartup,
+            "retry uses the captured actor and restores the caller scope");
+        Check(campaignLog.Count == 3 && campaignLog[0].Contains("pending: function 1, actor 2", StringComparison.Ordinal) &&
+            campaignLog[1].Contains("callback: function 1, actor 2", StringComparison.Ordinal) &&
+            campaignLog[2].Contains("stage complete", StringComparison.Ordinal), "the host logger receives ordered retry diagnostics");
         var cancelled = Context(functions, code);
         var cancellationObserved = false;
         try { cancelled.PostStartup.TryExecute(inputs with { LocalActorReference = 2 }, new CancellationToken(true)); }
@@ -76,9 +86,14 @@ internal static class PostStartupCallbackChecks
             Check(context.PostStartup.Invocation == request && context.ExecutedCommands == 0 && !context.IsInvalidated,
                 "request is retained independently from completion, pending work has no partial effects");
         }
-        WorldScriptExecutionContext Context(SacredScriptFunction[] functions, byte[] code, Action<SacredScriptCommand>? before = null)
+        WorldScriptExecutionContext Context(SacredScriptFunction[] functions, byte[] code, Action<SacredScriptCommand>? before = null,
+            Func<uint, bool>? enteredHero = null)
         {
-            var context = new WorldScriptExecutionContext(new(), functions, code, true) { BeforeCommand = before };
+            var context = new WorldScriptExecutionContext(new(), functions, code, true)
+            {
+                BeforeCommand = before,
+                IsEnteredHeroReference = enteredHero
+            };
             new WorldScriptExecutor(context).ExecuteStartup(ReadOnlyMemory<byte>.Empty);
             return context;
         }

@@ -13,7 +13,7 @@ public sealed class WorldScriptPostStartup(WorldScriptExecutionContext context)
     public WorldScriptPostStartupInvocation? Invocation { get; private set; }
     public bool IsCompleted { get; private set; }
     internal Func<IDisposable>? EnterBoundActorScope { get; set; }
-    public bool RequiresActorBinding => Invocation is { FunctionIndex: not 0, ActorReference: not 0 } && !IsCompleted;
+    public bool RequiresActorBinding => Invocation is { RequiresActorBinding: true } && !IsCompleted;
 
     /// <summary>Gold 0x470BBE..0x470CBF. First complete C-locale name match wins;
     /// missing names and a false connection/campaign gate select no invocation.</summary>
@@ -23,13 +23,14 @@ public sealed class WorldScriptPostStartup(WorldScriptExecutionContext context)
         ArgumentNullException.ThrowIfNull(inputs);
         ArgumentNullException.ThrowIfNull(functions);
         if (!multiplayer || !inputs.ConnectionPresent || !inputs.Connected || !GoldSessionGameFlagsCodec.IsCampaignGame(inputs.GameFlags)) return null;
-        for (var i = 0; i < functions.Count; i++)
-            if (WorldScriptNameComparer.Instance.Equals(functions[i].Name, CampaignCallback))
-                return new(i, inputs.LocalActorReference);
-        return null;
+        var index = WorldScriptFunctionLookup.FindFirst(functions, CampaignCallback);
+        return index < 0 ? null : new(index, inputs.LocalActorReference);
     }
 
-    public bool TryExecute(WorldScriptPostStartupInputs inputs, CancellationToken cancellationToken = default)
+    public bool TryExecute(WorldScriptPostStartupInputs inputs, CancellationToken cancellationToken = default) =>
+        TryExecute(inputs, cancellationToken, Console.WriteLine);
+
+    internal bool TryExecute(WorldScriptPostStartupInputs inputs, CancellationToken cancellationToken, Action<string> log)
     {
         if (context.IsInvalidated) throw new InvalidOperationException("Discard the invalidated script context before post-startup work.");
         if (!context.StartupCompleted) throw new InvalidOperationException("Post-startup work requires completed StartCode and pool reload.");
@@ -46,9 +47,9 @@ public sealed class WorldScriptPostStartup(WorldScriptExecutionContext context)
             _inputs = inputs;
             Invocation = Resolve(context.Multiplayer, inputs, context.Functions);
         }
-        if (RequiresActorBinding && context.IsEnteredHeroReference?.Invoke(Invocation!.ActorReference) != true)
+        if (Invocation is { RequiresActorBinding: true } pending && context.IsEnteredHeroReference?.Invoke(pending.ActorReference) != true)
         {
-            Console.WriteLine($"Post-startup campaign callback pending: function {Invocation!.FunctionIndex}, actor {Invocation.ActorReference} needs native caller binding.");
+            log($"Post-startup campaign callback pending: function {pending.FunctionIndex}, actor {pending.ActorReference} needs native caller binding.");
             return false;
         }
         var previousStartup = context.IsExecutingStartup;
@@ -56,20 +57,23 @@ public sealed class WorldScriptPostStartup(WorldScriptExecutionContext context)
         try
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (Invocation is { } invocation)
-            {
-                // Native multiplayer loader retains interpreter +0x14 through this call.
-                context.IsExecutingStartup = true;
-                Console.WriteLine($"Post-startup campaign callback: function {invocation.FunctionIndex}, actor {invocation.ActorReference}.");
-                var executor = new WorldScriptExecutor(context);
-                if (invocation.ActorReference == 0) executor.Invoke(invocation.FunctionIndex, cancellationToken);
-                else executor.InvokeAssociatedCreature(invocation.FunctionIndex, invocation.ActorReference, cancellationToken);
-            }
+            if (Invocation is { } invocation) InvokeSelectedCallback(invocation, cancellationToken, log);
             IsCompleted = true;
-            Console.WriteLine("Post-startup campaign callback stage complete; sector work and host readiness remain separate.");
+            log("Post-startup campaign callback stage complete; sector work and host readiness remain separate.");
             return true;
         }
         catch { context.IsInvalidated = true; throw; }
         finally { context.IsExecutingStartup = previousStartup; }
+    }
+
+    private void InvokeSelectedCallback(WorldScriptPostStartupInvocation invocation, CancellationToken cancellationToken,
+        Action<string> log)
+    {
+        // Native multiplayer loader retains interpreter +0x14 through this call.
+        context.IsExecutingStartup = true;
+        log($"Post-startup campaign callback: function {invocation.FunctionIndex}, actor {invocation.ActorReference}.");
+        var executor = new WorldScriptExecutor(context);
+        if (invocation.ActorReference == 0) executor.Invoke(invocation.FunctionIndex, cancellationToken);
+        else executor.InvokeAssociatedCreature(invocation.FunctionIndex, invocation.ActorReference, cancellationToken);
     }
 }

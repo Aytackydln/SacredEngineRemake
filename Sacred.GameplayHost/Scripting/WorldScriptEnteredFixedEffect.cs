@@ -11,7 +11,7 @@ internal static class WorldScriptEnteredFixedEffect
     public static SacredScriptCreateObject Read(SacredScriptCommand command)
     {
         var operands = SacredScriptOperandReader.Read(command);
-        if (command.Opcode != 8 || operands.Count != 5 ||
+        if (command.Opcode != SacredScriptCommandHeaderLayout.CreateObjectOpcode || operands.Count != 5 ||
             operands[0] is not { Kind: SacredScriptArgumentKind.NullTerminatedString, Text: { } name } ||
             !WorldScriptNameComparer.Instance.Equals(name, "NON_UNIQUE") ||
             operands[1] is not { Kind: SacredScriptArgumentKind.TypeId, Integer: > 0 } type ||

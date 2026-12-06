@@ -95,7 +95,7 @@ internal sealed class PlayerCombatActions(AssetManager assets, WorldParticleSyst
             var height = TerrainElevationProjection.ScreenHeight(elevation.SampleHeightOrZero(release.Target)) /
                 (particles.Catalogue.Projection.HeightFactor * particles.Catalogue.Projection.VerticalScale);
             _effects.Release(release.Code, release.Kind, release.Target, height,
-                assets.GetItem(current.Asset.ItemId)?.ModelDesc.BlockRadius, -_releaseIn - MathF.Max(0, seconds));
+                assets.Catalog.GetItem(current.Asset.ItemId)?.ModelDesc.BlockRadius, -_releaseIn - MathF.Max(0, seconds));
             Status = $"CA {release.Code}: released level-1 visual effects.";
             _release = null;
         }

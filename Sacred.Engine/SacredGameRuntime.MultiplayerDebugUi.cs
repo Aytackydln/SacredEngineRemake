@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
+using Sacred.Engine.Cheats;
 using Sacred.Engine.Graphics.ImGui;
 using Sacred.Engine.Multiplayer;
 using Sacred.Network.Admission;
@@ -23,7 +24,7 @@ internal sealed partial class SacredGameRuntime
             return true;
         }
         if (!option.Equals("server-panel", StringComparison.OrdinalIgnoreCase)) return false;
-        if (TryParseBoolean(value, out var visible))
+        if (CheatOptionValues.TryParseBoolean(value, out var visible))
         {
             _debugUiControls.GameServer.Visible = visible;
             message = $"GameServer panel {(visible ? "opened" : "closed")}";

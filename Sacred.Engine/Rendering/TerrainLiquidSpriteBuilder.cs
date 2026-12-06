@@ -7,7 +7,7 @@ using Sacred.World.Geometry;
 
 namespace Sacred.Engine.Rendering;
 
-internal sealed class TerrainLiquidSpriteBuilder(AssetManager assets)
+internal sealed class TerrainLiquidSpriteBuilder(EngineWorldSpriteAssets assets)
 {
     private const int RenderTileWidth = 96;
     private const int RenderTileHeight = 48;

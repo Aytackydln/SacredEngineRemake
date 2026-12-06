@@ -64,6 +64,39 @@ public sealed class ScriptDisassemblerTests
         Assert.ThrowsException<InvalidDataException>(() => SacredScriptDisassembler.Format(new(0, new byte[4])));
     }
 
+    [TestMethod]
+    [DataRow("FF", "Unsupported operand 0xFF at +0x16.", true)]
+    [DataRow("0201", "Truncated operand at +0x16.", true)]
+    [DataRow("0161", "Unterminated string at +0x16.", false)]
+    public void CreateObjectPlacementPrefixPreservesItsSuffixRules(string suffix, string expectedDiagnostic, bool recovered)
+    {
+        var command = Command(SacredScriptCommandHeaderLayout.CreateObjectOpcode, "020100000004060000000700000000000000" + suffix);
+        Assert.IsFalse(SacredScriptCreateObjectReader.TryRead(command, out _, out var diagnostic));
+        Assert.AreEqual(expectedDiagnostic, diagnostic);
+        Assert.AreEqual(recovered, SacredScriptCreateObjectReader.TryReadLiteralPlacement(command, out var placement));
+        if (recovered) Assert.AreEqual(new SacredScriptPosition(6, 7, 0), placement!.TilePosition);
+    }
+
+    [TestMethod]
+    public void CreateObjectHeightAndShortDefPosUseCompleteInspection()
+    {
+        var height = Command(SacredScriptCommandHeaderLayout.CreateObjectOpcode, "0201000000040600000007000000000000007EFEFF7856034A01");
+        Assert.IsTrue(SacredScriptCreateObjectReader.TryRead(height, out var complete, out var diagnostic), diagnostic);
+        Assert.AreEqual((short)-2, complete.HeightOffset);
+        Assert.AreEqual((ushort)330, complete.FacingDegrees);
+        Assert.IsTrue(SacredScriptCreateObjectReader.TryReadLiteralPlacement(height, out var prefix));
+        Assert.IsNull(prefix.HeightOffset);
+        Assert.IsNull(prefix.FacingDegrees);
+
+        var symbolic = Command(SacredScriptCommandHeaderLayout.CreateObjectOpcode, "020100000004FEFFFFFF686F6D6500");
+        var home = new SacredScriptPosition(6, 7, 0);
+        Assert.IsTrue(SacredScriptCreateObjectReader.TryRead(symbolic, new Dictionary<string, SacredScriptPosition> { ["home"] = home },
+            out var resolved, out diagnostic), diagnostic);
+        Assert.AreEqual(home, resolved.TilePosition);
+        Assert.AreEqual("home", resolved.SymbolicTilePosition);
+        Assert.IsFalse(SacredScriptCreateObjectReader.TryReadLiteralPlacement(symbolic, out _));
+    }
+
     [TestMethod, TestCategory("Installation")]
     public void InstalledCampaignScriptsRetainEveryOperandByte()
     {

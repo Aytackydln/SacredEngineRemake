@@ -18,7 +18,7 @@ namespace Sacred.Engine.Graphics.Hud;
 /// <summary>Player and party artwork bound directly to runtime character components.</summary>
 internal sealed class Dx12ActorPortraitPass : IDisposable
 {
-    private readonly AssetManager _assets;
+    private readonly EngineTextureAssets _assets;
     private readonly Dx12DeviceContext _graphics;
     private readonly Dx12TextureUploader _uploader;
     private readonly Task<ActorPortraitAssets> _loading;
@@ -29,7 +29,7 @@ internal sealed class Dx12ActorPortraitPass : IDisposable
     private ActorPortraitAssets? _art;
     private bool _failed;
 
-    public Dx12ActorPortraitPass(AssetManager assets, string gameDirectory,
+    public Dx12ActorPortraitPass(EngineTextureAssets assets, string gameDirectory,
         Dx12DeviceContext graphics, Dx12TextureUploader uploader)
     {
         _assets = assets; _graphics = graphics; _uploader = uploader;

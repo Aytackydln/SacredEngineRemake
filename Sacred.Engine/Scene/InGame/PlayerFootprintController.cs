@@ -26,7 +26,7 @@ internal sealed class PlayerFootprintController
 
     public PlayerFootprintController(AssetManager assets, WorldStreamer world, SceneState scene)
     {
-        _textures = new(assets);
+        _textures = new(assets.Textures);
         _world = world;
         _scene = scene;
         _elevation = new(world);

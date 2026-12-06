@@ -6,6 +6,16 @@ namespace Sacred.Network.Gameplay;
 /// <summary>Gold movement wire construction. Navigation, ownership and native action/timing selection belong to the caller.</summary>
 public static class GoldMovementPacketCodec
 {
+    /// <summary>Returns the actor named by an outbound movement event. Ownership is checked by the session.</summary>
+    public static uint? GetActorReference(GoldGameEvent movement) => movement switch
+    {
+        GoldMovementEvent path => path.ObjectReference,
+        GoldMovementEndEvent end => end.ObjectReference,
+        GoldIdleEvent idle => idle.ObjectReference,
+        GoldObjectPositionEvent position when position.Message.Opcode == GoldObjectPositionCodec.Opcode => position.ObjectReference,
+        _ => null
+    };
+
     public static GoldMovementBody CreatePath(uint word1F8, uint flags200, uint pathIndex,
         ReadOnlySpan<GoldMovementPoint> path, byte mode)
     {

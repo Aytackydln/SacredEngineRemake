@@ -209,13 +209,8 @@ public sealed class WorldHostHeroConstruction
         // script identity assigned by the original hero factory.
         var actor = Actor with { ScriptInitialPosition = new(Actor.Base.X, Actor.Base.Y, Actor.Base.Surface, Actor.Base.Sector),
             Base = Actor.Base with { Flags = Actor.Base.Flags & ~0x10000u } };
-        var hero = WorldCreatureHostSerialization.Write(actor, EquipmentFactory.Items, _equipmentAssets.Templates.GetItem, _valueAssets.Publication.HeroMode);
-        var states = new List<byte[]>();
-        foreach (var record in plan.Source.Objects.Records)
-            if (!record.IsEmpty)
-                states.Add(WorldEquipmentSavedSerialization.Write(EquipmentFactory.Items[plan.References[record.BaseState.ObjectReference]],
-                    _equipmentAssets.Templates.GetItem(record.BaseState.Resource)).ToPayload());
-        var publication = GoldParticipantCharacterUpload.Create(plan, states, hero.ToPayload(), InventoryBinding.Primary.Inventory, InventoryBinding.Shared.Inventory);
+        var publication = WorldHostCharacterPublication.Create(plan, actor, EquipmentFactory.Items, InventoryBinding,
+            _equipmentAssets.Templates.GetItem, _valueAssets.Publication.HeroMode);
         ApplyWorldActor(actor);
         foreach (var item in EquipmentFactory.Items.Values)
             item.Physical.Base = item.Physical.Base with { Flags = item.Physical.Base.Flags & ~0x10000u };

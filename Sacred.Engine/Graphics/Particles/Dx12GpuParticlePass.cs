@@ -25,7 +25,7 @@ internal sealed class Dx12GpuParticlePass : IParticleGpuBackend, IDisposable
 
     private readonly ID3D12Device _device;
     private readonly Dx12TextureUploader _uploader;
-    private readonly AssetManager _assets;
+    private readonly EngineWorldSpriteAssets _assets;
     private readonly Dx12SpritePass _sprites;
     private readonly Action _waitForGpu;
     private readonly Dictionary<ParticleGpuBatch,ParticleGpuBuffers> _buffers = new(ReferenceEqualityComparer.Instance);
@@ -38,7 +38,7 @@ internal sealed class Dx12GpuParticlePass : IParticleGpuBackend, IDisposable
     public IReadOnlyList<WorldGpuEmitter> WorldEmitters { get; set; } = Array.Empty<WorldGpuEmitter>();
     private ulong _outputCommittedBytes;
     private ResourceStates _outputState = ResourceStates.UnorderedAccess;
-    public Dx12GpuParticlePass(ID3D12Device device, Dx12TextureUploader uploader, AssetManager assets,
+    public Dx12GpuParticlePass(ID3D12Device device, Dx12TextureUploader uploader, EngineWorldSpriteAssets assets,
         Dx12SpritePass sprites, Action waitForGpu)
     { _device=device; _uploader=uploader; _assets=assets; _sprites=sprites; _waitForGpu=waitForGpu; WorldEmission=new(device,uploader,waitForGpu); }
     public bool IsAvailable => _kernels is not null && _draw is not null;

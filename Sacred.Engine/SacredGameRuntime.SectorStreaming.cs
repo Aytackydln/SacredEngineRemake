@@ -1,3 +1,4 @@
+using Sacred.Engine.Cheats;
 using Sacred.World;
 
 namespace Sacred.Engine;
@@ -43,7 +44,7 @@ internal sealed partial class SacredGameRuntime
                 SetSectorLoadMode(value == "4" ? SectorLoadMode.Four : SectorLoadMode.Nine);
                 message = $"loaded sectors: {(int)_sectorLoadMode}";
                 return true;
-            case "sector-upload-wait" when TryParseBoolean(value, out var wait):
+            case "sector-upload-wait" when CheatOptionValues.TryParseBoolean(value, out var wait):
                 SetWaitForSectorGpuUploads(wait);
                 message = $"sector GPU upload waiting {(wait ? "enabled" : "disabled")}";
                 return true;

@@ -65,7 +65,7 @@ internal sealed class OfflineCreatureFightStats(AssetManager assets, uint diffic
         SacredEquipment? left = null, right = null;
         foreach (var type in creature.Placement.ScriptEquipmentTypes ?? [])
         {
-            if (!assets.TryGetEquipmentDefinition(type, out var item)) continue;
+            if (!assets.Catalog.TryGetEquipmentDefinition(type, out var item)) continue;
             equipment.Add(SacredItemInstance.FromDefinition(item));
             if (item.EquipmentType == SacredEquipmentType.Shield || item.IsRangedAttackWeapon)
                 left ??= item;

@@ -51,9 +51,8 @@ public sealed class WorldAmbientCreatureFactory(WorldCreatureConstructionAssets 
         var creature = GoldCreatureConstructionWriter.Write(physical, progression.Write(0x16F),
             (uint)(template?.Class ?? SacredCreatureClass.Unknown), behavior, assets.Constructors.EquipmentSelector(type), tail);
         publications.Send(GoldObjectStateCodec.Create(0x16F, replicas.LocalPlayerSlot, creature.ToPayload()), applyLocally: true);
-        var dy = (float)((random.Next() % 101 - 50) * (double)0.02f);
-        var dx = (float)((random.Next() % 101 - 50) * (double)0.02f);
-        replicas.InitializeOwnedCreatureDirection(reference, 0x90000000, new(dx, dy, 0));
+        var direction = WorldCreatureAmbientPlacement.DrawEnteredDirection(random);
+        replicas.InitializeOwnedCreatureDirection(reference, 0x90000000, direction);
         Console.WriteLine($"Network ambient creature created: ref {reference}, type {type}, sector {sector}, tile {tileX},{tileY}, level {progression.Level}.");
     }
 }

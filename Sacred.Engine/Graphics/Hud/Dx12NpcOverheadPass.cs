@@ -19,7 +19,7 @@ namespace Sacred.Engine.Graphics.Hud;
 /// <summary>Head-anchored native billboards in the output UI pass: no world lighting or unlit HDR boost.</summary>
 internal sealed class Dx12NpcOverheadPass : IDisposable
 {
-    private readonly AssetManager _assets;
+    private readonly EngineTextureAssets _assets;
     private readonly Dx12DeviceContext _graphics;
     private readonly Dx12TextureUploader _uploader;
     private readonly Task<SacredNpcIconDefinitions> _loading;
@@ -30,7 +30,7 @@ internal sealed class Dx12NpcOverheadPass : IDisposable
     private SacredNpcIconDefinitions? _definitions;
     private bool _definitionFailure;
 
-    public Dx12NpcOverheadPass(AssetManager assets, string gameDirectory, Dx12DeviceContext graphics, Dx12TextureUploader uploader)
+    public Dx12NpcOverheadPass(EngineTextureAssets assets, string gameDirectory, Dx12DeviceContext graphics, Dx12TextureUploader uploader)
     {
         _assets = assets; _graphics = graphics; _uploader = uploader;
         _loading = Task.Run(() => SacredNpcIconDefinitions.Load(gameDirectory));

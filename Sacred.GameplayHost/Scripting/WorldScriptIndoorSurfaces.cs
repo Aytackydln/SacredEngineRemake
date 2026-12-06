@@ -52,6 +52,8 @@ public sealed class WorldScriptIndoorSurfaces(
         return reference;
     }
 
+    internal uint ResolveFloor(int x, int y, ushort level) => Child(FindParent(x, y), level);
+
     public (byte[] Bytes,int Offset)? IndoorCell(int x,int y,uint floor)
     {
         if (GetStatic(floor) is not { } record) return null;
@@ -76,8 +78,7 @@ public sealed class WorldScriptIndoorSurfaces(
 
     public bool CanStand(int x,int y,byte level)
     {
-        var parent = FindParent(x,y);
-        var floor = Child(parent,level);
+        var floor = ResolveFloor(x, y, level);
         if (GetTile(x,y,floor) is not { } tile) return false;
         if ((tile.PathFlags & WorldPathFlags.Trigger) != 0 && TriggerWalkability?.Invoke(x, y, level) is { } open)
             return open;
@@ -90,7 +91,7 @@ public sealed class WorldScriptIndoorSurfaces(
     {
         var x = SacredWorldCoordinates.WorldToTile(position.X); var y = SacredWorldCoordinates.WorldToTile(position.Y);
         if (position.Surface != 0 || outdoor(x,y) is not { } tile || (tile.PathFlags & WorldPathFlags.Indoor) == 0 ||
-            Child(FindParent(x,y),1) == 0) return position;
+            ResolveFloor(x, y, 1) == 0) return position;
         // This caller tries levels 0..4. The later low-level placement routine
         // has a separate four-iteration surface-1 probe; they are not interchangeable.
         for (byte level=0;level<5;level++)

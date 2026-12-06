@@ -16,8 +16,7 @@ public sealed partial class WorldHostInitializationSession
         {
             RequireCurrent();
             var queue = Replicas.SectorWork;
-            var work = queue.Work.Values.OrderBy(row => row.Id)
-                .FirstOrDefault(row => row.State is GoldSectorWorkState.Queued or GoldSectorWorkState.Executing);
+            var work = queue.PeekNextPending();
             return (work, queue.FailedCount);
         }
         finally { _gate.Release(); }
@@ -43,18 +42,15 @@ public sealed partial class WorldHostInitializationSession
             if (context.IsInvalidated || context.CurrentSector is not null)
                 throw new InvalidOperationException("Tile-only entry requires a valid campaign outside a callback.");
             var queue = Replicas.SectorWork;
-            var first = queue.Work.Values.OrderBy(work => work.Id)
-                .FirstOrDefault(work => work.State is GoldSectorWorkState.Queued or GoldSectorWorkState.Executing);
-            if (!ReferenceEquals(first, requested) || requested.ExecuteScripts || !Replicas.SectorInterest.IsConfirmed)
+            if (!ReferenceEquals(queue.PeekNextPending(), requested) || requested.ExecuteScripts || !Replicas.SectorInterest.IsConfirmed)
                 return false;
             var init = RegionInitialization?.InitialSector;
             if (requested.Entry.RequestsInitialization && (init?.IsCompleted != true || !ReferenceEquals(init.Instruction, requested)))
                 throw new InvalidOperationException("Completion without Enter requires the same completed Init instruction.");
             var environment = requested.ApplyPatches ? PrepareTilePass(startup, requested.Entry.Sector, init?.Instruction == requested ? init.Environment : null) : null;
             if (requested.ApplyPatches && environment is null) return false;
-            var instruction = requested.State == GoldSectorWorkState.Executing ? requested : queue.BeginNext();
-            if (instruction is null || instruction.Id != requested.Id)
-                throw new InvalidOperationException("Tile-only entry must run on the first ordered server instruction.");
+            var instruction = queue.BeginOrResume(requested)
+                ?? throw new InvalidOperationException("Tile-only entry must run on the first ordered server instruction.");
             try
             {
                 // 0x7E56E0 mode zero applies 0x493440. Local weather FX
@@ -89,14 +85,7 @@ public sealed partial class WorldHostInitializationSession
             RequireApprovedWorld();
             var slot = Admission.PlayerSlot;
             var movement = GoldGameEventDecoder.Decode(message);
-            var reference = movement switch
-            {
-                GoldMovementEvent path => path.ObjectReference,
-                GoldMovementEndEvent end => end.ObjectReference,
-                GoldIdleEvent idle => idle.ObjectReference,
-                GoldObjectPositionEvent position when message.Opcode == GoldObjectPositionCodec.Opcode => position.ObjectReference,
-                _ => 0u
-            };
+            var reference = GoldMovementPacketCodec.GetActorReference(movement);
             if (message.Sender != slot || message.Origin != slot || reference != slot ||
                 !Replicas.Objects.TryGetValue(slot, out var actor) || actor.BaseState.Owner != slot ||
                 (actor.BaseState.Flags & GoldObjectLifecycleLayout.InactiveFlag) != 0 ||

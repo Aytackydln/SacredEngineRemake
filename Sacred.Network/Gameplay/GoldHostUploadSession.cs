@@ -77,7 +77,7 @@ public sealed class GoldHostUploadSession
                 if (upload.PlayerSlot != _slot || _startup?.IsCompletedSuccessfully != true || _finished)
                     throw new InvalidOperationException("The staged upload requires its original slot, completed startup publication and a single finish.");
                 _finished = true;
-                var suffix = upload.CreateMessages().SkipWhile(message => message.Opcode != GoldSectorInterestLayout.Opcode).Skip(1)
+                var suffix = upload.CreateMessagesAfterInterest()
                     .Append(GoldWorldEntryCodec.CreateHostStart(_slot, upload.SectorTableSize)).ToArray();
                 return new(_connection, _connection.SendWorldUploadAsync(suffix, cancellationToken));
             }

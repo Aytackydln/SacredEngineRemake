@@ -15,12 +15,12 @@ internal static class NetworkNpcAnimationSpeed
     {
         short? speed = source.Values?.AttackSpeed;
         if (speed is null && source.Values is { Word148: 0 } values &&
-            assets.GetItem(source.BaseState.ObjectType) is { } item &&
+            assets.Catalog.GetItem(source.BaseState.ObjectType) is { } item &&
             assets.CreatureTemplates?.ResolveTemplate(item) is { Class: not SacredCreatureClass.Hero } &&
             source.Creature!.EquipmentReferences.ToArray().Where(reference => reference != 0).All(reference =>
                 world.Objects.TryGetValue(reference, out var equipped) && equipped.Item is not null &&
                 (equipped.BaseState.Flags & GoldObjectLifecycleLayout.InactiveFlag) == 0 &&
-                assets.TryGetEquipmentDefinition(equipped.BaseState.ObjectType, out var definition) && !definition.IsAppearanceFallback))
+                assets.Catalog.TryGetEquipmentDefinition(equipped.BaseState.ObjectType, out var definition) && !definition.IsAppearanceFallback))
         {
             var actor = NetworkActorAppearance.Create(assets, source, world);
             actor.Progression.SetProgression(values.Level, values.Experience, values.Gold, values.RemainingSkillPoints);

@@ -12,7 +12,7 @@ internal static class WorldScriptSectorInitialization
     {
         var name = WorldSectorScriptCatalog.Name(sector.Coordinate, initialize: true);
         if (cached(name) is { } packed) return ((ushort)packed,true);
-        var index = WorldSectorScriptCatalog.Find(functions, name);
+        var index = WorldScriptFunctionLookup.FindFirst(functions, name);
         return index == 0 ? (null,false) : (unchecked((ushort)index),true);
     }
 

@@ -8,6 +8,7 @@ namespace Sacred.Core.GameBin.Scripts;
 public readonly struct SacredScriptCommandHeaderLayout
 {
     public const int SerializedSize = 4;
+    public const int ByteLengthOffset = 2;
     /// <summary>Gold 0x48BB40: parse a 348-byte creature definition and apply it through 0x461540.</summary>
     public const ushort SetCreatureStateOpcode = 0x0003;
     /// <summary>Gold 0x481D80: named creature, repeated type operands; publish items before installation.</summary>
@@ -17,5 +18,5 @@ public readonly struct SacredScriptCommandHeaderLayout
     [FieldOffset(0)] public readonly ushort Opcode;
 
     /// <summary>Total instruction length, INCLUDING this four-byte prefix.</summary>
-    [FieldOffset(2)] public readonly ushort ByteLength;
+    [FieldOffset(ByteLengthOffset)] public readonly ushort ByteLength;
 }

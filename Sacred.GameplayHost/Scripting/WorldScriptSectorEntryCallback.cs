@@ -8,7 +8,7 @@ internal static class WorldScriptSectorEntryCallback
     {
         var name = WorldSectorScriptCatalog.Name(sector.Coordinate, initialize: false);
         if (cached(name) is { } packed) return (ushort)packed;
-        var index = WorldSectorScriptCatalog.Find(context.Functions, name);
+        var index = WorldScriptFunctionLookup.FindFirst(context.Functions, name);
         return index == 0 ? null : unchecked((ushort)index);
     }
 

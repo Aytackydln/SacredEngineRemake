@@ -43,6 +43,7 @@ public sealed class HostSectorEntryInstalledTests
         var session = peer.HostSession!;
         var join = session.JoinInitialWorldAsync(peer.Token);
         var messages = new List<GoldMessage>();
+        GoldMessage? sectorReply = null;
         var preparedCreatureCount = 0;
         WorldScriptCreatedItem[] preparedItems = [];
         WorldScriptCreatedEffect[] preparedEffects = [];
@@ -70,7 +71,8 @@ public sealed class HostSectorEntryInstalledTests
                     reply[40 + index] = 1;
                     reply[49 + index] = 1;
                 }
-                await peer.SendAsync(new GoldMessage(0x148, 0, 0, 1, reply));
+                sectorReply = new GoldMessage(0x148, 0, 0, 1, reply);
+                await peer.SendAsync(sectorReply);
             }
         }
         Assert.AreEqual(1, messages.Count(message => message.Opcode == GoldWorldEntryCodec.HostUploadOpcode));
@@ -194,7 +196,7 @@ public sealed class HostSectorEntryInstalledTests
         Assert.AreEqual(session.Startup.Execution.Quests.Journal.Count, bank.Sections[0].Count);
         Assert.AreEqual(117, bank.Sections[GoldWorldBankLayout.MercenaryPlacementBankSection].Count);
         var authoredTriggers = SacredWorldTriggerArchive.Load(Path.Combine(installation, "World", "Triggers.PAK")).Records;
-        var uploadedTriggers = bank.Sections[6].Records;
+        var uploadedTriggers = bank.Sections[GoldWorldBankLayout.RuntimeTriggerBankSection].Records;
         Assert.AreEqual((int)session.Startup.Triggers.Count, uploadedTriggers.Count);
         Assert.IsTrue(cellMap.All(pair => GoldWorldTriggerState.FromPayload(uploadedTriggers[(int)pair.Trigger].Data).Reference == pair.Trigger));
         using var scenery = StaticPakArchive.Load(Path.Combine(installation, "World", "Static.pak"));
@@ -293,10 +295,19 @@ public sealed class HostSectorEntryInstalledTests
         Assert.IsTrue(nativeChest.ItemState!.ItemData.SequenceEqual(producedChest.ItemState!.ItemData));
         Assert.IsFalse(join.IsCompleted);
         Assert.AreEqual((byte)0, session.Replicas.LocalPlayerSlot);
+        Assert.ThrowsException<InvalidOperationException>(() => session.GetApprovedPeerReadinessFlags(session.Replicas));
         await peer.SendAsync(new GoldMessage(0x18, 0, 1, 0, []));
         await join;
         Assert.AreEqual(WorldHostInitializationPhase.InitialWorldUploadApproved, session.Phase);
         Assert.AreEqual((byte)1, session.Replicas.LocalPlayerSlot);
+        var graphicalReplica = new GoldWorldReplica();
+        graphicalReplica.BeginSectorInterest(session.InitialWorldInterest!);
+        Assert.ThrowsException<InvalidOperationException>(() => session.GetApprovedPeerReadinessFlags(graphicalReplica));
+        graphicalReplica.SeedCharacter(session.Character!.HeroConstruction.RuntimePublication!);
+        Assert.IsTrue(session.TrySeedApprovedInitialWorld(graphicalReplica));
+        Assert.ThrowsException<InvalidOperationException>(() => session.GetApprovedPeerReadinessFlags(graphicalReplica));
+        graphicalReplica.Apply(GoldGameEventDecoder.Decode(sectorReply!));
+        Assert.AreEqual(0x110u, session.GetApprovedPeerReadinessFlags(graphicalReplica));
         Assert.IsTrue(session.Replicas.Objects.ContainsKey(startupReference));
         Assert.IsNotNull(session.Replicas.Objects[callbackItem.BaseState.ObjectReference].Item);
         Assert.IsNotNull(session.Replicas.Objects[preparedEffects[0].BaseState.ObjectReference].Fx);
@@ -304,6 +315,14 @@ public sealed class HostSectorEntryInstalledTests
             session.Replicas.ScriptResources.ObjectBindings[boundItem.BaseState.ScriptResourceId]);
         Assert.IsTrue(session.Replicas.Objects.ContainsKey(trader.ObjectReference));
         using var archive = SacredGameplayWorldFactory.Load(installation);
+        var retiredLoad = SacredNetworkWorldBinding.LoadAsync(archive, graphicalReplica, peer.Token);
+        graphicalReplica.Clear();
+        using (var retired = await retiredLoad)
+        {
+            Assert.IsFalse(retired.IsCurrentSession);
+            Assert.ThrowsException<InvalidOperationException>(() => _ = retired.LocalHero);
+            retired.Update();
+        }
         using var binding = await SacredNetworkWorldBinding.LoadAsync(archive, session.Replicas, peer.Token);
         binding.IsMinimalHostApproved = () => true;
         var catalog = new ItemCatalog(ItemsPakArchive.Load(Path.Combine(installation, "pak", "Items.pak"))
@@ -359,6 +378,66 @@ public sealed class HostSectorEntryInstalledTests
         Assert.IsTrue(selectors.Contains(0u), "The authored main-quest icon must remain available.");
         Assert.AreEqual(0u, session.Replicas.ScriptVariables.UnknownSlotCount);
         Assert.IsTrue(session.Replicas.SectorWork.IsComplete);
+        binding.Dispose();
+        Assert.IsFalse(binding.IsCurrentSession);
+        Assert.AreEqual((byte)1, session.Replicas.LocalPlayerSlot);
+        await CheckApprovedHostMovementAndInterestAsync(peer, session);
+    }
+
+    private static async Task CheckApprovedHostMovementAndInterestAsync(GoldLoopbackPeer peer, WorldHostInitializationSession session)
+    {
+        var replicas = session.Replicas;
+        var slot = replicas.LocalPlayerSlot;
+        var previous = replicas.SectorInterest.Center;
+        var hero = replicas.Objects[slot];
+        const ushort destinationSector = 2727;
+        // The original-server scene reached this outdoor destination after graphical readiness.
+        var destination = new GoldObjectPosition(
+            (int)MathF.Round(3410.5068f * SacredNetworkPosition.NativeUnitsPerTile),
+            (int)MathF.Round(2657.4924f * SacredNetworkPosition.NativeUnitsPerTile), 0, destinationSector);
+        var move = GoldObjectPositionCodec.Create(slot, slot, destination, hero.BaseState.Word28);
+        await Assert.ThrowsExceptionAsync<InvalidOperationException>(() =>
+            session.SendApprovedOwnedMovementAsync(move with { Origin = 2 }));
+        await Assert.ThrowsExceptionAsync<InvalidOperationException>(() =>
+            session.SendApprovedOwnedMovementAsync(GoldWorldEnvironmentCodec.CreateRequest(slot)));
+        Assert.AreEqual(hero.InstanceVersion, replicas.Objects[slot].InstanceVersion);
+        Assert.AreEqual(hero.BaseState.Sector, replicas.Objects[slot].BaseState.Sector);
+
+        await session.SendApprovedOwnedMovementAsync(move);
+        var current = replicas.Objects[slot];
+        Assert.AreEqual(hero.InstanceVersion, current.InstanceVersion);
+        Assert.AreEqual(destination, new GoldObjectPosition(current.BaseState.X, current.BaseState.Y,
+            current.BaseState.Surface, current.BaseState.Sector));
+
+        var request = GoldSectorInterestPlanner.Create(session.Startup!.SectorIndex, destinationSector, previous,
+            checked((uint)session.References.Available));
+        await session.SendMinimalSectorInterestAsync(request);
+        Assert.IsTrue(peer.Connection.Diagnostics.Recent.Any(entry => entry.Outgoing && entry.Opcode == GoldObjectLifecycleLayout.ReleaseOpcode),
+            "The departed neighborhood has generated objects to release.");
+        var wire = new List<GoldMessage>();
+        while (!wire.Any(message => message.Opcode == GoldObjectLifecycleLayout.ReleaseOpcode))
+            wire.AddRange((await peer.ReadClientBatchAsync()).Where(message => message.Opcode is
+                GoldObjectPositionCodec.Opcode or GoldSectorInterestLayout.Opcode or GoldObjectLifecycleLayout.ReleaseOpcode));
+        CollectionAssert.AreEqual(new ushort[] { GoldObjectPositionCodec.Opcode, GoldSectorInterestLayout.Opcode },
+            wire.Take(2).Select(message => message.Opcode).ToArray());
+        CollectionAssert.AreEqual(move.Payload, wire[0].Payload);
+        CollectionAssert.AreEqual(request.ToPayload(), wire[1].Payload);
+        Assert.AreEqual(destinationSector, replicas.SectorInterest.Center);
+        Assert.IsFalse(replicas.SectorInterest.IsConfirmed);
+        await Assert.ThrowsExceptionAsync<InvalidOperationException>(() => session.SendMinimalSectorInterestAsync(request));
+
+        var reply = new byte[GoldSectorEntryLayout.Size];
+        var entered = replicas.SectorInterest.Requested.OrderBy(sector => sector == destinationSector ? 0 : 1).ToArray();
+        for (var index = 0; index < entered.Length; index++)
+            BinaryPrimitives.WriteUInt16LittleEndian(reply.AsSpan(GoldSectorEntryLayout.SectorsOffset + index * sizeof(ushort)), entered[index]);
+        await peer.SendAsync(new GoldMessage(GoldSectorEntryLayout.Opcode, 0, 0, 0, reply));
+        GoldSectorWork? next;
+        while ((next = (await session.ReadNextSectorWorkAsync(peer.Token)).Work) is null)
+            await Task.Delay(5, peer.Token);
+        Assert.AreEqual(destinationSector, next.Entry.Sector);
+        Assert.IsTrue(replicas.SectorInterest.IsConfirmed);
+        Assert.IsTrue(session.IsCurrent);
+        Assert.AreEqual(hero.InstanceVersion, replicas.Objects[slot].InstanceVersion);
     }
 
     [TestMethod]
@@ -383,13 +462,33 @@ public sealed class HostSectorEntryInstalledTests
         while (request is null)
             foreach (var message in await peer.ReadClientBatchAsync())
                 if (message.Opcode == 0x148) request = GoldSectorInterestRequest.FromPayload(message.Payload);
-        // Confirm the whole requested neighborhood, with the first neighbor
-        // ordered first. The original server's exact reply is checked separately.
+        // Confirm the first neighbor separately so both waiters see a partial neighborhood.
         var reply = new byte[62];
         var ordered = new ushort[] { 2502 }.Concat(Enumerable.Range(0, 9).Select(request.GetEnteredSector).Where(id => id != 2502)).ToArray();
         for (var index = 0; index < ordered.Length; index++)
         { BinaryPrimitives.WriteUInt16LittleEndian(reply.AsSpan(4 + index * 2), ordered[index]); reply[40 + index] = 1; reply[49 + index] = 1; }
-        await peer.SendAsync(new GoldMessage(0x148, 0, 0, 1, reply)); await interest;
+        var partial = new byte[GoldSectorEntryLayout.Size];
+        BinaryPrimitives.WriteUInt16LittleEndian(partial.AsSpan(GoldSectorEntryLayout.SectorsOffset), ordered[0]);
+        partial[GoldSectorEntryLayout.ScriptModesOffset] = 1;
+        partial[GoldSectorEntryLayout.InitializeFlagsOffset] = 1;
+        await peer.SendAsync(new GoldMessage(GoldSectorEntryLayout.Opcode, 0, 0, 1, partial));
+        while ((await session.ReadNextSectorWorkAsync(peer.Token)).Work is null)
+            await Task.Delay(5, peer.Token);
+        Assert.IsFalse(interest.IsCompleted, "One actual instruction does not confirm the whole neighborhood.");
+
+        using var cancelWaiter = CancellationTokenSource.CreateLinkedTokenSource(peer.Token);
+        var canceledInterest = session.RequestInitialInterestAsync(installation, cancelWaiter.Token);
+        cancelWaiter.Cancel();
+        await Assert.ThrowsExceptionAsync<TaskCanceledException>(() => canceledInterest);
+        Assert.IsFalse(interest.IsCompleted);
+
+        BinaryPrimitives.WriteUInt16LittleEndian(reply.AsSpan(GoldSectorEntryLayout.SectorsOffset), 0);
+        reply[GoldSectorEntryLayout.ScriptModesOffset] = 0;
+        reply[GoldSectorEntryLayout.InitializeFlagsOffset] = 0;
+        await peer.SendAsync(new GoldMessage(GoldSectorEntryLayout.Opcode, 0, 0, 1, reply));
+        await interest;
+        await session.RequestInitialInterestAsync(installation, peer.Token);
+        Assert.AreEqual(1, peer.Connection.Diagnostics.Recent.Count(row => row.Outgoing && row.Opcode == GoldSectorEntryLayout.Opcode));
         Assert.AreEqual(true, await session.InitializeSectorAsync(installation, 2502, peer.Token));
         var init = session.RegionInitialization!.InitialSector!;
         Assert.AreEqual(1881, startup.SectorRestoreSource!.Count);

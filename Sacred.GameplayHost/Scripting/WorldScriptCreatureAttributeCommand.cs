@@ -1,18 +1,33 @@
 using Sacred.Assets.GameBin;
 using Sacred.Core.GameBin.Scripts;
+using Sacred.Core.Runtime;
 
 namespace Sacred.GameplayHost.Scripting;
 
-/// <summary>Gold 0x48DF30 numeric-resource SetCV startup caller. Target lookup
+/// <summary>Gold 0x48DF30 numeric-resource SetCV. Target lookup
 /// precedes its creature cast; missing or non-creature bindings have no effect.</summary>
 public static class WorldScriptCreatureAttributeCommand
 {
+    internal static string? ReadRegionTarget(SacredScriptCommand command)
+    {
+        if (command.Opcode != SacredScriptExecutionOpcodes.SetCreatureBaseAttribute) return null;
+        var operands = SacredScriptOperandReader.Read(command);
+        if (operands.Count != 3 ||
+            operands[0] is not { Kind: SacredScriptArgumentKind.NullTerminatedString, Text: { } name } ||
+            !name.StartsWith("res:", StringComparison.OrdinalIgnoreCase) ||
+            operands[1] is not { Kind: SacredScriptArgumentKind.Integer, Integer: >= 0 and < SacredActorValuesLayout.BaseAttributeCount } ||
+            operands[2] is not { Kind: SacredScriptArgumentKind.Integer, Integer: not null })
+            return null;
+        return name;
+    }
+
     public static void Apply(WorldScriptExecutionContext context, SacredScriptCommand command,
         WorldScriptCreatureWorld world, WorldScriptCreatureAssets assets,
         WorldScriptCreatureRuntime runtime, Action<string> log)
     {
-        if (!context.IsExecutingStartup || !context.Multiplayer)
-            throw new NotSupportedException("SetCV requires its compared multiplayer startup caller.");
+        var liveRegion = context.IsInitializingRegion && context.HasActiveHero == true && ReadRegionTarget(command) is not null;
+        if ((!context.IsExecutingStartup && !liveRegion) || !context.Multiplayer)
+            throw new NotSupportedException("SetCV requires its compared multiplayer startup or region caller.");
         var name = ""; var index = -1; var value = 0;
         foreach (var operand in SacredScriptOperandReader.Read(command))
         {
@@ -34,8 +49,11 @@ public static class WorldScriptCreatureAttributeCommand
         var template = assets.Creatures.Entries.Single(row => row.ItemType == actor.Base.ObjectType);
         var next = WorldCreatureScriptBaseAttribute.Apply(actor, index, value, template, assets.Results,
             assets.Levels, assets.Progression, assets.LevelDefinitions, assets.Equipment!, runtime.Difficulty,
-            runtime.Owner, context.Multiplayer, runtime.RequirePlayerCount());
+            runtime.Owner, context.Multiplayer,
+            liveRegion ? runtime.EnteredPlayerCount?.Invoke() ?? throw new InvalidOperationException("Region SetCV requires the current player count.")
+                : runtime.RequirePlayerCount(),
+            liveRegion ? world.EquipmentFactory.Items : null);
         world.UpdateScriptActor(next);
-        log($"Startup SetCV: ref {reference}, base attribute {index}, input {value}; current-level results and health private, no publication.");
+        log($"Script SetCV: ref {reference}, base attribute {index}, input {value}; current-level results and health updated.");
     }
 }

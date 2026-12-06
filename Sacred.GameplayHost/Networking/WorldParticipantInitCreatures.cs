@@ -2,7 +2,6 @@ using System.Diagnostics;
 using Sacred.Assets.GameBin;
 using Sacred.Assets.GameBin.Balance;
 using Sacred.Core.GameBin.Scripts;
-using Sacred.Core.Pak.Items;
 using Sacred.Core.Runtime;
 using Sacred.Core.World;
 using Sacred.GameplayHost.Scripting;
@@ -20,19 +19,19 @@ internal sealed class WorldParticipantInitCreatures(WorldCreatureConstructionAss
     private readonly List<(SacredScriptCommand Command, WorldScriptSectorEnvironment Environment)> _commands = [];
     private readonly Stopwatch _clock = Stopwatch.StartNew();
     private WorldScriptCreatureWorld? _factory;
-    private WorldScriptObjectWorld? _enteredObjects;
+    private WorldParticipantEnteredObjects? _enteredObjects;
     private bool _publishing;
     private int _requestedAt = -1;
     private uint _automaticLevelElapsed = statistics.AutomaticLevelElapsedMilliseconds;
     public bool HasPending => _commands.Count != 0;
     public WorldActiveHeroEquipmentFit? EquipmentFit { get; init; }
     internal IEnumerable<GoldObjectBaseState> EnteredObjects =>
-        (_factory?.EnteredObjects ?? []).Concat(_enteredObjects?.Objects.Select(obj => obj.BaseState) ?? []);
+        (_factory?.EnteredObjects ?? []).Concat(_enteredObjects?.EnteredDoors ?? []);
 
     internal void RetireEntered(WorldScriptExecutionContext context, ushort sector)
     {
         _factory?.RetireEnteredActors(context, sector);
-        _enteredObjects?.RetireEnteredDoors(sector);
+        _enteredObjects?.RetireDoors(sector);
     }
 
     public void AdvanceGameplay(float deltaSeconds)
@@ -118,43 +117,14 @@ internal sealed class WorldParticipantInitCreatures(WorldCreatureConstructionAss
                 population.Publications.Send(message, applyLocally: true);
     }
 
-    public bool TryCreateEnteredDoor(WorldScriptExecutionContext context, SacredScriptCommand command)
+    public bool TryCreateEnteredObject(WorldScriptExecutionContext context, SacredScriptCommand command)
     {
-        if (!context.IsEnteringSector || !SacredScriptCreateObjectReader.TryReadLiteralPlacement(command, out var creation) ||
-            !assets.Items.TryGetValue(creation.TypeId, out var descriptor) || descriptor.ModelDesc.Category != SacredItemCategory.Door)
-            return false;
-        RequireCurrent(context.CurrentSector ?? throw new InvalidOperationException("Entered Door has no executing sector."));
-        _factory ??= CreateFactory();
-        _enteredObjects ??= new(assets.ObjectTemplates.Value, references, index.CreateGrid(), context.WorldTriggers!, terrain.PlayerSlot,
-            population.AllocationCounter, hasActiveHero: true) { Creatures = _factory };
-        _ = references.PeekAvailable(population.EnteredEffects.Count + 1);
-        if (!_enteredObjects.TryCreateParticipantDoor(context, command, population.EnteredEffects.Publish)) return false;
-        var created = _enteredObjects.Objects[^1];
-        foreach (var message in created.EnteredPublications)
-            population.Publications.Send(message, applyLocally: true);
-        log($"Network sector Enter Door: ref {created.BaseState.ObjectReference}, trigger {created.BaseState.TriggerReference}, sector {created.BaseState.Sector}.");
-        return true;
+        if (!context.IsEnteringSector) return false;
+        _enteredObjects ??= new(assets, index, references, terrain, population, GetFactory, RequireCurrent, log);
+        return _enteredObjects.TryCreate(context, command);
     }
 
-    public bool TryCreateFixedEnteredEffect(WorldScriptExecutionContext context, SacredScriptCommand command)
-    {
-        if (!context.IsEnteringSector || !SacredScriptCreateObjectReader.TryReadLiteralPlacement(command, out var creation) ||
-            !assets.Items.TryGetValue(creation.TypeId, out var descriptor) || descriptor.ModelDesc.Category != SacredItemCategory.Effect)
-            return false;
-        var sector = context.CurrentSector ?? throw new InvalidOperationException("Entered Effect has no executing sector.");
-        RequireCurrent(sector);
-        _factory ??= CreateFactory();
-        if (_factory.Effects is not { } effects || !effects.IsFixedEnteredEffect(creation.TypeId)) return false;
-        if (creation.WorldPosition is not { } position ||
-            _factory.Terrain!.GetPopulationTile(context, SacredWorldCoordinates.WorldToTile(position.X),
-                SacredWorldCoordinates.WorldToTile(position.Y)) is null)
-            throw new InvalidDataException("Entered fixed Effect requires its original terrain cell.");
-        _ = references.PeekAvailable(population.EnteredEffects.Count + 1);
-        population.EnteredEffects.Publish();
-        effects.CreateEntered(context, command, _factory);
-        population.Publications.Send(effects.Created[^1].Publication, applyLocally: true);
-        return true;
-    }
+    private WorldScriptCreatureWorld GetFactory() => _factory ??= CreateFactory();
 
     public void Stage(WorldScriptExecutionContext context, SacredScriptCommand command)
     {

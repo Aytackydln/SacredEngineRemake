@@ -63,22 +63,12 @@ public sealed partial class GoldGameConnection
             await _sendGate.WaitAsync(linked.Token).ConfigureAwait(false);
             try
             {
-                // Retain the gate across begin, data and finish. Ordinary sends, time replies and
-                // keepalive frames cannot split the prepared transaction's wire ordering.
+                // Ordinary sends, time replies and keepalive frames cannot interleave with this batch.
                 for (var index = 0; index < messages.Count; index++)
                 {
                     var message = messages[index];
-                    // The peer can reply before the local async write returns.
                     if (index == messages.Count - 1 && message.Opcode == GoldWorldEntryCodec.HostStartOpcode)
-                    {
-                        linked.Token.ThrowIfCancellationRequested();
-                        lock (_lifetimeGate)
-                        {
-                            if (Admission.WorldStartup.HostWorldAvailable)
-                                throw new InvalidOperationException("Host world availability arrived before this connection's finish.");
-                            Volatile.Write(ref _hostUploadFinishSlot, message.Sender);
-                        }
-                    }
+                        ArmHostUploadApproval(message.Sender, linked.Token);
                     await WriteGoldMessageAsync(message, linked.Token).ConfigureAwait(false);
                 }
             }
@@ -88,6 +78,18 @@ public sealed partial class GoldGameConnection
         {
             Stop();
             throw;
+        }
+    }
+
+    private void ArmHostUploadApproval(byte slot, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        lock (_lifetimeGate)
+        {
+            if (Admission.WorldStartup.HostWorldAvailable)
+                throw new InvalidOperationException("Host world availability arrived before this connection's finish.");
+            // The peer can reply before the local async write returns.
+            Volatile.Write(ref _hostUploadFinishSlot, slot);
         }
     }
 }

@@ -221,7 +221,7 @@ internal sealed partial class OfflineCreatureCombat(AssetManager assets, DoorSce
         var ranged = left?.IsRangedAttackWeapon == true || right?.IsRangedAttackWeapon == true;
         var stance = SacredAttackSpeedCalculator.WeaponStance(left, right);
         var targetArmed = creature.Placement.ScriptEquipmentTypes?.Any(type =>
-            assets.TryGetEquipmentDefinition(type, out var item) && item.UsageIdentifier != 0) == true;
+            assets.Catalog.TryGetEquipmentDefinition(type, out var item) && item.UsageIdentifier != 0) == true;
         var reach = ranged ? 800 : (assets.MeleeReach?.Pair(PlayerCombatArtRules.CreatureType(assets, hero),
             stance != 0, creature.Placement.TypeId, targetArmed) ?? 130) + 30;
         return new(creature, model, reach, ranged, hero, surface());

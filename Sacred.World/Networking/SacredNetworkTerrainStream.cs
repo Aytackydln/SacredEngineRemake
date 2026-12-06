@@ -18,12 +18,12 @@ internal sealed class SacredNetworkTerrainStream : IDisposable
     private IReadOnlyDictionary<ushort, Sector> _published;
 
     public SacredNetworkTerrainStream(Func<ushort, Task<Sector?>> loadSector, GoldWorldReplica replicas,
-        IReadOnlyDictionary<ushort, Sector> initial, VisibleWorld world, long session, long revision)
+        IReadOnlyDictionary<ushort, Sector> initial, VisibleWorld world, long session, long revision, ushort centerId)
     {
         (_loadSector, _replicas, _session, _revision) = (loadSector, replicas, session, revision);
         Sectors = initial;
         _published = initial;
-        _center = CenterId();
+        _center = centerId;
         World = initial.TryGetValue(_center, out var center) ? new(center.Coord, world.Sectors, world.LoadingSectors) : world;
     }
 

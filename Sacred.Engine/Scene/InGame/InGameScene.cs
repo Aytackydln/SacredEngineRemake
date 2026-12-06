@@ -244,7 +244,7 @@ internal sealed partial class InGameScene : IGameScene
     internal bool SelectPlayerCharacter(uint entryId) => _networkPresentation is null && _player.SelectModel(entryId);
 
     internal Task<TextureAsset> LoadTextureAsync(string textureName, CancellationToken cancellationToken) =>
-        _assets.LoadTextureAsync(textureName, cancellationToken);
+        _assets.Textures.LoadTextureAsync(textureName, cancellationToken);
 
     internal void Teleport(Vector2 destination)
     {
@@ -280,7 +280,7 @@ internal sealed partial class InGameScene : IGameScene
         if (option.Equals("server-actors", StringComparison.OrdinalIgnoreCase) && _networkPresentation is { } actors)
         {
             message = value.Split(' ', StringSplitOptions.RemoveEmptyEntries) is ["sector", var sector] && ushort.TryParse(sector, out var id)
-                ? actors.DescribeSectorActors(id) : actors.DescribeNearbyActors();
+                ? actors.Diagnostics.DescribeSectorActors(id) : actors.Diagnostics.DescribeNearbyActors();
             return true;
         }
         if (_networkPresentation is { } network &&

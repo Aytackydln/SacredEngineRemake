@@ -13,9 +13,7 @@ public sealed class WorldScriptTriggerRegistry : IWorldScriptTriggerRegistry
     private readonly Dictionary<uint, GoldWorldTriggerState> _records = [];
     private readonly Dictionary<string, uint> _names = new(WorldScriptNameComparer.Instance);
     private readonly GoldTriggerReferencePool _grants;
-    private readonly SacredSectorGrid? _sectors;
-    private readonly Dictionary<uint, uint> _patches = [];
-    private readonly List<(ushort Sector, SacredScriptPosition Position)> _pendingPositions = [];
+    private readonly WorldScriptTriggerPatches _patches;
     private readonly List<GoldMessage> _publications = [];
     private uint? _initialGrantGap;
     public IReadOnlyList<GoldMessage> Publications => _publications.AsReadOnly();
@@ -24,7 +22,7 @@ public sealed class WorldScriptTriggerRegistry : IWorldScriptTriggerRegistry
     {
         ArgumentNullException.ThrowIfNull(source);
         _grants = grants ?? throw new ArgumentNullException(nameof(grants));
-        _sectors = sectors;
+        _patches = new(sectors);
         AuthoredTableBound = source.Header.TriggerCount;
         Count = AuthoredTableBound;
         for (uint i = 0; i < source.Records.Count; i++)
@@ -33,15 +31,13 @@ public sealed class WorldScriptTriggerRegistry : IWorldScriptTriggerRegistry
             _records.Add(i, new(row.Reference, row.Flags, row.State, row.Referent, row.Parameter));
         }
         Records = new ReadOnlyDictionary<uint, GoldWorldTriggerState>(_records);
-        Patches = new ReadOnlyDictionary<uint, uint>(_patches);
-        PendingPositions = _pendingPositions.AsReadOnly();
     }
     public uint AuthoredTableBound { get; }
     public uint Count { get; private set; }
     public uint UnknownSlotCount => Count - (uint)_records.Count;
     public IReadOnlyDictionary<uint, GoldWorldTriggerState> Records { get; }
-    public IReadOnlyDictionary<uint, uint> Patches { get; }
-    public IReadOnlyList<(ushort Sector, SacredScriptPosition Position)> PendingPositions { get; }
+    public IReadOnlyDictionary<uint, uint> Patches => _patches.Mappings;
+    public IReadOnlyList<(ushort Sector, SacredScriptPosition Position)> PendingPositions => _patches.Positions;
     public uint? Find(string name) => _names.TryGetValue(name, out var reference) ? reference : null;
 
     /// <summary>Only bank 1 section 6, in runtime slot order. Gold 0x63C910
@@ -115,23 +111,8 @@ public sealed class WorldScriptTriggerRegistry : IWorldScriptTriggerRegistry
 
     /// <summary>Gold startup 0x463F50: replace the packed cell mapping and queue tile positions.
     /// Duplicate mapping or queued XYZ ends the entire current command, including its remaining cells.</summary>
-    public void Patch(SacredScriptTriggerPatch patch, Action<SacredScriptPosition>? markTile)
-    {
-        if (_sectors is null) throw new InvalidDataException("TriggerPatch requires the authored KEYX sector lookup.");
-        if (!_names.TryGetValue(patch.Name, out var reference))
-            throw new InvalidDataException($"Unresolved trigger '{patch.Name}'.");
-        foreach (var cell in patch.Cells)
-        {
-            var surface = cell.Z < 2 ? 0u : unchecked((uint)cell.Z);
-            var key = unchecked(((uint)cell.X << 14 | (uint)cell.Y) << 4 | surface);
-            if (_patches.TryGetValue(key, out var current) && current == reference) return;
-            _patches[key] = reference;
-            if (_pendingPositions.Any(position => position.Position.X == cell.X && position.Position.Y == cell.Y &&
-                unchecked((byte)position.Position.Z) == unchecked((byte)cell.Z))) return;
-            _pendingPositions.Add((unchecked((ushort)_sectors.GetSector(cell.X, cell.Y)), cell with { Z = unchecked((byte)cell.Z) }));
-            markTile?.Invoke(cell);
-        }
-    }
+    public void Patch(SacredScriptTriggerPatch patch, Action<SacredScriptPosition>? markTile) =>
+        _patches.Apply(patch, Find, markTile);
 
     internal void PatchAndPublish(SacredScriptTriggerPatch patch, byte owner, Action<SacredScriptPosition> markTile)
     {

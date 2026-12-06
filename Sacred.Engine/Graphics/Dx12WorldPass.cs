@@ -94,7 +94,7 @@ internal sealed class Dx12WorldPass : IDisposable
         DebugUiControlState debugUiControls)
     {
         _graphics = graphics;
-        _weather = new(graphics, assets, textureUploader);
+        _weather = new(graphics, assets.Textures, textureUploader);
         for (var slot = Dx12DescriptorLayout.FirstModelTexture + Dx12DescriptorLayout.MaximumModelTextures - 1;
              slot >= Dx12DescriptorLayout.FirstModelTexture;
              slot--)
@@ -139,7 +139,7 @@ internal sealed class Dx12WorldPass : IDisposable
             _surfaceLights.ShaderResourceHandle,
             _playerOcclusionMap.ShaderResourceHandle,
             Dx12DeviceContext.FrameCount);
-        _gpuParticles = new(graphics.Device,textureUploader,assets,_sprites,() => graphics.WaitForGpu(ReleaseRetiredResources));
+        _gpuParticles = new(graphics.Device,textureUploader,assets.WorldSprites,_sprites,() => graphics.WaitForGpu(ReleaseRetiredResources));
         _graphics.FrameSubmitted += _gpuParticles.WorldEmission.CommitSubmission;
         _lightHalos = new Dx12LightHaloPass(
             graphics.Device,
@@ -155,11 +155,11 @@ internal sealed class Dx12WorldPass : IDisposable
             graphics.SrvDescriptorSize,
             Dx12DescriptorLayout.FirstMinimap,
             Dx12DeviceContext.FrameCount,
-            assets,
+            assets.Textures,
             coord => worldArchive.TryGetMinimapTextureName(coord, out var textureName) ? textureName : null,
             gameDirectory);
         _modelTextures = new Dx12ModelTextureCache(
-            assets,
+            assets.Textures,
             textureUploader,
             _textureUploads,
             graphics.CommandList,
@@ -218,8 +218,8 @@ internal sealed class Dx12WorldPass : IDisposable
         _commandRecorder.GpuParticles = _gpuParticles;
         _gameUi = new GameUiFrame(graphics, textureUploader, input, gameDirectory);
         _hud = new Dx12BottomHudPass(assets, gameDirectory, graphics, textureUploader);
-        _escapeMenu = new Dx12EscapeMenuPass(assets, gameDirectory, graphics, textureUploader);
-        _mapUi = new Dx12WorldMapUiPass(assets, gameDirectory, graphics, textureUploader);
+        _escapeMenu = new Dx12EscapeMenuPass(assets.Textures, gameDirectory, graphics, textureUploader);
+        _mapUi = new Dx12WorldMapUiPass(assets.Textures, gameDirectory, graphics, textureUploader);
         _commandRecorder.Weather = _weather;
         _worldUi = new Dx12WorldUiPass(graphics, _commandRecorder, _minimap, _debugOverlay, _imgui, _gameUi, _debugPanel, _hud, _escapeMenu, _mapUi, debugUiControls);
     }

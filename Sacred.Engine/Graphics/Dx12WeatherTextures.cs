@@ -15,7 +15,7 @@ internal sealed class Dx12WeatherTextures : IDisposable
     private readonly Task<TextureAsset>[] _loads;
     private readonly ID3D12Resource?[] _textures = new ID3D12Resource?[2];
 
-    public Dx12WeatherTextures(AssetManager assets, Dx12DeviceContext graphics, Dx12TextureUploader uploader)
+    public Dx12WeatherTextures(EngineTextureAssets assets, Dx12DeviceContext graphics, Dx12TextureUploader uploader)
     {
         (_graphics, _uploader) = (graphics, uploader);
         // Gold 0x419390 / 0x4196E2. Do not substitute generic smoke or snow textures.

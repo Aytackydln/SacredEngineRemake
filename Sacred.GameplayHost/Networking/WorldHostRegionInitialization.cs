@@ -86,20 +86,12 @@ public sealed class WorldHostRegionInitialization
         }
         return source.Environment.Region;
     }
-    private int FindFunction(string name)
-    {
-        for (var index = 0; index < _startup.Execution.Functions.Count; index++)
-            if (WorldScriptNameComparer.Instance.Equals(_startup.Execution.Functions[index].Name, name)) return index;
-        return -1;
-    }
+    private int FindFunction(string name) => WorldScriptFunctionLookup.FindFirst(_startup.Execution.Functions, name);
     private bool Invoke(ushort index, CancellationToken token, bool publishLive)
     {
-        var triggers = _startup.Triggers.Publications;
-        var creatures = _startup.Objects.Creatures?.Prepared;
+        var worldPublications = new WorldHostTriggerAndCreaturePublications(_startup);
         var quests = _startup.Execution.Quests?.ActivationPublications;
         var scriptMessages = _startup.Execution.RegionScriptPublications;
-        var triggerIndex = triggers.Count;
-        var actorIndex = creatures?.Count ?? 0;
         var questIndex = quests?.Count ?? 0;
         var scriptIndex = scriptMessages.Count;
         var completed = WorldScriptRegionCallbackProfile.TryInvoke(_startup.Execution, index, token, out var blocker,
@@ -109,9 +101,7 @@ public sealed class WorldHostRegionInitialization
 
         void AppendCommandPublications()
         {
-            while (triggerIndex < triggers.Count) _publications.Add(triggers[triggerIndex++]);
-            if (creatures is not null)
-                while (actorIndex < creatures.Count) _publications.AddRange(creatures[actorIndex++].Publications);
+            worldPublications.AppendTo(_publications);
             if (quests is not null)
                 while (questIndex < quests.Count) _publications.Add(quests[questIndex++]);
             while (scriptIndex < scriptMessages.Count) _publications.Add(scriptMessages[scriptIndex++]);

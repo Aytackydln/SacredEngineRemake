@@ -24,9 +24,8 @@ internal static class WorldHostSectorEntryContinuation
             var region = session.RegionInitialization ?? throw new InvalidOperationException("Sector entry needs its initialized region.");
             if (!ReferenceEquals(region.InitialSector, owner)) throw new InvalidOperationException("Sector entry belongs to a different sector instruction.");
             var init = owner;
-            var current = session.Replicas.SectorWork.Work.Values.OrderBy(work => work.Id)
-                .FirstOrDefault(work => work.State is GoldSectorWorkState.Queued or GoldSectorWorkState.Executing);
-            if (!init.IsCompleted || !ReferenceEquals(current, init.Instruction) || current?.State != GoldSectorWorkState.Executing || !current.ExecuteScripts)
+            var current = session.Replicas.SectorWork.PeekNextPending();
+            if (!init.IsCompleted || !init.OwnsExecutingEnter(current))
                 throw new NotSupportedException("Sector entry needs the same executing server instruction and completed Init.");
             if (!init.RegionEntryCompleted || region.Entry is null || region.Entry.IsPending)
                 throw new NotSupportedException("Sector entry requires completed EnterRegion on the same instruction.");

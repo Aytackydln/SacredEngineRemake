@@ -131,51 +131,21 @@ internal sealed partial class GameServerClientController : IDisposable
         if (_sectorInterest is { } interest) interest.ParticipantDeparture = executor.Depart;
     }
 
-    public Task SendPeerReadyAsync()
-    {
-        if (IsMinimalHostApproved)
-        {
-            if (!WorldReplicas.SectorInterest.IsConfirmed ||
-                !WorldReplicas.Objects.TryGetValue(PlayerSlot, out var local) ||
-                local.BaseState.Owner != PlayerSlot || local.Creature is null ||
-                !WorldReplicas.Sectors.ContainsKey(local.BaseState.Sector))
-                throw new InvalidOperationException("First-host peer readiness requires the approved local actor and confirmed sector.");
-            var flags = _hostSession!.Replicas.Session.GameFlags ??
-                throw new InvalidOperationException("First-host peer readiness requires the native session flags.");
-            return SendPeerReadyForSessionAsync(_connection!, PlayerSlot, flags);
-        }
-        if (WorldReplicas.WorldTriggers.Pending.Count != 0)
-            throw new InvalidOperationException($"Peer readiness requires native trigger world effects: {WorldReplicas.WorldTriggers.Pending.Count} pending. Inspect set server resources before retrying.");
-        if (!IsParticipantWorldApproved || WorldReplicas.LocalPlayerSlot == 0 || WorldReplicas.Sectors.Count == 0 || !WorldReplicas.WorldBanks.IsComplete)
-            throw new InvalidOperationException("Peer readiness requires approved character upload, confirmed world sectors and all four native world banks.");
-        if (!WorldReplicas.SectorWork.IsComplete)
-            throw new InvalidOperationException($"Peer readiness requires completion of requested native sector work: {WorldReplicas.SectorWork.PendingCount} pending, {WorldReplicas.SectorWork.FailedCount} failed. Inspect set server work before retrying.");
-        return SendPeerReadyForSessionAsync(_connection!, PlayerSlot, WorldReplicas.Session.GameFlags ?? 0);
-    }
-
-    public void RetainPublishedStartupStatistics()
-    {
-        if (IsWorldApproved && _startupStatistics is { } statistics)
-            WorldReplicas.Statistics.RetainLocalPublication(statistics);
-    }
-
     public Task SendOwnedMovementAsync(GoldMessage message)
     {
         if (WorldReplicas.Session.IsPaused == true) throw new InvalidOperationException("Movement waits for the server to resume.");
         if (!IsWorldApproved || message.Sender != PlayerSlot || message.Origin != PlayerSlot)
             throw new InvalidOperationException("Movement requires the current approved local identity.");
         var decoded = GoldGameEventDecoder.Decode(message);
-        var reference = decoded switch { GoldMovementEvent move => move.ObjectReference, GoldMovementEndEvent end => end.ObjectReference,
-            GoldIdleEvent idle => idle.ObjectReference,
-            GoldObjectPositionEvent position when message.Opcode == GoldObjectPositionCodec.Opcode => position.ObjectReference,
-            _ => throw new ArgumentException("Expected a movement message.", nameof(message)) };
+        var reference = GoldMovementPacketCodec.GetActorReference(decoded) ??
+            throw new ArgumentException("Expected a movement message.", nameof(message));
         if (reference != PlayerSlot) throw new InvalidOperationException("Local navigation can control only the owned hero.");
         if (!WorldReplicas.Objects.TryGetValue(reference, out var hero) || hero.BaseState.Owner != PlayerSlot ||
             (hero.BaseState.Flags & GoldObjectLifecycleLayout.InactiveFlag) != 0)
             throw new InvalidOperationException("Movement requires an active hero still owned by this participant.");
         if (hero.Creature?.IsSleeping == true)
             throw new InvalidOperationException("Movement waits for the native wake state.");
-        if (IsMinimalHostApproved) return _hostSession!.SendApprovedOwnedMovementAsync(message);
+        if (IsFirstHostApproved) return _hostSession!.SendApprovedOwnedMovementAsync(message);
         return _connection!.SendAsync(message).AsTask();
     }
 

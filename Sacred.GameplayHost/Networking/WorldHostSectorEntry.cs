@@ -51,6 +51,29 @@ public sealed class WorldHostSectorEntry
         Blocker = null;
         NeededReferences = 0;
         FunctionIndex = WorldScriptSectorEntryCallback.Select(context, environment, bindings);
+        if (!TryPreflight(context, environment, setting, availableReferences)) return false;
+        try
+        {
+            var publications = new WorldHostSectorEntryPublications(context);
+            IsCompleted = WorldScriptSectorEntryCallback.TryInvoke(context, environment, setting, FunctionIndex, selected =>
+            {
+                if (selected == 0 || selected >= context.Functions.Count) return true;
+                new WorldScriptExecutor(context, (state, command) =>
+                {
+                    if (command.Opcode != SacredScriptPopulation.Opcode) return false;
+                    _population.Execute(state, command, setting); return true;
+                }).Invoke(selected, token);
+                return true;
+            });
+            if (IsCompleted) Publications = publications.Collect(_fills);
+            return IsCompleted;
+        }
+        catch { context.IsInvalidated = true; throw; }
+    }
+
+    private bool TryPreflight(WorldScriptExecutionContext context, WorldScriptSectorEnvironment environment, uint setting,
+        int availableReferences)
+    {
         if (FunctionIndex is { } index && index > 0 && index < context.Functions.Count)
         {
             var preview = environment.Snapshot();
@@ -87,7 +110,7 @@ public sealed class WorldHostSectorEntry
                         }
                         Blocker = _population.EntryBlocker(command, setting, preview);
                     }
-                    if (command.Opcode == 8 && context.ObjectWorld is WorldScriptObjectWorld objects)
+                    if (command.Opcode == SacredScriptCommandHeaderLayout.CreateObjectOpcode && context.ObjectWorld is WorldScriptObjectWorld objects)
                     { objects.PrepareEntered(context, command, environment); NeededReferences++; continue; }
                 }
                 catch (Exception error) when (error is InvalidDataException or NotSupportedException)
@@ -96,42 +119,13 @@ public sealed class WorldHostSectorEntry
                 return false;
             }
         }
+
         if (availableReferences < NeededReferences)
         {
             Blocker = $"Sector Enter needs up to {NeededReferences} granted references; {availableReferences} available.";
             return false;
         }
-        try
-        {
-            var creatures = context.CreatureWorld as WorldScriptCreatureWorld;
-            var effects = creatures?.Effects;
-            var priorCreatures = creatures?.Prepared.Count ?? 0;
-            var priorEffects = effects?.Created.Count ?? 0;
-            var objects = context.ObjectWorld as WorldScriptObjectWorld;
-            var priorObjects = objects?.Objects.Count ?? 0;
-            IsCompleted = WorldScriptSectorEntryCallback.TryInvoke(context, environment, setting, FunctionIndex, selected =>
-            {
-                if (selected == 0 || selected >= context.Functions.Count) return true;
-                new WorldScriptExecutor(context, (state, command) =>
-                {
-                    if (command.Opcode != SacredScriptPopulation.Opcode) return false;
-                    _population.Execute(state, command, setting); return true;
-                }).Invoke(selected, token);
-                return true;
-            });
-            if (IsCompleted)
-            {
-                var creaturePublications = creatures?.Prepared.Skip(priorCreatures)
-                    .Select(value => (Offset: value.Blueprint.SourceOffset, Messages: value.Publications)) ?? [];
-                var effectPublications = effects?.Created.Skip(priorEffects)
-                    .Select(value => (Offset: value.SourceOffset, Messages: (IReadOnlyList<GoldMessage>)[value.Publication])) ?? [];
-                var objectPublications = objects?.Objects.Skip(priorObjects)
-                    .Select(value => (Offset: value.SourceOffset, Messages: value.EnteredPublications)) ?? [];
-                Publications = creaturePublications.Concat(effectPublications).Concat(objectPublications).Concat(_fills).OrderBy(value => value.Offset)
-                    .SelectMany(value => value.Messages).ToArray();
-            }
-            return IsCompleted;
-        }
-        catch { context.IsInvalidated = true; throw; }
+
+        return true;
     }
 }

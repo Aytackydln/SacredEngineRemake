@@ -96,8 +96,7 @@ public sealed class WorldSectorPopulationCommand(SacredPopulationDefinitions? de
         var groundFog = false;
         if (!_weatherWithoutGroundFog.Contains(sector.Sector))
         {
-            for (var i = 0; i < 4; i++)
-                groundFog |= ((byte)environment.WeatherValid & 1 << i) != 0 && environment.Weather[i].Type == SectorWeatherKind.GroundFog;
+            groundFog = environment.HasValidWeather(SectorWeatherKind.GroundFog);
             if (!groundFog && recordGroundFog) _weatherWithoutGroundFog.Add(sector.Sector);
         }
         // 0x47CC8C returns while the timer is at or below the threshold, before clearing or spawning.

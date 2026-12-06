@@ -11,6 +11,17 @@ public sealed class WorldScriptObjectCallbacks
     private readonly List<GoldObjectScriptCallback> _records = [];
     public WorldScriptObjectCallbacks() => Records = _records.AsReadOnly();
     public IReadOnlyList<GoldObjectScriptCallback> Records { get; }
+
+    internal static IReadOnlyList<string> PrepareUseAndTake(SacredScriptCreateObject creation)
+    {
+        var names = new List<string>(2);
+        if (creation.UseScript is { } use) names.Add(SacredScriptObjectCallbackLayout.UsePrefix + use);
+        if (creation.TakeScript is { } take) names.Add(SacredScriptObjectCallbackLayout.TakePrefix + take);
+        // Check the names before a factory consumes a reference.
+        foreach (var name in names) _ = GoldObjectScriptCallback.Create(GoldReferenceCodec.FirstObjectReference, name);
+        return names;
+    }
+
     public void Append(GoldObjectScriptCallback callback)
     {
         ArgumentNullException.ThrowIfNull(callback);

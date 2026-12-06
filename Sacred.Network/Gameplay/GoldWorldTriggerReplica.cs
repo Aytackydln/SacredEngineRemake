@@ -53,8 +53,10 @@ public sealed class GoldWorldTriggerReplica
     { Message = update.Message with { Payload = update.Message.Payload.ToArray() } });
     public void Apply(GoldWorldBankSnapshot bank)
     {
-        if (bank.Opcode != GoldWorldBankLayout.Bank1Opcode || bank.Sections[6].Records.Count == 0) return;
-        var records = bank.Sections[6].Records.Select(row => GoldWorldTriggerState.FromPayload(row.Data)).ToArray();
+        if (bank.Opcode != GoldWorldBankLayout.Bank1Opcode) return;
+        var section = bank.Sections[GoldWorldBankLayout.RuntimeTriggerBankSection];
+        if (section.Records.Count == 0) return;
+        var records = section.Records.Select(row => GoldWorldTriggerState.FromPayload(row.Data)).ToArray();
         _records.Clear();
         for (uint slot = 0; slot < records.Length; slot++) _records.Add(slot, records[slot]);
         TableBound = (uint)records.Length;

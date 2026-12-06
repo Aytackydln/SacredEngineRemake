@@ -10,7 +10,7 @@ namespace Sacred.Engine.Rendering;
 /// <summary>Publishes immutable scenery snapshots; object walks and pixel analysis run on a loader thread.</summary>
 internal sealed class TerrainStaticPreparationWorker(AssetManager assets) : IDisposable
 {
-    private readonly TerrainStaticSpriteBuilder _builder = new(assets);
+    private readonly TerrainStaticSpriteBuilder _builder = new(assets.Catalog, assets.WorldSprites);
     private readonly PrioritizedAssetLoadScheduler _scheduler = new("Sacred static scenery preparation");
     private Task<Result>? _task;
     private Sector[] _sectors = [];

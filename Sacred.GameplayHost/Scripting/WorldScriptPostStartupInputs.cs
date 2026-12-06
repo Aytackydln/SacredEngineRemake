@@ -7,4 +7,7 @@ public sealed record WorldScriptPostStartupInputs(bool ConnectionPresent, bool C
 
 /// <summary>Caller selection, separate from function-body completion. Index zero
 /// can be selected by name but the native function dispatcher does not execute it.</summary>
-public sealed record WorldScriptPostStartupInvocation(int FunctionIndex, uint ActorReference);
+public sealed record WorldScriptPostStartupInvocation(int FunctionIndex, uint ActorReference)
+{
+    internal bool RequiresActorBinding => FunctionIndex != 0 && ActorReference != 0;
+}

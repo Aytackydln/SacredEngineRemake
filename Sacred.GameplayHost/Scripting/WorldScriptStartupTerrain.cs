@@ -1,6 +1,7 @@
 using System.Buffers.Binary;
 using Sacred.Core.Pak.Items;
 using Sacred.Core.World;
+using Sacred.Core.World.Pathing;
 using Sacred.Network.Gameplay;
 using Sacred.World;
 
@@ -15,6 +16,7 @@ public sealed partial class WorldScriptStartupTerrain
     private readonly WorldScriptCreatureAssets _assets;
     private readonly SacredSectorGrid _grid;
     private readonly Action<string> _log;
+    private readonly WorldScriptSectorReload _reload;
     private WorldScriptExecutionContext? _context;
     private readonly Dictionary<uint,WorldScriptCreatedObject> _groundObjects = [];
     private readonly Dictionary<uint,WldxSectorPayload> _payloads;
@@ -37,6 +39,7 @@ public sealed partial class WorldScriptStartupTerrain
         Tiles.Evicted += id => { _payloads.Remove(id); _log($"Startup sector tiles evicted: sector {id}; actors retained for re-placement."); };
         if (assets.ReadSectorTiles is not null && assets.ReadStaticObject is { } readStatic)
             Surfaces = new(Tiles.GetTile, GetPayload, readStatic) { TriggerWalkability = TriggerWalkability };
+        _reload = new(world, assets, Surfaces, Membership, _groundObjects);
     }
 
     internal WorldScriptStartupTerrain(WorldScriptCreatureWorld world, WorldScriptCreatureAssets assets,
@@ -47,6 +50,7 @@ public sealed partial class WorldScriptStartupTerrain
         _grid = assets.Sectors.CreateGrid();
         (Tiles, Surfaces, Membership, _payloads) = (tiles, surfaces, membership, payloads);
         surfaces.TriggerWalkability = TriggerWalkability;
+        _reload = new(world, assets, surfaces, membership, _groundObjects);
     }
 
     // Gold 0x636C55 normalizes surfaces 0 and 1 to the same patch key,
@@ -54,7 +58,7 @@ public sealed partial class WorldScriptStartupTerrain
     private bool? TriggerWalkability(int x, int y, byte surface)
     {
         var triggers = _context?.WorldTriggers;
-        var key = (((uint)x << 14 | (uint)y) << 4) | (surface <= 1 ? 0u : surface);
+        var key = SacredWorldTriggerPatchKey.Pack(x, y, surface);
         return triggers is not null && triggers.Patches.TryGetValue(key, out var reference) &&
             triggers.Records.TryGetValue(reference, out var record)
             ? (record.State & SacredWorldTriggerLayout.OpenStateMask) != 0 : null;
@@ -90,7 +94,8 @@ public sealed partial class WorldScriptStartupTerrain
         else
         {
             var cell=surfaces.IndoorCell(x,y,floor)!.Value;
-            commit=reference=>BinaryPrimitives.WriteUInt32LittleEndian(cell.Bytes.AsSpan(cell.Offset+8),reference);
+            commit = reference => BinaryPrimitives.WriteUInt32LittleEndian(
+                cell.Bytes.AsSpan(cell.Offset + WldxTileRecord.WorldObjectChainHeadOffset), reference);
         }
         return new(resolved,floor,trigger,destination,commit);
     }
@@ -144,7 +149,8 @@ public sealed partial class WorldScriptStartupTerrain
         else
         {
             var cell = surfaces.IndoorCell(x, y, floor)!.Value;
-            commit = reference => BinaryPrimitives.WriteUInt32LittleEndian(cell.Bytes.AsSpan(cell.Offset + 8), reference);
+            commit = reference => BinaryPrimitives.WriteUInt32LittleEndian(
+                cell.Bytes.AsSpan(cell.Offset + WldxTileRecord.WorldObjectChainHeadOffset), reference);
         }
         var plan = new WorldCreatureLoadedPlacementPlan(position, floor, trigger, tile, commit);
         WorldScriptContainerPlacement.Require(plan);
@@ -158,11 +164,11 @@ public sealed partial class WorldScriptStartupTerrain
         else
         {
             var surfaces=Surfaces ?? throw new NotSupportedException("Sector patches require original indoor grids.");
-            var floor=surfaces.Child(surfaces.FindParent(x,y),surface);
+            var floor = surfaces.ResolveFloor(x, y, surface);
             if (floor==0) return;
             cell=surfaces.GetStatic(floor)?.HeightLevelId==0 ? Tiles.GetCell(x,y) : surfaces.IndoorCell(x,y,floor);
         }
-        if (cell is { } target) target.Bytes[target.Offset+0x1E] |= flag;
+        if (cell is { } target) target.Bytes[target.Offset + WldxTileRecord.PathFlagsOffset] |= flag;
     }
 
     internal void MarkInitializingTrigger(WorldScriptExecutionContext context, Sacred.Core.GameBin.Scripts.SacredScriptPosition cell)
@@ -172,7 +178,7 @@ public sealed partial class WorldScriptStartupTerrain
             // 0x4640D9 sends the authored position to 0x634AF0, which can load
             // a different sector before marking its outdoor cell.
             _context = context;
-            MarkTile(cell.X, cell.Y, 0, 4);
+            MarkTile(cell.X, cell.Y, 0, (byte)WorldPathFlags.Trigger);
             return;
         }
         if (!context.IsInitializingSector || context.CurrentSector is not { } sector || cell.Z != 0 ||
@@ -180,7 +186,7 @@ public sealed partial class WorldScriptStartupTerrain
             throw new NotSupportedException("Initial-sector trigger marking needs its real loaded outdoor cell and callback scope.");
         _context = context;
         _ = Tiles.GetCell(cell.X,cell.Y) ?? throw new InvalidDataException("Initial-sector trigger tile is missing.");
-        MarkTile(cell.X,cell.Y,0,4);
+        MarkTile(cell.X, cell.Y, 0, (byte)WorldPathFlags.Trigger);
     }
 
     /// <summary>493440 after completed EnterSector restoration, on the SAME
@@ -207,7 +213,7 @@ public sealed partial class WorldScriptStartupTerrain
         WorldScriptMouseoverTileMarks.Mark(creation,Tiles.GetCell,(x,y,level) =>
         {
             var surfaces = Surfaces ?? throw new NotSupportedException("Mouseover indoor marks require original floor grids.");
-            var floor = surfaces.Child(surfaces.FindParent(x,y),level);
+            var floor = surfaces.ResolveFloor(x, y, level);
             if (floor == 0) return null;
             return surfaces.GetStatic(floor)?.HeightLevelId == 0 ? Tiles.GetCell(x,y) : surfaces.IndoorCell(x,y,floor);
         });
@@ -236,132 +242,10 @@ public sealed partial class WorldScriptStartupTerrain
     {
         var context = _context ?? throw new InvalidOperationException("No startup tile query is active.");
 
-        var items = _world.EquipmentFactory.Items.Values.Where(item=>item.Physical.Base.Sector==sector &&
-            item.Physical.Base.Flags==0x201 && item.Physical.Base.Surface==0 && !item.Node.Active &&
-            _assets.Objects.GetItem(item.Physical.Base.ObjectType).ModelDesc.Category==Sacred.Core.Pak.Items.SacredItemCategory.QuestItem)
-            .ToDictionary(item=>item.Physical.Base.ObjectReference);
-        var containers = ((context.ObjectWorld as WorldScriptObjectWorld)?.Objects ?? [])
-            .Where(value => value.BaseState.Sector == sector &&
-                _assets.Objects.GetItem(value.BaseState.ObjectType).ModelDesc.Category == SacredItemCategory.Container &&
-                (WorldScriptGroundObjectSectorReload.Supports(value.BaseState) ||
-                 (value.BaseState.Flags & ~0x10000u) == 0x201))
-            .ToDictionary(value=>value.BaseState.ObjectReference);
-        var fixedEffects = _world.Effects?.Created.Where(effect => effect.BaseState.Sector == sector &&
-                _world.Effects.IsGroundReloadEffect(effect))
-            .ToDictionary(effect => effect.BaseState.ObjectReference) ?? [];
-        var others = (context.ObjectWorld as WorldScriptObjectWorld)?.Objects.Select(value => value.BaseState)
-            ?? Enumerable.Empty<Sacred.Network.Gameplay.GoldObjectBaseState>();
-        others = others.Concat(_world.EquipmentFactory.Items.Values.Select(value => value.Physical.Base));
-        if (_world.Effects is { } effects) others = others.Concat(effects.Created.Select(value => value.BaseState));
-        var occupants = others.Where(value => value.Sector == sector && (value.Flags & 2) == 0 &&
-            !items.ContainsKey(value.ObjectReference) && !containers.ContainsKey(value.ObjectReference) &&
-            !fixedEffects.ContainsKey(value.ObjectReference)).ToArray();
-        if (occupants.Length != 0)
-            throw new NotSupportedException($"Script-position sector loading requires non-creature object re-placement in sector {sector}: " +
-                string.Join(", ",occupants.Select(value=>$"ref {value.ObjectReference}/type {value.ObjectType}/surface {value.Surface}/flags 0x{value.Flags:X}")));
-
-        for (var i = 0; i < 4096; i++)
-            if (BinaryPrimitives.ReadUInt32LittleEndian(tiles.AsSpan(i*32+8)) != 0)
-                throw new NotSupportedException("Initial script-position tiles require original authored dynamic-chain restoration.");
-        if (!_assets.Sectors.TryGetSector(sector,out var entry))
-            throw new InvalidDataException("Loaded script-position sector is missing its KEYX record.");
-        var actors = _world.Factory.Actors.Values.Where(value => value.Base.Sector == sector && (value.Base.Flags & 2) == 0)
-            .OrderBy(value => value.Base.ObjectReference).ToArray();
-        var actorIndex=actors.ToDictionary(actor=>actor.Base.ObjectReference);
-        foreach (var reference in actorIndex.Keys.Concat(items.Keys).Concat(containers.Keys).Concat(fixedEffects.Keys).Order())
-        {
-            if (fixedEffects.TryGetValue(reference, out var effect))
-            {
-                var effectX = SacredWorldCoordinates.WorldToTile(effect.BaseState.X) - SacredSectorCoordinates.ToTileOrigin(entry.RawX);
-                var effectY = SacredWorldCoordinates.WorldToTile(effect.BaseState.Y) - SacredSectorCoordinates.ToTileOrigin(entry.RawY);
-                if ((uint)effectX >= 64 || (uint)effectY >= 64)
-                    throw new InvalidDataException("Reloaded fixed Effect is outside its original sector.");
-                var cell = tiles.AsSpan((effectY * 64 + effectX) * WldxTileRecord.Size);
-                var tile = WldxTileRecord.FromBytes(cell);
-                if (tile.Properties.Behavior != WldxTileBehavior.None)
-                    throw new NotSupportedException($"Reloaded fixed Effect requires its ground tile, found {tile.Properties.Behavior}.");
-                _world.Effects!.ReinsertGroundEffect(reference, tile.WorldObjectChainHeadId);
-                BinaryPrimitives.WriteUInt32LittleEndian(cell[8..], reference);
-                continue;
-            }
-            if (items.TryGetValue(reference,out var item))
-            {
-                var itemX=SacredWorldCoordinates.WorldToTile(item.Physical.Base.X)-SacredSectorCoordinates.ToTileOrigin(entry.RawX);
-                var itemY=SacredWorldCoordinates.WorldToTile(item.Physical.Base.Y)-SacredSectorCoordinates.ToTileOrigin(entry.RawY);
-                if ((uint)itemX>=64 || (uint)itemY>=64) throw new InvalidDataException("Reloaded QuestItem is outside its sector.");
-                var offset=(itemY*64+itemX)*32;
-                var itemTile=WldxTileRecord.FromBytes(tiles.AsSpan(offset));
-                var head=WorldScriptQuestItemSectorReload.Reinsert(item,itemTile,itemTile.WorldObjectChainHeadId);
-                BinaryPrimitives.WriteUInt32LittleEndian(tiles.AsSpan(offset+8),head);
-                continue;
-            }
-            if (containers.TryGetValue(reference,out var container))
-            {
-                var worldX=SacredWorldCoordinates.WorldToTile(container.BaseState.X);
-                var worldY=SacredWorldCoordinates.WorldToTile(container.BaseState.Y);
-                var containerX=worldX-SacredSectorCoordinates.ToTileOrigin(entry.RawX);
-                var containerY=worldY-SacredSectorCoordinates.ToTileOrigin(entry.RawY);
-                if ((uint)containerX>=64 || (uint)containerY>=64) throw new InvalidDataException("Reloaded Container is outside its sector.");
-                var offset=(containerY*64+containerX)*32;
-                var groundTile=WldxTileRecord.FromBytes(tiles.AsSpan(offset));
-                var basis = WorldScriptElevatedObjectSectorReload.ResolveGroundSurface(container.BaseState, groundTile, Surfaces, worldX, worldY);
-                if (basis.Surface==0)
-                {
-                    container.NextOnTile=WorldScriptGroundObjectSectorReload.Next(basis,groundTile,groundTile.WorldObjectChainHeadId);
-                    BinaryPrimitives.WriteUInt32LittleEndian(tiles.AsSpan(offset+8),reference);
-                }
-                else
-                {
-                    var surfaces=Surfaces ?? throw new NotSupportedException("Elevated Container reload requires original static/indoor grids.");
-                    var floor=surfaces.Child(surfaces.FindParent(worldX,worldY),basis.Surface);
-                    var cell=surfaces.IndoorCell(worldX,worldY,floor) ?? throw new NotSupportedException("Elevated Container reload requires an original indoor cell.");
-                    var containerTile=WldxTileRecord.FromBytes(cell.Bytes.AsSpan(cell.Offset));
-                    var links=WorldScriptElevatedObjectSectorReload.Reinsert(basis,container.StaticSurfaceReference,containerTile,containerTile.WorldObjectChainHeadId,floor);
-                    container.StaticSurfaceReference=links.Floor;
-                    container.NextOnTile=links.NextOnTile;
-                    BinaryPrimitives.WriteUInt32LittleEndian(cell.Bytes.AsSpan(cell.Offset+8),links.TileHead);
-                }
-                container.BaseState = basis;
-                _groundObjects[reference]=container;
-                continue;
-            }
-            var actor=actorIndex[reference];
-            var x = SacredWorldCoordinates.WorldToTile(actor.Base.X)-SacredSectorCoordinates.ToTileOrigin(entry.RawX);
-            var y = SacredWorldCoordinates.WorldToTile(actor.Base.Y)-SacredSectorCoordinates.ToTileOrigin(entry.RawY);
-            if ((uint)x >= 64 || (uint)y >= 64) throw new InvalidDataException("Reloaded NPC is outside its sector.");
-            WorldCreatureGroundPlacementResult result;
-            if (actor.Base.Surface == 0)
-            {
-                var at = (y*64+x)*32; var tile = WldxTileRecord.FromBytes(tiles.AsSpan(at));
-                if (actor.Base.ObjectReference == _world.LocalPlayerSlot && actor.CampaignEntryPlaced)
-                {
-                    var detached = actor with { Base = actor.Base with { Flags = actor.Base.Flags | 2u, Sector = 0 }, NextOnTile = 0 };
-                    var placed = WorldCreatureHostGroundPlacement.Place(detached,
-                        new(actor.Base.X, actor.Base.Y, 0, actor.Base.Sector), tile, tile.WorldObjectChainHeadId);
-                    result = new(placed, placed.Base.ObjectReference, true);
-                }
-                else result = WorldCreatureSectorReload.Reinsert(actor,tile,tile.WorldObjectChainHeadId);
-                BinaryPrimitives.WriteUInt32LittleEndian(tiles.AsSpan(at+8),result.TileHead);
-            }
-            else
-            {
-                var surfaces = Surfaces ?? throw new NotSupportedException("Elevated reload requires original static/indoor grids.");
-                var worldX = SacredWorldCoordinates.WorldToTile(actor.Base.X); var worldY = SacredWorldCoordinates.WorldToTile(actor.Base.Y);
-                var floor = surfaces.Child(surfaces.FindParent(worldX,worldY),actor.Base.Surface);
-                var cell = surfaces.IndoorCell(worldX,worldY,floor) ?? throw new NotSupportedException("Elevated reload requires an original indoor tile.");
-                var tile = WldxTileRecord.FromBytes(cell.Bytes.AsSpan(cell.Offset));
-                result = WorldCreatureSectorReload.ReinsertIndoor(actor,tile,tile.WorldObjectChainHeadId,floor);
-                BinaryPrimitives.WriteUInt32LittleEndian(cell.Bytes.AsSpan(cell.Offset+8),result.TileHead);
-            }
-            Membership.Move(actor.Base.ObjectReference,actor.Base.Sector,0);
-            Membership.RegisterUnenteredReload(result.Actor);
-            _world.UpdateScriptActor(result.Actor);
-        }
-        WorldScriptSectorTilePatches.Apply(SacredSectorCoordinates.ToTileOrigin(entry.RawX)/64,
-            SacredSectorCoordinates.ToTileOrigin(entry.RawY)/64,context.Mouseovers?.Pending ?? [],
-            context.WorldTriggers!.PendingPositions.Select(value=>(value.Position.X,value.Position.Y,unchecked((byte)value.Position.Z))),
-            (x,y,surface,flag)=>MarkTile(x,y,surface,flag), patch=>context.Mouseovers?.Active.Register(patch));
-        _log($"Startup sector tiles loaded: sector {sector}, {actors.Length} dormant NPCs and {items.Count} QuestItems / {containers.Count} Containers reinserted; script-position validation ready.");
+        var loaded = _reload.Reinsert(sector, tiles, context);
+        WorldScriptSectorTilePatches.Apply(loaded.Coordinate.X, loaded.Coordinate.Y, context.Mouseovers?.Pending ?? [],
+            context.WorldTriggers!.PendingPositions.Select(value => (value.Position.X, value.Position.Y, unchecked((byte)value.Position.Z))),
+            MarkTile, patch => context.Mouseovers?.Active.Register(patch));
+        _log($"Startup sector tiles loaded: sector {sector}, {loaded.Actors} dormant NPCs and {loaded.QuestItems} QuestItems / {loaded.Containers} reinserted; script-position validation ready.");
     }
 }
-

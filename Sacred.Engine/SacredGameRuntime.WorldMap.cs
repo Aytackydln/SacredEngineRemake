@@ -1,5 +1,6 @@
 using System;
 using System.Globalization;
+using Sacred.Engine.Cheats;
 using Sacred.Engine.Scene;
 using Sacred.World.Map;
 
@@ -7,6 +8,40 @@ namespace Sacred.Engine;
 
 internal sealed partial class SacredGameRuntime
 {
+    private bool? TrySetWorldMapCheatOption(string option, string value, out string message)
+    {
+        switch (option)
+        {
+            case "map-fit" when _scenes.ActiveScene is WorldMapScene mapScene:
+                mapScene.FitMap();
+                message = "map fitted to viewport";
+                return true;
+            case "map":
+                return TrySetWorldMap(value, out message);
+            case "map-ui" when _scenes.ActiveScene is WorldMapScene mapUiScene:
+                return mapUiScene.TrySetUiCheat(value, out message);
+            case "map-panel" when CheatOptionValues.TryParseBoolean(value, out var mapPanel):
+                _worldMapControls.DebugPanelVisible = mapPanel;
+                message = $"map debug panel {(mapPanel ? "visible" : "hidden")}";
+                return true;
+            case "map-names" when CheatOptionValues.TryParseBoolean(value, out var mapNames):
+                _worldMapControls.RegionNamesVisible = mapNames;
+                message = $"map region names {(mapNames ? "visible" : "hidden")}";
+                return true;
+            case "minimap" when CheatOptionValues.TryParseBoolean(value, out var minimapVisible):
+                _worldMapControls.MinimapVisible = minimapVisible;
+                _inGameScene?.SetMinimapVisible(minimapVisible);
+                message = $"minimap cheat {(minimapVisible ? "on" : "off")}";
+                return true;
+            case "map-npcs" when CheatOptionValues.TryParseBoolean(value, out var mapNpcs):
+                _worldMapControls.RegionNpcsVisible = mapNpcs;
+                message = $"map region NPCs {(mapNpcs ? "visible" : "hidden")}";
+                return true;
+        }
+        message = string.Empty;
+        return null;
+    }
+
     private bool TrySetWorldMap(string value, out string message)
     {
         if (value.Equals("status", StringComparison.OrdinalIgnoreCase))

@@ -17,9 +17,8 @@ public sealed class SacredPortalScriptArguments
     {
         var result = new SacredPortalScriptArguments();
         var data = command.Bytes.Span;
-        if (data.Length < SacredScriptCommandHeaderLayout.SerializedSize ||
-            BinaryPrimitives.ReadUInt16LittleEndian(data[2..]) != data.Length) return null;
-        var offset = 4;
+        if (!command.HasValidLength()) return null;
+        var offset = SacredScriptCommandHeaderLayout.SerializedSize;
         while (offset < data.Length)
         {
             var kind = (SacredScriptArgumentKind)data[offset++];
@@ -43,7 +42,7 @@ public sealed class SacredPortalScriptArguments
                 var x = BinaryPrimitives.ReadInt32LittleEndian(data[offset..]);
                 offset += 4;
                 SacredScriptPosition position;
-                if (x == -2)
+                if (x == SacredScriptSymbolicPositionArgumentLayout.SymbolicSentinel)
                 {
                     var end = data[offset..].IndexOf((byte)0);
                     if (end < 0) return null;

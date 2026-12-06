@@ -16,7 +16,7 @@ internal static class WorldScriptSectorHandlers
         }
         if (command.Opcode != SacredScriptExecutionOpcodes.SetSectorMonsterParameters) return false;
         var (count, minimum, maximum) = ReadMonsterParameters(command,
-            operand => WorldScriptDefinitionHandlers.Integer(context, operand));
+            operand => WorldScriptOperands.Integer(context, operand));
         // Native still parses operands when no current sector environment can be resolved.
         context.CurrentSector?.SetMonsterParameters(count, minimum, maximum);
         return true;

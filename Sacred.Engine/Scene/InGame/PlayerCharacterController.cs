@@ -73,7 +73,7 @@ internal sealed class PlayerCharacterController : IDisposable
             _position,
             BuildRotation(),
             groundPlaneZ: GroundPlaneZ,
-            blockRadius: _assets.GetItem(_activeModelEntryId)?.ModelDesc.BlockRadius ?? 0));
+            blockRadius: _assets.Catalog.GetItem(_activeModelEntryId)?.ModelDesc.BlockRadius ?? 0));
         RequestModel(_loadout);
     }
 
@@ -138,11 +138,11 @@ internal sealed class PlayerCharacterController : IDisposable
                 slot.Equipment?.IdemId);
         }
 
-        var itemSets = new PlayerItemSetState[_assets.ItemSets.Count];
+        var itemSets = new PlayerItemSetState[_assets.Catalog.ItemSets.Count];
         for (var index = 0; index < itemSets.Length; index++)
         {
-            var set = _assets.ItemSets[index];
-            if (!_assets.CanEquipItemSet(index, _loadout.Actor.CharacterClass))
+            var set = _assets.Catalog.ItemSets[index];
+            if (!_assets.Catalog.CanEquipItemSet(index, _loadout.Actor.CharacterClass))
                 continue;
 
             itemSets[index] = new PlayerItemSetState(
@@ -150,7 +150,7 @@ internal sealed class PlayerCharacterController : IDisposable
                 set.SetIdentifier,
                 _assets.Resources.Strings.GetValueOrDefault(set.NameResourceId, $"set {index}"),
                 set.ItemIds.Count,
-                _assets.ResolveItemSetEquipment(index).Count);
+                _assets.Catalog.ResolveItemSetEquipment(index).Count);
         }
 
         itemSets = itemSets.Where(static set => set.ResolvedEquipmentCount > 0).ToArray();
@@ -188,7 +188,7 @@ internal sealed class PlayerCharacterController : IDisposable
     internal bool EquipEquipment(uint modelId)
     {
         var actor = _loadout.Actor;
-        if (!_assets.TryGetEquipmentDefinition(modelId, out var equipment) ||
+        if (!_assets.Catalog.TryGetEquipmentDefinition(modelId, out var equipment) ||
             !EquipmentSlotRules.CanEquip(actor.CharacterClass, equipment)) return false;
         var index = actor.EquipmentSlots.ToList().FindIndex(s => EquipmentSlotRules.AcceptsItem(s.Type, equipment));
         if (index < 0) return false;
@@ -220,10 +220,10 @@ internal sealed class PlayerCharacterController : IDisposable
 
     public bool EquipItemSet(int setIndex)
     {
-        if (!_assets.CanEquipItemSet(setIndex, _loadout.Actor.CharacterClass))
+        if (!_assets.Catalog.CanEquipItemSet(setIndex, _loadout.Actor.CharacterClass))
             return false;
 
-        var equipment = _assets.ResolveItemSetEquipment(setIndex);
+        var equipment = _assets.Catalog.ResolveItemSetEquipment(setIndex);
         if (equipment.Count == 0)
             return false;
 
@@ -465,7 +465,7 @@ internal sealed class PlayerCharacterController : IDisposable
             player.EquipmentEffects,
             GroundPlaneZ,
             sourceOriginOffset: player.Model.Diagnostics?.SourceOriginOffset ?? Vector3.Zero,
-            blockRadius: _assets.GetItem(player.ItemId)?.ModelDesc.BlockRadius ?? 0);
+            blockRadius: _assets.Catalog.GetItem(player.ItemId)?.ModelDesc.BlockRadius ?? 0);
         CreatureModelPlacement.Apply(sceneModel, player.Model);
 
         if (_scene.Models.Count == 0)
@@ -502,12 +502,12 @@ internal sealed class PlayerCharacterController : IDisposable
 
     private void UpdatePlayerLight(uint entryId)
     {
-        var item = _assets.GetItem(entryId);
+        var item = _assets.Catalog.GetItem(entryId);
         // Playable actors use the largest authored invisible light volume from
         // Items.pak. Character ModelExtent is the model's spatial bound and was
         // producing a much smaller, class-dependent pool of light.
-        var radius = _assets.PlayableCharacterLightRadius > 0.0f
-            ? checked((ushort)_assets.PlayableCharacterLightRadius)
+        var radius = _assets.Catalog.PlayableCharacterLightRadius > 0.0f
+            ? checked((ushort)_assets.Catalog.PlayableCharacterLightRadius)
             : item is { } value
                 ? value.ModelDesc.Radius
                 : (ushort)0;

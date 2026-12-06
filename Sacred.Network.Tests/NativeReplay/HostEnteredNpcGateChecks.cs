@@ -1,9 +1,13 @@
 using System.Buffers.Binary;
 using System.Runtime.InteropServices;
+using System.Text.Json;
 using Sacred.Assets.GameBin;
 using Sacred.Core.GameBin.Scripts;
+using Sacred.Core.Pak.Creature;
 using Sacred.Core.Pak.Items;
 using Sacred.Core.Runtime;
+using Sacred.GameplayHost.Scripting;
+using Sacred.Network.Gameplay;
 
 internal static class HostEnteredNpcGateChecks
 {
@@ -47,4 +51,51 @@ internal static class HostEnteredNpcGateChecks
         return checks;
         void Check(bool value,string reason) { if (!value) throw new Exception("Entered NPC gate: " + reason); checks++; }
     }
+
+    public static int CheckOutdoorAnimals(string root)
+    {
+        using var proof = HostSectorInitializationChecks.Read(root, "native-host-entered-outdoor-animals");
+        var sector = proof.RootElement.GetProperty("sector").GetUInt16();
+        var resources = new GoldScriptResourceReplica();
+        var checks = 0;
+        foreach (var row in proof.RootElement.GetProperty("cases").EnumerateArray())
+        {
+            var creation = SacredScriptCreatureCreationReader.Read(new(row.GetProperty("source_offset").GetInt32(),
+                HostSectorInitializationChecks.Bytes(row, "command_hex")),
+                _ => throw new InvalidDataException("Outdoor animal placement must be literal."));
+            var creatureClass = (SacredCreatureClass)row.GetProperty("creature_class").GetByte();
+            var name = WorldScriptCreatureResourceNames.Resolve(creation.Name, resources, null);
+            if (WorldScriptEnteredCreatureGate.RequireProfile(creation, creatureClass, creation.EquipmentTypes.Count, resources, null) !=
+                WorldScriptEnteredCreatureProfile.OutdoorAmbient ||
+                SacredScriptCreatureEntryPolicy.SkipMultiplayerEntry(creation, true, name, 2) ||
+                !SacredScriptCreatureEntryPolicy.SkipMultiplayerEntry(creation, true, name, 1))
+                throw new InvalidDataException("The outdoor animal must use the existing bandwidth-sensitive entry gate.");
+
+            var publications = row.GetProperty("publications");
+            var packet = publications[0];
+            var actor = (GoldObjectEvent)GoldGameEventDecoder.Decode(new(packet.GetProperty("opcode").GetUInt16(), 1, 1, 0, Wire(packet)));
+            var position = HostSectorInitializationChecks.Bytes(row, "position_hex");
+            var target = new GoldObjectPosition(BinaryPrimitives.ReadInt32LittleEndian(position.AsSpan(4)),
+                BinaryPrimitives.ReadInt32LittleEndian(position.AsSpan(8)), position[12], sector);
+            if (publications.GetArrayLength() != 1 || actor.BaseState.Flags != row.GetProperty("base_flags").GetUInt32() ||
+                actor.BaseState.ObjectType != creation.TypeId || actor.BaseState.Owner != 1 || actor.Position != target ||
+                creation.WorldPosition is not { } authored || target.X != authored.X || target.Y != authored.Y ||
+                actor.CreatureState is not { } creature || creature.Word1F0 != row.GetProperty("relation_class").GetUInt32() ||
+                creature.Word1F4 != row.GetProperty("behavior_flags").GetUInt32() ||
+                creature.Word200 != row.GetProperty("runtime_flags").GetUInt32() ||
+                creature.EquipmentReferences.ToArray().Any(reference => reference != 0))
+                throw new InvalidDataException("The animal publication differs from the original entered actor.");
+            checks++;
+        }
+        return checks;
+    }
+
+    public static byte[] OutdoorAnimalWireExample(string root)
+    {
+        using var proof = HostSectorInitializationChecks.Read(root, "native-host-entered-outdoor-animals");
+        return Wire(proof.RootElement.GetProperty("cases")[0].GetProperty("publications")[0]);
+    }
+
+    private static byte[] Wire(JsonElement packet) =>
+        [.. HostSectorInitializationChecks.Bytes(packet, "prefix_hex"), .. HostSectorInitializationChecks.Bytes(packet, "payload_hex")];
 }

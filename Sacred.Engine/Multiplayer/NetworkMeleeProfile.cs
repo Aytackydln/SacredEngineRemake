@@ -18,7 +18,7 @@ internal sealed record NetworkMeleeProfile(int Reach, uint Motion, float Rate, f
     {
         var hero = world.LocalHero;
         if (hero.Creature is not { } creature || (hero.BaseState.Flags & 2) != 0 ||
-            assets.GetItem(hero.BaseState.ObjectType) is not { } item)
+            assets.Catalog.GetItem(hero.BaseState.ObjectType) is not { } item)
             return null;
 
         var leftRef = creature.EquipmentReferences[GoldCreatureStateLayout.LeftHandEquipmentIndex];
@@ -51,7 +51,7 @@ internal sealed record NetworkMeleeProfile(int Reach, uint Motion, float Rate, f
         SacredEquipment? Equipment(uint reference) =>
             world.Replicas.Objects.TryGetValue(reference, out var itemReplica) && itemReplica.Item is not null &&
             (itemReplica.BaseState.Flags & GoldObjectLifecycleLayout.InactiveFlag) == 0 &&
-            assets.TryGetEquipmentDefinition(itemReplica.BaseState.ObjectType, out var definition) && !definition.IsAppearanceFallback
+            assets.Catalog.TryGetEquipmentDefinition(itemReplica.BaseState.ObjectType, out var definition) && !definition.IsAppearanceFallback
                 ? definition : null;
     }
 }

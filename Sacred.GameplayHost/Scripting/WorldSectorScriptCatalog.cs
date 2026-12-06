@@ -9,13 +9,6 @@ internal static class WorldSectorScriptCatalog
     public static string Name(SectorCoord sector, bool initialize) => string.Create(CultureInfo.InvariantCulture,
         $"Sector{sector.X}{sector.Y:D3}{(initialize ? "Init" : "Enter")}");
 
-    public static int Find(IReadOnlyList<SacredScriptFunction> functions, string name)
-    {
-        for (var index = 0; index < functions.Count; index++)
-            if (WorldScriptNameComparer.Instance.Equals(functions[index].Name, name)) return index;
-        return -1;
-    }
-
     public static bool TryRead(SacredScriptFunction function, out SectorCoord sector, out bool initialize)
     {
         sector = default;

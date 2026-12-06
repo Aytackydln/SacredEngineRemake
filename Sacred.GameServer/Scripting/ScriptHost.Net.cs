@@ -1,6 +1,7 @@
 using System.Text;
 using System.Text.Json;
 using Lua;
+using static Sacred.GameServer.Scripting.ScriptLuaValues;
 
 namespace Sacred.GameServer.Scripting;
 

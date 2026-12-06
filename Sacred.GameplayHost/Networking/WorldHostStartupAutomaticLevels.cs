@@ -73,7 +73,9 @@ internal sealed class WorldHostStartupAutomaticLevels(WorldHostActiveHeroBinding
         // Fresh cStats starts at zero. Time spent in combat cannot exceed this
         // clock, which starts before the first gameplay tick.
         var upper = (uint)Math.Min(_freshWorldClock.ElapsedMilliseconds, uint.MaxValue);
-        return (new(values.Level, levels, 0, progress, riding, hero.Terrain.IsSectorLoaded(sector), present,
+        // Gold 0x48459A reads the sector pointer at 0x634840, then 0x63CFC0
+        // reads its authored environment. Neither query requires a loaded WLDX tile grid.
+        return (new(values.Level, levels, 0, progress, riding, present, present,
             present ? entry.Environment.MonsterMinLevel : (ushort)0, present ? entry.Environment.MonsterMaxLevel : (ushort)0), upper);
     }
 

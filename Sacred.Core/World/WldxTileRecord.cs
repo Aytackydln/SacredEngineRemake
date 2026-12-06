@@ -123,13 +123,15 @@ public readonly record struct WldxTileProperties
 public readonly record struct WldxTileRecord
 {
     public const int Size = 0x20;
+    public const int WorldObjectChainHeadOffset = 0x08;
+    public const int PathFlagsOffset = 0x1E;
 
     /// <summary>Ground-tile definition identifier.</summary>
     [FieldOffset(0x00)] public readonly uint GroundTileId;
     /// <summary>Head identifier of the linked Static.pak object chain.</summary>
     [FieldOffset(0x04)] public readonly uint StaticChainHeadId;
     /// <summary>Native cPatchIso.wobj: head of the dynamic world-object chain.</summary>
-    [FieldOffset(0x08)] public readonly uint WorldObjectChainHeadId;
+    [FieldOffset(WorldObjectChainHeadOffset)] public readonly uint WorldObjectChainHeadId;
     /// <summary>Head identifier of the linked Floor.pak overlay chain.</summary>
     [FieldOffset(0x0C)] public readonly uint FloorChainHeadId;
     /// <summary>
@@ -181,7 +183,7 @@ public readonly record struct WldxTileRecord
     /// and runtime movement blocking. Gold script-position validity (0x472B25/0x472BAA)
     /// rejects masks 0x01 and 0x08 before consulting the exact +0x1F behavior selectors.
     /// </summary>
-    [FieldOffset(0x1E)] public readonly WorldPathFlags PathFlags;
+    [FieldOffset(PathFlagsOffset)] public readonly WorldPathFlags PathFlags;
     /// <summary>
     /// Packed tile-behavior flags in the low nibble and terrain-surface value in the high nibble.
     /// </summary>

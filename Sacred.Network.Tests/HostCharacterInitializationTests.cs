@@ -2,6 +2,7 @@ using System.Buffers.Binary;
 using System.Text.Json;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Sacred.Core.GameBin.Scripts;
+using Sacred.Core.World;
 using Sacred.GameplayHost.Networking;
 using Sacred.GameplayHost.Scripting;
 using Sacred.Network.Gameplay;
@@ -83,9 +84,10 @@ public sealed class HostCharacterInitializationTests
         var character = owner.MinimalCharacterPublication!;
         CollectionAssert.AreEqual(new ushort[] { 0x16 }.Concat(character.CreateMessages().Select(message => message.Opcode))
             .Concat(new ushort[] { 0x148, 0x1B2, 0x1B4, 0x1B3, 0x1B1, 0x18 }).ToArray(), upload.Select(message => message.Opcode).ToArray());
-        foreach (var message in upload.Skip(upload.Count - 5).Take(4))
+        var banks = upload.Skip(upload.Count - 5).Take(4)
+            .Select(message => GoldWorldBankSnapshot.FromPayload(message.Opcode, message.Payload)).ToArray();
+        foreach (var bank in banks)
         {
-            var bank = GoldWorldBankSnapshot.FromPayload(message.Opcode, message.Payload);
             Assert.IsTrue(bank.RemainingData.IsEmpty);
             Assert.IsTrue(bank.Sections.All(section => section.Records.Count == 0));
             if (bank.Globals is { } globals)
@@ -106,6 +108,35 @@ public sealed class HostCharacterInitializationTests
         Assert.AreEqual(1, peer.Connection.Diagnostics.Recent.Count(entry => entry.Outgoing && entry.Opcode == 0x18));
         Assert.IsFalse(owner.AdmissionReceipt!.DeliveryComplete);
         Assert.IsNull(owner.Startup);
+        CheckPreparedUploadInterest(character, banks, upload.Single(message => message.Opcode == GoldSectorInterestLayout.Opcode),
+            owner.MinimalCharacterReferences!);
+    }
+
+    private static void CheckPreparedUploadInterest(GoldParticipantCharacterUpload character, GoldWorldBankSnapshot[] banks,
+        GoldMessage interest, GoldSavedCharacterReferencePlan references)
+    {
+        var sectors = SacredSectorIndex.Read(Path.Combine(Installation, "World", "sectors.keyx"));
+        var slot = character.PlayerSlot;
+        var allocated = references.References.Values.Where(reference => reference != slot).ToArray();
+        var beforeInterest = GoldWorldRegionFlagsCodec.Create(slot, 21, 1, set: true);
+        var beforeBanks = GoldWorldRegionFlagsCodec.Create(slot, 21, 2, set: true);
+        var afterBanks = GoldWorldRegionFlagsCodec.Create(slot, 21, 4, set: true);
+        var prepared = Prepare([beforeInterest, interest, beforeBanks], [afterBanks]);
+
+        var staged = prepared.CreateMessagesAfterInterest().ToArray();
+        CollectionAssert.AreEqual(new[] { beforeBanks.Opcode }.Concat(banks.Select(bank => bank.Opcode)).Append(afterBanks.Opcode).ToArray(),
+            staged.Select(message => message.Opcode).ToArray());
+        CollectionAssert.AreEqual(beforeBanks.Payload, staged[0].Payload);
+        CollectionAssert.AreEqual(afterBanks.Payload, staged[^1].Payload);
+        staged[0].Payload[0] ^= 0xFF;
+        CollectionAssert.AreEqual(beforeBanks.Payload, prepared.CreateMessagesAfterInterest().First().Payload);
+        CollectionAssert.AreEqual(beforeInterest.Payload, prepared.CreateMessages()[character.MessageCount].Payload);
+        Assert.ThrowsException<InvalidDataException>(() => Prepare([], []));
+        Assert.ThrowsException<InvalidDataException>(() => Prepare([interest, interest], []));
+        Assert.ThrowsException<InvalidDataException>(() => Prepare([interest], [interest]));
+
+        GoldHostWorldUpload Prepare(GoldMessage[] prefix, GoldMessage[] suffix) =>
+            GoldHostWorldUpload.Create(character, prefix, banks, suffix, sectors, allocated);
     }
 
     [TestMethod]

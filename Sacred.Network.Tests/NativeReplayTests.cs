@@ -27,6 +27,7 @@ public sealed class NativeReplayTests
         ["HostEnteredEffect 0x016F"] = HostEnteredEffectChecks.Run,
         ["HostEnteredSmoke 0x016F"] = HostEnteredSmokeChecks.Run,
         ["HostEnteredNpcGate"] = HostEnteredNpcGateChecks.Run,
+        ["HostEnteredOutdoorAnimals 0x016F"] = HostEnteredNpcGateChecks.CheckOutdoorAnimals,
         ["ScriptEquipmentCommandGeneration"] = ScriptEquipmentCommandGenerationChecks.Run,
         ["ObjectAssociation"] = ObjectAssociationChecks.Run,
         ["ScriptQuestBook 0x01BD"] = ScriptQuestBookChecks.Run,

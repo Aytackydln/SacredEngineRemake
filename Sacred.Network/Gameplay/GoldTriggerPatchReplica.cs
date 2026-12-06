@@ -1,4 +1,3 @@
-using System.Buffers.Binary;
 using System.Collections.ObjectModel;
 using Sacred.Core.World;
 
@@ -53,18 +52,27 @@ public sealed class GoldTriggerPatchReplica
         {
             foreach (var cell in update.Cells.Take(update.ActiveCount))
             {
-                if (_tree.TryGetValue(cell.Key, out var current) && current == update.TriggerReference) return;
-                _tree.Insert(cell.Key, update.TriggerReference);
+                var key = cell.Key;
+                if (_tree.TryGetValue(key, out var current) && current == update.TriggerReference) return;
+                _tree.Insert(key, update.TriggerReference);
                 var surface = unchecked((byte)cell.Surface);
                 if (!_knownPositions.Add((cell.X, cell.Y, surface))) return;
-                var position = GoldSectorTriggerPosition.Create(0, cell.X, cell.Y, surface);
-                if (_grid is null) _unrouted.Add(position);
-                else position = position.WithSector(unchecked((ushort)_grid.GetSector(cell.X, cell.Y)));
-                _positions.Add(position); _incremental.Add(position); _tiles.Enqueue(cell);
+                AppendIncrementalPosition(cell, surface);
             }
         }
         finally { RefreshMappings(); }
     }
+
+    private void AppendIncrementalPosition(GoldTriggerPatchCell cell, byte surface)
+    {
+        var position = GoldSectorTriggerPosition.Create(0, cell.X, cell.Y, surface);
+        if (_grid is null) _unrouted.Add(position);
+        else position = position.WithSector(unchecked((ushort)_grid.GetSector(cell.X, cell.Y)));
+        _positions.Add(position);
+        _incremental.Add(position);
+        _tiles.Enqueue(cell);
+    }
+
     private void RefreshMappings()
     {
         _mappings.Clear();
@@ -73,18 +81,35 @@ public sealed class GoldTriggerPatchReplica
     }
     internal void Apply(GoldWorldBankSnapshot bank)
     {
-        if (bank.Opcode == GoldWorldBankLayout.Bank3Opcode && bank.Sections[GoldWorldBankLayout.TriggerPatchMapBankSection].Count != 0)
+        if (bank.Opcode == GoldWorldBankLayout.Bank3Opcode)
+            ImportMappings(bank.Sections[GoldWorldBankLayout.TriggerPatchMapBankSection]);
+        else if (bank.Opcode == GoldWorldBankLayout.Bank1Opcode)
+            ImportPositions(bank.Sections[GoldSectorTriggerPosition.BankSection]);
+    }
+
+    private void ImportMappings(GoldWorldBankSection section)
+    {
+        if (section.Count == 0) return;
+        _tree.Clear();
+        foreach (var row in section.Records)
         {
-            _tree.Clear();
-            foreach (var row in bank.Sections[GoldWorldBankLayout.TriggerPatchMapBankSection].Records)
-                _tree.Insert(BinaryPrimitives.ReadUInt32LittleEndian(row.Data), BinaryPrimitives.ReadUInt32LittleEndian(row.Data[4..]));
-            RefreshMappings();
+            var mapping = GoldTriggerPatchMapping.FromPayload(row.Data);
+            _tree.Insert(mapping.Key, mapping.TriggerReference);
         }
-        if (bank.Opcode != GoldWorldBankLayout.Bank1Opcode || bank.Sections[GoldSectorTriggerPosition.BankSection].Count == 0) return;
-        _positions.Clear(); _incremental.Clear(); _knownPositions.Clear(); _unrouted.Clear();
-        foreach (var row in bank.Sections[GoldSectorTriggerPosition.BankSection].Records)
+        RefreshMappings();
+    }
+
+    private void ImportPositions(GoldWorldBankSection section)
+    {
+        if (section.Count == 0) return;
+        _positions.Clear();
+        _incremental.Clear();
+        _knownPositions.Clear();
+        _unrouted.Clear();
+        foreach (var row in section.Records)
         {
-            var position = GoldSectorTriggerPosition.FromPayload(row.Data); _positions.Add(position);
+            var position = GoldSectorTriggerPosition.FromPayload(row.Data);
+            _positions.Add(position);
             _knownPositions.Add((position.X, position.Y, position.Surface));
         }
     }

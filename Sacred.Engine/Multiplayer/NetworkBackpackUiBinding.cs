@@ -60,7 +60,7 @@ internal sealed class NetworkBackpackUiBinding(AssetManager assets, EquipmentUiS
                     _items[reference] = (resource, source, previous.View);
                 continue;
             }
-            if (!assets.TryGetEquipmentDefinition(resource, out var definition))
+            if (!assets.Catalog.TryGetEquipmentDefinition(resource, out var definition))
             {
                 changed |= _items.Remove(reference);
                 continue;

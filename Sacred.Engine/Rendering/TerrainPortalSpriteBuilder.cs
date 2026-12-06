@@ -9,9 +9,9 @@ using Sacred.World.Portals;
 
 namespace Sacred.Engine.Rendering;
 
-internal sealed class TerrainPortalSpriteBuilder(AssetManager assets)
+internal sealed class TerrainPortalSpriteBuilder(EngineTextureAssets textures)
 {
-    private readonly PortalSpriteLoader _textures = new(assets);
+    private readonly PortalSpriteLoader _textures = new(textures);
     private readonly List<TerrainStaticSprite> _sprites = [];
     private readonly SacredParticleProjection _projection = SacredParticleCatalogue.LoadEmbedded().Projection;
     private bool _prepared;

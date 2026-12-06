@@ -118,7 +118,7 @@ public sealed class GpuWorldImageRenderer : IDisposable
             .DistinctBy(p => (p.TypeId, p.TileWorldX, p.TileWorldY));
         foreach (var placement in placements)
         {
-            var item = _assets.GetItem(placement.TypeId);
+            var item = _assets.Catalog.GetItem(placement.TypeId);
             if (item is not { } value || !value.ModelDesc.GraphicType.HasFlag(SacredItemGraphicType.Model)
                                       || value.ModelDesc.Category is not (SacredItemCategory.WorldObject or SacredItemCategory.Container
                                           or SacredItemCategory.Door or SacredItemCategory.Effect)

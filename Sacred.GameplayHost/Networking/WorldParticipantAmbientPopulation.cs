@@ -12,12 +12,10 @@ namespace Sacred.GameplayHost.Networking;
 /// for ordered creation sends. The callback and RNG are never repeated while waiting.</summary>
 public sealed class WorldParticipantAmbientPopulation
 {
-    private readonly WorldCreatureConstructionAssets _assets;
     private readonly GoldObjectReferencePool _references;
     private readonly GoldWorldReplica _replicas;
-    private readonly SacredSectorIndex _index;
-    private readonly SacredSectorGrid _grid;
     private readonly SacredRandomSequence _random;
+    private readonly WorldAmbientPopulationScan _scan;
     private readonly SacredNetworkWorldBinding _world;
     private readonly WorldParticipantPublications _publications;
     internal WorldParticipantPublications Publications => _publications;
@@ -34,10 +32,11 @@ public sealed class WorldParticipantAmbientPopulation
         GoldWorldReplica replicas, SacredSectorIndex index, SacredRandomSequence random, SacredNetworkWorldBinding world,
         IGameplayNetworkTransport transport)
     {
-        (_assets, _references, _replicas, _index, _random, _world) = (assets, references, replicas, index, random, world);
-        _grid = index.CreateGrid();
+        (_references, _replicas, _random, _world) = (references, replicas, random, world);
+        var grid = index.CreateGrid();
+        _scan = new(assets.Ambient, index, grid);
         _publications = new(transport, replicas);
-        _factory = new(assets, references, replicas, _grid, random, _publications);
+        _factory = new(assets, references, replicas, grid, random, _publications);
         _containers = new(assets, references, replicas, world, _publications, _factory);
         EnteredEffects = new(assets, references, world, _publications, _factory);
     }
@@ -59,8 +58,7 @@ public sealed class WorldParticipantAmbientPopulation
             if (containers is null) return false;
             // Preflight uses a private RNG copy. It validates every constructor and
             // counts the exact reservations before the live sequence changes.
-            var ambientCount = 0; var preview = new SacredRandomSequence(_random.State);
-            Scan(preview, (type, _, _) => { _factory.Validate(type); ambientCount++; for (var i = 0; i < 4; i++) _ = preview.Next(); });
+            var (ambientCount, _) = _scan.Preview(environment, _random, Tile, (type, _, _) => _factory.Validate(type));
             var planned = EnteredEffects.Count + ambientCount + containers.Count;
             if (_references.Available < planned)
             {
@@ -79,32 +77,18 @@ public sealed class WorldParticipantAmbientPopulation
             }
             var enteredEffects = EnteredEffects.Count;
             EnteredEffects.Publish();
-            Scan(_random, _factory.Create);
+            _scan.Execute(environment, _random, Tile, _factory.Create);
             _containers.Publish(containers);
             _generated = true;
             Console.WriteLine($"Network sector population: sector {request.Sector}, {enteredEffects} entered effects, {ambientCount} creatures and {containers.Count} restored containers. Waiting for publication.");
         }
         return _publications.IsComplete;
-
-        void Scan(SacredRandomSequence sequence, Action<uint, int, int> create)
-        {
-            var scan = new WorldAmbientPopulationGenerator(_assets.Ambient, sequence, Tile, GroundFog, create);
-            var value = environment.Value;
-            scan.Execute(environment.Coordinate, value.Region, value.LiquidStyleA, value.LiquidStyleB);
-        }
     }
     private SacredAmbientTile? Tile(int x, int y)
     {
-        if (x < 0 || y < 0 || !_terrain!.TryGetValue(new(x / 64, y / 64), out var sector)) return null;
-        return new(sector.Pathing[x % 64, y % 64].Properties, sector.VisualElevation[x % 64, y % 64]);
-    }
-    private bool GroundFog(int x, int y)
-    {
-        var id = _grid.GetSector(x, y);
-        if (!_index.TryGetSector(id, out var sector)) return false;
-        var environment = sector.Environment;
-        for (var i = 0; i < 4; i++)
-            if (((byte)environment.WeatherValid & 1 << i) != 0 && environment.Weather[i].Type == SectorWeatherKind.GroundFog) return true;
-        return false;
+        if (x < 0 || y < 0 || !_terrain!.TryGetValue(new(x / Sector.TileCount, y / Sector.TileCount), out var sector)) return null;
+        var localX = x % Sector.TileCount;
+        var localY = y % Sector.TileCount;
+        return new(sector.Pathing[localX, localY].Properties, sector.VisualElevation[localX, localY]);
     }
 }

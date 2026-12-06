@@ -45,7 +45,7 @@ public sealed partial class WorldScriptCreatureWorld
             WorldScriptCreatureResourceNames.Resolve(creation.Name, Resources, ResourceText) != GoldScriptResourceLayout.UnnamedResource ||
             blueprint.Equipment.Count > 1 || blueprint.Equipment.Any(item => item.ModelDesc.Category != SacredItemCategory.Weapon))
             throw new NotSupportedException("Sector Init NPC needs its compared unnamed aggressive actor with at most one authored weapon.");
-        foreach (var item in blueprint.Equipment) RequireEquipment(blueprint, item, allowParticipantFallback: true);
+        foreach (var item in blueprint.Equipment) _authoredEquipment.RequireSupported(blueprint, item, allowParticipantFallback: true);
         var position = WorldScriptCreaturePlacement.Resolve(creation, _grid, _assets.Results.StartupPrecision);
         if (position is not { } target || target.Sector != environment.Sector || Terrain is not { } terrain ||
             (_runtime.RequireParticipantInitialization is null && !terrain.Tiles.IsLoaded(target.Sector)))

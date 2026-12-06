@@ -23,7 +23,7 @@ public sealed partial class AssetManager
         if (model.Mesh is null) return null;
 
         var equipmentModels = await Task.WhenAll(attachments.Select(attachment =>
-            LoadPlayerAttachmentModelAsync(attachment.Item.ModelName, default))).ConfigureAwait(false);
+            _models.LoadAttachmentAsync(attachment.Item.ModelName, default))).ConfigureAwait(false);
         var idle = await _modelsPak.LoadCharacterAnimationAsync(item.ModelName, CharacterMotionKind.Idle,
                 CharacterMotionWeaponStyle.BareHanded).ConfigureAwait(false)
             ?? await _modelsPak.LoadDefaultCharacterAnimationAsync(item.ModelName).ConfigureAwait(false);
@@ -44,7 +44,7 @@ public sealed partial class AssetManager
         occupied.Clear();
         foreach (var type in equipment)
         {
-            if (!TryGetEquipmentDefinition(type, out var definition) || definition.IsAppearanceFallback) continue;
+            if (!Catalog.TryGetEquipmentDefinition(type, out var definition) || definition.IsAppearanceFallback) continue;
             var selected = WorldCreatureEquipmentSelection.FindInstallationSlot(definition.Item.ModelDesc.Category,
                 definition.UsageIdentifier, slots.ForcesLeftHand(type), 1, 17, occupied);
             if (selected == SacredCreatureEquipmentSlot.Unavailable) continue;

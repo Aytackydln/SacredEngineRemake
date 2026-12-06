@@ -1,13 +1,10 @@
 using System;
 using System.Linq;
 using System.Numerics;
-using System.Threading;
-using System.Threading.Tasks;
 using Sacred.Core.Pak.Items;
 using Sacred.Core.World.Sector;
 using Sacred.Engine.Multiplayer;
 using Sacred.GameplayHost.World;
-using Sacred.Inventory.Actors;
 using Sacred.Network.Gameplay;
 using Sacred.World;
 using Sacred.World.Geometry;
@@ -18,15 +15,6 @@ namespace Sacred.Engine.Scene.InGame;
 
 internal sealed partial class InGameScene
 {
-    private Task<SacredNetworkWorldBinding>? _networkWorldLoad;
-    private NetworkScenePresentation? _networkPresentation;
-    private SceneModel? _offlinePlayerModel;
-    private SacredGameActor? _offlinePortraitPlayer;
-    private SacredGameActor? _offlineEquipmentPlayer;
-    private SacredGameActor[] _offlineParty = [];
-    private bool _offlineHudVisible;
-    private Vector2? _offlineNetworkPosition;
-    private string? _networkBindingError;
     private GameServerClientController? _networkClient;
     private NetworkMovementInput? _networkMovement;
     internal bool NetworkConsoleWalkActive { get; set; }
@@ -51,7 +39,7 @@ internal sealed partial class InGameScene
         _scene.Hud!.DayFraction = _worldLighting.DayFraction;
         if (_networkPresentation is not null) UpdateWeather(deltaSeconds);
     }
-    internal Vector2 OfflineSavePosition => _offlineNetworkPosition ?? PlayerWorldPosition;
+    internal Vector2 OfflineSavePosition => _offlineScene?.Position ?? PlayerWorldPosition;
     internal string? NetworkBindingError => _networkBindingError;
     internal bool NetworkWorldReady => _networkPresentation is { LocalModelReady:true } view && view.World.IsCurrentSession;
     internal SacredNetworkWorldBinding NetworkWorld => _networkPresentation?.World ?? throw new InvalidOperationException("Network world is not bound.");
@@ -73,106 +61,16 @@ internal sealed partial class InGameScene
         ? $"bound {view.World.Sectors.Count} native sectors, {view.ModelCount} creature models ({view.AnimatedCount} animated); local model ready {view.LocalModelReady}; terrain loading {view.World.VisibleWorld.LoadingSectors}, error {view.World.TerrainError ?? "none"}; native sector work pending {view.World.PendingNativeSectorWork}; active patches {view.World.SectorPatches.Active.Count}, local enter notifications {view.World.SectorPatches.EnterNotificationCount}; {NetworkMovementStatus}"
         : _networkWorldLoad is not null ? "loading confirmed network sectors" : _networkBindingError ?? "unbound";
 
-    internal string BindNetworkWorld(GoldWorldReplica replicas)
-    {
-        if (_networkPresentation is not null || _networkWorldLoad is not null) throw new InvalidOperationException("A network world is already bound or loading.");
-        _networkBindingError = null;
-        _networkWorldLoad = SacredNetworkWorldBinding.LoadAsync(_worldArchive,replicas);
-        return "loading confirmed native sectors for scene binding";
-    }
-
     private void UpdateNetworkBinding() => UpdateNetworkBinding(1.0f / 60);
     private void UpdateNetworkBinding(float deltaSeconds) => UpdateNetworkBinding(deltaSeconds, allowMovementInput: true);
     private void UpdateNetworkBinding(float deltaSeconds, bool allowMovementInput)
     {
-        if (_networkWorldLoad is { IsCompleted:true } load)
-        {
-            _networkWorldLoad = null;
-            try
-            {
-                var world = load.GetAwaiter().GetResult();
-                if (world.IsCurrentSession)
-                {
-                    if (_networkClient is { IsMinimalHostApproved: true } host)
-                        world.IsMinimalHostApproved = () => host.IsMinimalHostApproved;
-                    _networkPresentation = new(world,_assets,_scene)
-                    { GameplayObjects = new SacredNetworkObjectWorld(world, _assets, _networkClient, EngineLog.WriteLine),
-                        DeathEffects = _particles.ReceivedEffects,
-                        HasClearThreatPath = (source, target) => _networkMovement?.HasClearThreatPath(source, target) == true };
-                    _offlinePlayerModel = _scene.Models[0];
-                    _offlinePortraitPlayer = _scene.Portraits.Player;
-                    _offlineEquipmentPlayer = _scene.EquipmentUi.Actor;
-                    _offlineParty = _scene.Portraits.Party.Members.ToArray();
-                    _offlineHudVisible = _scene.Hud!.Visible;
-                    _offlineNetworkPosition = PlayerWorldPosition;
-                    _combatActions.Reset();
-                    _inputController.OfflineCombat?.ClearPresentation();
-                    _particles.ActorEffects.Clear();
-                    _scene.Portraits.ClearPlayer(); _scene.Hud.Visible = false; _scene.EquipmentUi.ClearActor();
-                    _scene.Portraits.Party.Clear();
-                    _inputController.SuspendGameplayInput();
-                    ResetLocalPosition(world.LocalPosition);
-                    _doors.BindGameplayWorld(_networkPresentation.GameplayObjects);
-                    _inventoryInput.WeaponSlotSelected = SelectNetworkWeapon;
-                    if (_networkClient is { } client) _networkMovement = new(_camera, world, _worldStreamer, client, _window.Input, _doors, _worldArchive, _scene.Indoor)
-                    {
-                        ControllerInteractionPressed = _inputController.ControllerInteractionPressed,
-                        HasRangedWeapon = _networkPresentation.HasRangedWeapon,
-                        CurrentAttackTarget = () => _networkPresentation?.AttackTarget,
-                        ResolveMeleeProfile = target => NetworkMeleeProfile.Resolve(_assets, world, target),
-                        ResolveAttackTarget = reference => _networkPresentation?.ResolveAttackTarget(reference),
-                        ResolveMeleeDamage = new NetworkMeleeDamage(_assets, world).Resolve,
-                        SelectAttackTarget = (pointer, width, height) =>
-                            _networkPresentation?.SelectPointedAttackTarget(_camera, pointer, width, height)
-                    };
-                    EngineLog.WriteLine($"Network scene bound: player {world.PlayerSlot}, {world.Sectors.Count} authored sectors, {world.WorldObjects.Count()} world replicas; local movement awaits native sending.");
-                }
-            }
-            catch (Exception error) { _networkBindingError = "Network scene binding failed: " + error.Message; EngineLog.WriteLine(_networkBindingError); }
-        }
+        AttachCompletedNetworkWorld();
         if (_networkPresentation is not { } view) return;
         view.ParticleQuality = _particles.Quality;
         if (!view.World.IsCurrentSession)
         {
-            _doors.BindGameplayWorld(null);
-            view.Dispose(); _networkPresentation = null;
-            _inventoryInput.WeaponSlotSelected = null;
-            _weaponSwitch = null;
-            _networkMovement?.Stop(); _networkMovement = null;
-            _window.SetHandCursor(false);
-            if (_offlinePlayerModel is { } previous) _scene.SetModel(0,previous);
-            _scene.Portraits.ClearPlayer();
-            if (_offlinePortraitPlayer is { } actor) _scene.Portraits.BindPlayer(actor);
-            _scene.Portraits.Party.Clear();
-            foreach (var member in _offlineParty) _scene.Portraits.Party.Add(member);
-            _offlineParty = [];
-            _scene.EquipmentUi.ClearActor();
-            if (_offlineEquipmentPlayer is { } equipmentActor) _scene.EquipmentUi.Bind(equipmentActor);
-            _offlineEquipmentPlayer = null;
-            _worldLighting.SetNetworkDayFraction(null);
-            _weather.Clear(); _sectorWeather.Clear(); _weatherEffects.Clear(); _weatherPreview = false;
-            _weatherNetworkRevision = -1;
-            _camera.SetShakeOffset(Vector2.Zero);
-            _particles.ObjectEffects.Clear();
-            _particles.ProjectileEffects.Clear();
-            _particles.ActorEffects.Clear();
-            _particles.CreatureEffects.Clear();
-            _particles.ReceivedEffects.Clear();
-            _particles.CombatEffects.Clear();
-            _particles.BloodEffects.Clear();
-            _particles.DeflectionEffects.Clear();
-            _particles.CreatureMarkers.Clear();
-            _scene.Hud!.Visible = _offlineHudVisible;
-            _scene.Hud.WeaponSets = null;
-            _scene.Hud.SelectedWeaponSlot = 0;
-            _scene.Hud.SelectedCombatArtSlot = 0;
-            _scene.MainQuestDirection = null;
-            _scene.Minimap.PlayerPosition = null;
-            _scene.Minimap.DifficultyDisplayName = "Silver";
-            _offlinePlayerModel = null;
-            _offlinePortraitPlayer = null;
-            if (_offlineNetworkPosition is { } position) ResetLocalPosition(position);
-            _offlineNetworkPosition = null;
+            DetachNetworkWorld(view);
             EngineLog.WriteLine("Network scene detached: session ended.");
             return;
         }
@@ -202,7 +100,7 @@ internal sealed partial class InGameScene
             view.LocalLocomotionScale = _camera.LocomotionAnimationSpeed;
         }
         _window.SetHandCursor(_networkMovement?.HasObjectHover == true);
-        view.UpdateCreatureHover(_camera, view.DebugCreaturePointer ?? Renderer.OutputToRender(_window.Input.MousePosition),
+        view.Targeting.UpdateCreatureHover(_camera, view.Targeting.DebugCreaturePointer ?? Renderer.OutputToRender(_window.Input.MousePosition),
             Renderer.RenderWidth, Renderer.RenderHeight,
             allowMovementInput && !_window.Input.UiWantsMouse && !_scene.EscapeMenu!.IsOpen);
         if (view.GameplayObjects.StatusEffects is { } statusLifecycle)
@@ -211,7 +109,7 @@ internal sealed partial class InGameScene
             point => view.World.OutdoorHeightAt(new Vector2(point.X, point.Y) / SacredNetworkPosition.NativeUnitsPerTile) /
                 (WorldModelPose.Scale * WorldModelPose.CameraProjection.M33));
         uint? BloodColor(GoldReplicatedObject subject) => view.World.IsSectorInitialized(subject.BaseState.Sector) &&
-            _assets.GetItem(subject.BaseState.ObjectType) is { } item
+            _assets.Catalog.GetItem(subject.BaseState.ObjectType) is { } item
             ? SacredCreatureBlood.Color(item.ModelDesc) : null;
         _particles.CombatEffects.Synchronize(view.World.Replicas, view.FxActor);
         _particles.DeflectionEffects.Synchronize(view.World.Replicas, view.FxActor, subject => view.World.IsSectorInitialized(subject.BaseState.Sector));
@@ -277,15 +175,5 @@ internal sealed partial class InGameScene
         var coord = new SectorCoord((int)MathF.Floor(positionForZone.X / Sector.TileCount), (int)MathF.Floor(positionForZone.Y / Sector.TileCount));
         var zone = view.World.VisibleWorld.Sectors.FirstOrDefault(sector => sector.Coord == coord)?.Zone ?? WorldZone.Outdoors;
         _worldLighting.Update(0, _scene.Lighting, zone);
-    }
-
-    private void DisposeNetworkBinding()
-    {
-        _networkMovement?.Stop();
-        _doors.BindGameplayWorld(null);
-        _networkPresentation?.Dispose();
-        if (_networkWorldLoad is { } load)
-            _ = load.ContinueWith(t => { _ = t.Exception; }, CancellationToken.None,
-                TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,TaskScheduler.Default);
     }
 }

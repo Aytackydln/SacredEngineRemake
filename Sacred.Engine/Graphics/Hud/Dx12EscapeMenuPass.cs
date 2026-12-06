@@ -19,7 +19,7 @@ internal sealed class Dx12EscapeMenuPass : IDisposable
     private ID3D12Resource? _texture;
     private bool _failed;
 
-    public Dx12EscapeMenuPass(AssetManager assets, string gameDirectory,
+    public Dx12EscapeMenuPass(EngineTextureAssets assets, string gameDirectory,
         Dx12DeviceContext graphics, Dx12TextureUploader uploader)
     {
         _graphics = graphics;

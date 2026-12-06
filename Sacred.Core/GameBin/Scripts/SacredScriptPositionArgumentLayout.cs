@@ -9,11 +9,13 @@ namespace Sacred.Core.GameBin.Scripts;
 public readonly struct SacredScriptPositionArgumentLayout
 {
     public const int SerializedSize = 13;
+    public const int YOffset = 5;
+    public const int ZOffset = 9;
     [FieldOffset(0)] public readonly SacredScriptArgumentKind Kind;
     [FieldOffset(1)] public readonly int X;
-    [FieldOffset(5)] public readonly int Y;
+    [FieldOffset(YOffset)] public readonly int Y;
 
     /// <summary>Third coordinate passed separately from the 0x7E height offset.
     /// Retained as Z until its surface/elevation semantics are fully recovered.</summary>
-    [FieldOffset(9)] public readonly int Z;
+    [FieldOffset(ZOffset)] public readonly int Z;
 }

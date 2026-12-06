@@ -17,7 +17,7 @@ public static class WorldScriptElevatedObjectSectorReload
             surfaces is null)
             return basis;
         // The native reload probes the first floor when the ground placement is blocked.
-        var firstFloor = surfaces.Child(surfaces.FindParent(x, y), 1);
+        var firstFloor = surfaces.ResolveFloor(x, y, 1);
         return PromotesToFirstFloor(tile.Properties.Behavior, surfaces.IndoorCell(x, y, firstFloor) is not null)
             ? basis with { Surface = 1 } : basis;
     }

@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using Sacred.Core.World;
 using Sacred.Network.Protocol;
 
 namespace Sacred.Network.Gameplay;
@@ -6,7 +7,7 @@ namespace Sacred.Network.Gameplay;
 public readonly record struct GoldTriggerPatchCell(int X, int Y, int Surface)
 {
     /// <summary>Gold 0x463F93: signed surface values below 2 share the outdoor key; shifts and ORs wrap.</summary>
-    public uint Key => unchecked((((uint)X << 14 | (uint)Y) << 4) | (Surface >= 2 ? (uint)Surface : 0));
+    public uint Key => SacredWorldTriggerPatchKey.Pack(X, Y, Surface);
 }
 
 public sealed record GoldTriggerPatchEvent(GoldMessage Message, int DeclaredCount, uint TriggerReference,

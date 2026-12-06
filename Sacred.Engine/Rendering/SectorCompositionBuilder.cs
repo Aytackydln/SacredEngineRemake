@@ -224,7 +224,7 @@ internal sealed class SectorCompositionBuilder(AssetManager assets)
                 if (staticObject.IsExcludedFromNormalRender)
                     continue;
 
-                var item = assets.GetItem(staticObject.TypeId);
+                var item = assets.Catalog.GetItem(staticObject.TypeId);
                 if (item is { ModelDesc.SectorEmbeddable: true })
                     embeddableObjects.Add(staticObject);
             }
@@ -233,7 +233,7 @@ internal sealed class SectorCompositionBuilder(AssetManager assets)
         embeddableObjects.Sort(CompareStaticWorldObjects);
         foreach (var staticObject in embeddableObjects)
         {
-            var sprite = await assets.GetStaticWorldSpriteAsync(
+            var sprite = await assets.WorldSprites.GetStaticWorldSpriteAsync(
                 staticObject.TypeId,
                 staticObject.SpriteParam2E,
                 staticObject.SpriteParam2F,
@@ -297,7 +297,7 @@ internal sealed class SectorCompositionBuilder(AssetManager assets)
 
     private int EngineQueueIndex(StaticWorldObject staticObject)
     {
-        var item = assets.GetItem(staticObject.TypeId);
+        var item = assets.Catalog.GetItem(staticObject.TypeId);
         var graphicFlags = item?.ModelDesc.GraphicFlags ?? SacredItemGraphicFlags.None;
         var category = item?.ModelDesc.Category ?? SacredItemCategory.Unspecified;
         if (category == SacredItemCategory.Effect)
@@ -339,14 +339,14 @@ internal sealed class SectorCompositionBuilder(AssetManager assets)
 
     private async Task<TerrainTileSource?> LoadTileSourceAsync(uint tileId)
     {
-        var definition = assets.GetTileDefinition(tileId);
+        var definition = assets.Catalog.GetTileDefinition(tileId);
         if (definition is null || string.IsNullOrWhiteSpace(definition.Value.FileName))
             return null;
 
         TextureAsset sheet;
         try
         {
-            sheet = await assets.LoadTerrainTextureAsync(definition.Value.FileName).ConfigureAwait(false);
+            sheet = await assets.Textures.LoadTerrainTextureAsync(definition.Value.FileName).ConfigureAwait(false);
         }
         catch (Exception exception) when (exception is FileNotFoundException or InvalidDataException or NotSupportedException)
         {

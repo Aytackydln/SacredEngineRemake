@@ -1,4 +1,5 @@
 using Sacred.Core.GameBin.Scripts;
+using Sacred.Core.World;
 
 namespace Sacred.Network.Gameplay;
 
@@ -21,6 +22,7 @@ public static class GoldWorldBankLayout
     public const int NestedRecordFixedSize = 24;
     public const int RecordVectorElementSize = 44;
     public const int MercenaryPlacementBankSection = 2;
+    public const int RuntimeTriggerBankSection = 6;
     public const int TriggerPatchMapBankSection = 2;
     public const int DialogAssociationBankSection = 3;
 
@@ -51,7 +53,8 @@ public static class GoldWorldBankLayout
         if (opcode == Bank1Opcode) return index switch
         {
             0 => 368, 1 => 8, MercenaryPlacementBankSection => SacredMercenaryPlacementLayout.Size, 3 => GoldScriptVariableLayout.RecordSize,
-            GoldSectorTriggerPosition.BankSection => GoldSectorTriggerPosition.Size, 5 => 32, 6 => 20, 7 or 8 => 76, 9 => 12,
+            GoldSectorTriggerPosition.BankSection => GoldSectorTriggerPosition.Size, 5 => 32,
+            RuntimeTriggerBankSection => SacredWorldTriggerLayout.SerializedSize, 7 or 8 => 76, 9 => 12,
             _ => throw new ArgumentOutOfRangeException(nameof(index))
         };
         if (opcode == Bank4Opcode) return index switch
@@ -65,7 +68,8 @@ public static class GoldWorldBankLayout
             _ => throw new ArgumentOutOfRangeException(nameof(index))
         } : index switch
         {
-            0 => WordSize, 1 => 292, TriggerPatchMapBankSection => 8, DialogAssociationBankSection => SacredScriptDialogAssociationLayout.SerializedSize,
+            0 => WordSize, 1 => 292, TriggerPatchMapBankSection => GoldTriggerPatchMapping.SerializedSize,
+            DialogAssociationBankSection => SacredScriptDialogAssociationLayout.SerializedSize,
             GoldSectorObjectRestoreLayout.BankSection => GoldSectorObjectRestoreLayout.Size,
             GoldSectorScriptPatch.BankSection => GoldSectorScriptPatch.Size, 6 => 8,
             _ => throw new ArgumentOutOfRangeException(nameof(index))

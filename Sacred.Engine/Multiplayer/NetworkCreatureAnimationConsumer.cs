@@ -10,7 +10,7 @@ internal sealed class NetworkCreatureAnimationConsumer
     private GoldConsumerCursor? _cursor;
     private readonly Dictionary<long, (GoldObjectPresentationWork Work, float Age)> _pending = [];
     public void Update(GoldWorldReplica world,
-        IReadOnlyDictionary<uint, (string Key, NetworkActorPresentation Actor)> actors, float seconds)
+        IReadOnlyDictionary<uint, NetworkActorModelEntry> actors, float seconds)
     {
         _cursor ??= world.Consumers.CreateCursor("creature-object-animations", w =>
             w.Value is GoldObjectPresentationWork { Event: GoldObjectAnimationEvent, Object.Creature: not null });

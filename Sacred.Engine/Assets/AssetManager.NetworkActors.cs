@@ -19,7 +19,7 @@ public sealed partial class AssetManager
         var model = await _modelsPak.LoadCharacterBaseModelAsync(item.ModelName,
             CreateModelAttachmentReferences(attachments), cancellationToken).ConfigureAwait(false);
         var attachedModels = await Task.WhenAll(attachments.Select(attachment =>
-            LoadPlayerAttachmentModelAsync(attachment.Item.ModelName, cancellationToken))).ConfigureAwait(false);
+            _models.LoadAttachmentAsync(attachment.Item.ModelName, cancellationToken))).ConfigureAwait(false);
         return new(item.ItemIndex, item.ModelName, item.ModelName, model,
             CreatePlayerCharacterTextureAliases(model, item, attachments, attachedModels),
             EquipmentEffectSceneFactory.Create(model, CreateEquipmentEffectAttachments(attachments, attachedModels), true),
@@ -60,8 +60,7 @@ public sealed partial class AssetManager
             : new SacredGameActor(template, Enum.GetValues<EquipmentSlotType>());
         if (MovementCalculator is { } movement) actor.ConfigureMovement(movement);
         if (template?.Class == SacredCreatureClass.Hero)
-            SacredActorAppearance.Configure(actor, _equipmentByModelId.Values);
-        actor.Progression.ConfigureCombatArts(_combatArts.Entries);
+            Catalog.ConfigureAppearance(actor);
         return actor;
     }
 }

@@ -1,4 +1,3 @@
-using System.Buffers.Binary;
 using System.Text;
 using Sacred.Core.GameBin.Scripts;
 
@@ -11,10 +10,10 @@ public static class SacredScriptObjectStateReader
     public static SacredScriptObjectStateChange Read(SacredScriptCommand command)
     {
         var bytes=command.Bytes.Span;
-        if (bytes.Length<4 || command.Opcode!=SacredScriptDoorOpcodes.SetObjectState || BinaryPrimitives.ReadUInt16LittleEndian(bytes[2..])!=bytes.Length)
+        if (!command.HasValidLength() || command.Opcode != SacredScriptDoorOpcodes.SetObjectState)
             throw new InvalidDataException("SetObjState requires a complete opcode-2 instruction.");
         string? name=null;short open=-1,locked=-1;
-        for (var at=4;at<bytes.Length;)
+        for (var at = SacredScriptCommandHeaderLayout.SerializedSize; at < bytes.Length;)
         {
             var tag=bytes[at++];
             if (tag==(byte)SacredScriptArgumentKind.NullTerminatedString)

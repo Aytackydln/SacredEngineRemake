@@ -12,30 +12,6 @@ public sealed partial class WorldHostInitializationSession
     public GoldParticipantCharacterUpload? MinimalCharacterPublication { get; private set; }
     public GoldSavedCharacterReferencePlan? MinimalCharacterReferences { get; private set; }
 
-    public async Task SendMinimalSectorInterestAsync(GoldSectorInterestRequest request)
-    {
-        await _gate.WaitAsync(_stop.Token).ConfigureAwait(false);
-        try
-        {
-            RequireCurrent();
-            if (Phase is not (WorldHostInitializationPhase.MinimalUploadApproved or WorldHostInitializationPhase.InitialWorldUploadApproved) || !_connection.HostUploadApproved ||
-                !Replicas.SectorInterest.IsConfirmed)
-                throw new InvalidOperationException("Host sector interest requires an approved upload and a confirmed previous neighborhood.");
-            Replicas.BeginSectorInterest(request);
-            await _connection.SendAsync(request.CreateMessage(Admission.PlayerSlot), _stop.Token).ConfigureAwait(false);
-            if (Phase == WorldHostInitializationPhase.InitialWorldUploadApproved)
-            {
-                try
-                {
-                    await WorldHostSectorDeparture.RunAsync(this, _connection, request,
-                        batch => _observeHostBatch?.Invoke(batch), _log, _stop.Token).ConfigureAwait(false);
-                }
-                catch { Startup!.Execution.IsInvalidated = true; _connection.Stop(); throw; }
-            }
-        }
-        finally { _gate.Release(); }
-    }
-
     /// <summary>Upload the entered character and initial world storage without executing campaign callbacks.</summary>
     public async Task JoinMinimalAsync(CancellationToken cancellationToken = default)
     {
@@ -101,12 +77,7 @@ public sealed partial class WorldHostInitializationSession
         var slot = Admission.PlayerSlot;
         if (!_connection.HostUploadApproved || _minimalBanks is not { } banks || replicas.LocalPlayerSlot != slot)
             return false;
-        foreach (var bank in banks)
-        {
-            if (replicas.WorldBanks.Current.ContainsKey(bank.Opcode)) continue;
-            var message = GoldWorldBankCodec.Create(slot, slot, bank);
-            replicas.Apply(new GoldWorldBankEvent(message, bank));
-        }
+        WorldHostBankReplay.ApplyMissing(replicas, slot, banks);
         return true;
     }
 

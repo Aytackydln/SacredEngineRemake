@@ -1,5 +1,4 @@
-using Sacred.Core.GameBin.Scripts;
-using Sacred.Assets.GameBin;
+using System.Diagnostics.CodeAnalysis;
 using Sacred.Core.World;
 using Sacred.GameplayHost.Scripting;
 using Sacred.Network.Connection;
@@ -51,6 +50,10 @@ public sealed class WorldHostSectorInitialization
 
     internal bool IsReentry { get; private init; }
 
+    // The executing row is owned by reference. A copy with the same ID cannot advance the queue.
+    internal bool OwnsExecutingEnter([NotNullWhen(true)] GoldSectorWork? current) =>
+        current is { State: GoldSectorWorkState.Executing, ExecuteScripts: true } && ReferenceEquals(current, Instruction);
+
     private WorldHostSectorInitialization(WorldHostStartupState startup, WorldScriptSectorEnvironment environment, Func<string,uint?> bindings)
         => (_startup, Environment, _bindings) = (startup, environment, bindings);
 
@@ -70,7 +73,7 @@ public sealed class WorldHostSectorInitialization
             if (!startup.Execution.PostStartup.IsCompleted || startup.Execution.IsInvalidated)
                 throw new NotSupportedException("Initial sector work requires the actual campaign continuation.");
             var queue=session.Replicas.SectorWork;
-            var first=queue.Work.Values.OrderBy(work=>work.Id).FirstOrDefault(work=>work.State is Sacred.Network.Gameplay.GoldSectorWorkState.Queued or Sacred.Network.Gameplay.GoldSectorWorkState.Executing);
+            var first=queue.PeekNextPending();
             if (!session.Replicas.SectorInterest.IsConfirmed || first is null || first.Entry.Sector != sector ||
                 (!first.Entry.RequestsInitialization && !first.ExecuteScripts))
                 throw new NotSupportedException("Sector callback requires the actual first ordered 0x148 initialization or entry instruction.");
@@ -82,7 +85,7 @@ public sealed class WorldHostSectorInitialization
                 return null;
             }
             region.SectorEntryBlocker = null;
-            var instruction=first.State==GoldSectorWorkState.Executing ? first : queue.BeginNext()
+            var instruction = queue.BeginOrResume(first)
                 ?? throw new InvalidOperationException("Initial sector work queue cannot begin its next operation.");
             if (region.InitialSector is { Completion: not null } previous && !ReferenceEquals(previous.Instruction, instruction))
             {
@@ -120,16 +123,10 @@ public sealed class WorldHostSectorInitialization
                 {
                     IsReentry = reentry,
                     IsCompleted = reentry,
-                    NativeResult = reentry ? false : null
+                    NativeResult = reentry ? false : null,
+                    Instruction = instruction
                 };
-                region.InitialSector.Instruction=instruction;
-                var completionOwner = region.InitialSector;
-                region.InitialSector._enterRegion=entryToken=>WorldHostRegionEntryContinuation.RunOwnedAsync(session, completionOwner,gate,lifetime,entryToken);
-                region.InitialSector._enterSector=entryToken=>WorldHostSectorEntryContinuation.RunOwnedAsync(session, connection, completionOwner,gate,lifetime,entryToken);
-                region.InitialSector._ambient=entryToken=>WorldHostAmbientContinuation.RunOwnedAsync(session,connection, completionOwner,gate,lifetime,entryToken);
-                region.InitialSector._restore=entryToken=>WorldHostSectorRestoration.RunOwnedAsync(session, completionOwner,gate,lifetime,entryToken);
-                region.InitialSector._patches=entryToken=>WorldHostSectorFinalPatches.RunOwnedAsync(session,connection, completionOwner,gate,lifetime,entryToken);
-                completionOwner._complete=entryToken=>WorldHostSectorCompletion.RunOwnedAsync(session,connection,completionOwner,gate,lifetime,entryToken);
+                region.InitialSector.BindContinuations(session, connection, gate, lifetime);
             }
             var work = region.InitialSector;
             if (work.Environment.Sector != sector || !ReferenceEquals(work.Instruction,instruction))
@@ -149,6 +146,17 @@ public sealed class WorldHostSectorInitialization
         finally { gate.Release(); }
     }
 
+    private void BindContinuations(WorldHostInitializationSession session, GoldGameConnection connection,
+        SemaphoreSlim gate, CancellationToken lifetime)
+    {
+        _enterRegion = token => WorldHostRegionEntryContinuation.RunOwnedAsync(session, this, gate, lifetime, token);
+        _enterSector = token => WorldHostSectorEntryContinuation.RunOwnedAsync(session, connection, this, gate, lifetime, token);
+        _ambient = token => WorldHostAmbientContinuation.RunOwnedAsync(session, connection, this, gate, lifetime, token);
+        _restore = token => WorldHostSectorRestoration.RunOwnedAsync(session, this, gate, lifetime, token);
+        _patches = token => WorldHostSectorFinalPatches.RunOwnedAsync(session, connection, this, gate, lifetime, token);
+        _complete = token => WorldHostSectorCompletion.RunOwnedAsync(session, connection, this, gate, lifetime, token);
+    }
+
     private bool? TryRun(List<GoldMessage> publications, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
@@ -159,68 +167,13 @@ public sealed class WorldHostSectorInitialization
         NativeResult = WorldScriptSectorInitialization.TryInvoke(context,Environment,_bindings,index =>
         {
             if (index == 0 || index >= context.Functions.Count) return true;
-            var function = context.Functions[index];
-            // Inspect all commands before effects; an unsupported body can be resumed
-            // after binding its actual services, without partial callback replay.
-            var commands = SacredCompiledScriptReader.Read(context.FunctionCode.Slice(function.Start,function.ByteLength)).ToArray();
-            var creatureReferences = 0;
-            var triggerCount = 0u;
-            var definedTriggers = new HashSet<string>(WorldScriptNameComparer.Instance);
-            foreach (var command in commands)
-            {
-                if (command.Opcode is SacredScriptControlOpcodes.Stop or SacredScriptControlOpcodes.Nop) continue;
-                if (WorldScriptSectorHandlers.HasLiteralMonsterParameters(command)) continue;
-                if (command.Opcode == SacredScriptCreateCreature.Opcode && context.CreatureWorld is WorldScriptCreatureWorld creatures)
-                {
-                    try
-                    {
-                        // The first nonzero type selects the creature. The supported
-                        // following type, when present, reserves one weapon.
-                        creatureReferences += SacredScriptOperandReader.Read(command)
-                            .Count(operand => operand.Kind == SacredScriptArgumentKind.TypeId && operand.Integer is > 0);
-                        creatures.PreflightInitCreature(context, command, creatureReferences);
-                        continue;
-                    }
-                    catch (Exception error) when (error is InvalidDataException or NotSupportedException)
-                    {
-                        Blocker = $"Sector Init '{function.Name}' at 0x{function.Start + command.FileOffset:X}: {error.Message}";
-                        return false;
-                    }
-                }
-                if (command.Opcode == SacredScriptTriggerOpcodes.SetTrigger && SacredScriptTriggerCreationReader.Read(command) is { } creation &&
-                    creation.Name.Length < 64 && !creation.Name.Contains('$') && !creation.Name.Contains(':'))
-                {
-                    if (++triggerCount > _startup.Triggers.AvailableReferences)
-                    {
-                        Blocker = $"Sector Init '{function.Name}' at 0x{function.Start + command.FileOffset:X} needs {triggerCount} granted trigger references.";
-                        return false;
-                    }
-                    definedTriggers.Add(creation.Name);
-                    continue;
-                }
-                if (command.Opcode == SacredScriptTriggerOpcodes.TriggerPatch && SacredScriptTriggerPatchReader.Read(command) is { } patch &&
-                    (definedTriggers.Contains(patch.Name) || _startup.Triggers.Find(patch.Name) is not null) &&
-                    patch.Cells.Count <= 100 && patch.Cells.All(cell => cell.Z == 0 && cell.X / 64 == Environment.Coordinate.X &&
-                        cell.Y / 64 == Environment.Coordinate.Y)) continue;
-                Blocker = $"Initial sector callback '{function.Name}' needs opcode {command.Opcode} at 0x{function.Start + command.FileOffset:X}; no body executed.";
-                return false;
-            }
-            var triggerPublications = _startup.Triggers.Publications;
-            var prepared = _startup.Objects.Creatures?.Prepared;
-            var nextTrigger = triggerPublications.Count;
-            var nextCreature = prepared?.Count ?? 0;
-            // Each supported Init command produces trigger messages or a
-            // complete creature publication. Both registries retain prior work.
+            Blocker = WorldHostSectorInitPreflight.FindBlocker(context, Environment, _startup.Triggers, index);
+            if (Blocker is not null) return false;
+
+            var commandPublications = new WorldHostTriggerAndCreaturePublications(_startup);
             var executor = new WorldScriptExecutor(context)
             {
-                AfterCommand = () =>
-                {
-                    while (nextTrigger < triggerPublications.Count)
-                        publications.Add(triggerPublications[nextTrigger++]);
-                    if (prepared is not null)
-                        while (nextCreature < prepared.Count)
-                            publications.AddRange(prepared[nextCreature++].Publications);
-                }
+                AfterCommand = () => commandPublications.AppendTo(publications)
             };
             try { executor.Invoke(index,token); }
             catch { context.IsInvalidated = true; throw; }

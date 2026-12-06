@@ -55,9 +55,8 @@ internal sealed class WorldHostAmbientCreatureFactory(WorldScriptCreatureWorld w
         world.Factory.Update(actor);
         var state = WorldCreatureInitialSerialization.Write(actor, item, world.EquipmentFactory.Items, assets.Objects.GetItem);
         _publications.Add(GoldObjectStateCodec.Create(0x16f, runtime.Owner, state.ToPayload()));
-        var dy = (float)((world.Random.Next() % 101 - 50) * (double)0.02f);
-        var dx = (float)((world.Random.Next() % 101 - 50) * (double)0.02f);
-        actor = actor with { Base = actor.Base with { Flags = (actor.Base.Flags & ~0x10000u) | 0x90000000u }, Direction = new(dx, dy, 0) };
+        var direction = WorldCreatureAmbientPlacement.DrawEnteredDirection(world.Random);
+        actor = actor with { Base = actor.Base with { Flags = (actor.Base.Flags & ~0x10000u) | 0x90000000u }, Direction = direction };
         world.Factory.Update(actor);
         _created.Add(actor.Base.ObjectReference);
     }

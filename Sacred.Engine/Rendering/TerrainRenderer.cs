@@ -69,10 +69,10 @@ public sealed class TerrainRenderer : IDisposable
     {
         _sectorCompositionBuilder = new SectorCompositionBuilder(assets);
         _prefetchPreparation = new TerrainPrefetchPreparation(assets);
-        _liquidSpriteBuilder = new TerrainLiquidSpriteBuilder(assets);
+        _liquidSpriteBuilder = new TerrainLiquidSpriteBuilder(assets.WorldSprites);
         _staticSpriteBuilder = new TerrainStaticPreparationWorker(assets);
-        _particleSpriteBuilder = new TerrainParticleSpriteBuilder(assets);
-        _portalSpriteBuilder = new TerrainPortalSpriteBuilder(assets);
+        _particleSpriteBuilder = new TerrainParticleSpriteBuilder(assets.WorldSprites);
+        _portalSpriteBuilder = new TerrainPortalSpriteBuilder(assets.Textures);
     }
 
     public IReadOnlyList<TerrainSectorComposition> PrepareVisibleWorld(

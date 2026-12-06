@@ -16,10 +16,10 @@ public sealed class SacredScriptDoorArguments
     public static SacredScriptDoorArguments? Read(SacredScriptCommand command)
     {
         var data = command.Bytes.Span;
-        if (data.Length < 4 || BinaryPrimitives.ReadUInt16LittleEndian(data[2..]) != data.Length)
+        if (!command.HasValidLength())
             return null;
         var result = new SacredScriptDoorArguments();
-        var offset = 4;
+        var offset = SacredScriptCommandHeaderLayout.SerializedSize;
         while (offset < data.Length)
         {
             var tag = data[offset++];

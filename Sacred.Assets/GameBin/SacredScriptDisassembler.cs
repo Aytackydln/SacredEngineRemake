@@ -20,10 +20,10 @@ public static class SacredScriptDisassembler
     public static IReadOnlyList<SacredScriptDisplayOperand> ReadOperands(SacredScriptCommand command)
     {
         var data = command.Bytes.Span;
-        if (data.Length < 4 || BinaryPrimitives.ReadUInt16LittleEndian(data[2..]) != data.Length)
+        if (!command.HasValidLength())
             throw new InvalidDataException("Invalid script instruction header.");
         var result = new List<SacredScriptDisplayOperand>();
-        var offset = 4;
+        var offset = SacredScriptCommandHeaderLayout.SerializedSize;
         while (offset < data.Length)
         {
             var start = offset;
@@ -65,7 +65,7 @@ public static class SacredScriptDisassembler
                 return Number(integer);
             case SacredScriptDisplayOperandShape.Position:
                 if (data.Length - offset < 4) return null;
-                if (BinaryPrimitives.ReadInt32LittleEndian(data[offset..]) == -2)
+                if (BinaryPrimitives.ReadInt32LittleEndian(data[offset..]) == SacredScriptSymbolicPositionArgumentLayout.SymbolicSentinel)
                 {
                     offset += 4;
                     var position = ReadString(data, ref offset);

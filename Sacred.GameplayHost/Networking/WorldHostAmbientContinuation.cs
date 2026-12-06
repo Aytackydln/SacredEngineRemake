@@ -18,9 +18,8 @@ internal static class WorldHostAmbientContinuation
             var hero = session.ActiveHero ?? throw new InvalidOperationException("Ambient work needs its entered hero."); hero.RequireCurrent();
             if (!ReferenceEquals(session.RegionInitialization?.InitialSector, owner)) throw new InvalidOperationException("Ambient work belongs to a different sector instruction.");
             var init = owner;
-            var first = session.Replicas.SectorWork.Work.Values.OrderBy(work => work.Id)
-                .FirstOrDefault(work => work.State is GoldSectorWorkState.Queued or GoldSectorWorkState.Executing);
-            if (!init.IsCompleted || init.SectorEntry?.IsCompleted != true || !ReferenceEquals(first, init.Instruction) || first?.State != GoldSectorWorkState.Executing || !first.ExecuteScripts)
+            var first = session.Replicas.SectorWork.PeekNextPending();
+            if (!init.IsCompleted || init.SectorEntry?.IsCompleted != true || !init.OwnsExecutingEnter(first))
                 throw new NotSupportedException("Ambient work requires the same executing instruction and completed Enter callback.");
             var startup = session.Startup ?? throw new InvalidOperationException("Ambient work requires completed startup.");
             var context = startup.Execution;

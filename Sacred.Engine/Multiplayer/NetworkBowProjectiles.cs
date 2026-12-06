@@ -20,7 +20,7 @@ internal sealed class NetworkBowProjectiles(AssetManager assets)
     public IEnumerable<SceneModel> Models => _models.Values.Select(entry => entry.Model);
 
     public void Update(SacredNetworkWorldBinding world, GameplayBowProjectiles? playback,
-        IReadOnlyDictionary<uint, (string Key, NetworkActorPresentation Actor)> actors, float seconds)
+        IReadOnlyDictionary<uint, NetworkActorModelEntry> actors, float seconds)
     {
         Playback = playback;
         if (playback is null) { _models.Clear(); return; }

@@ -46,15 +46,21 @@ public static class WorldHostSectorSequence
             if (!await owner.ContinueRestorationAsync(token).ConfigureAwait(false)) return Pending("restoration", null);
             if (!await owner.ContinueFinalPatchesAsync(token).ConfigureAwait(false)) return Pending("patches", null);
             if (!await owner.ContinueCompletionAsync(token).ConfigureAwait(false)) return Pending("completion", null);
-            var butterflies = WorldSectorEntryWeather.CountButterflyEntries(owner.Environment.Value);
-            if (butterflies > 0) log($"Host sector weather: {owner.Environment.Sector}, {butterflies} local butterfly entries.");
-            log($"Host ordered sector complete: {owner.Environment.Sector}, work {owner.Instruction.Id}, weighted {owner.SectorEntry!.FillActors}, ambient {owner.AmbientPopulation!.Created}, checked members {owner.Completion!.CheckedMembers}, activated {owner.Completion.ActivatedActors}; RNG 0x{session.ActiveHero.RandomState:X8}, IDs {session.References.Available}/{session.References.Issued}.");
+            LogCompletedEnter(session, log, owner, first.Id);
 
             bool Pending(string phase, string? detail)
             {
-                log($"Host ordered sector pending: {first.Entry.Sector}, phase {phase}; {detail ?? "Required native dependency is not complete."}");
+                log($"Host ordered sector pending: {first.Entry.Sector}, work {first.Id}, phase {phase}; {detail ?? "Required native dependency is not complete."}");
                 return false;
             }
         }
+    }
+
+    private static void LogCompletedEnter(WorldHostInitializationSession session, Action<string> log,
+        WorldHostSectorInitialization owner, long workId)
+    {
+        var butterflies = WorldSectorEntryWeather.CountButterflyEntries(owner.Environment.Value);
+        if (butterflies > 0) log($"Host sector weather: {owner.Environment.Sector}, {butterflies} local butterfly entries.");
+        log($"Host ordered sector complete: {owner.Environment.Sector}, work {workId}, weighted {owner.SectorEntry!.FillActors}, ambient {owner.AmbientPopulation!.Created}, checked members {owner.Completion!.CheckedMembers}, activated {owner.Completion.ActivatedActors}; RNG 0x{session.ActiveHero!.RandomState:X8}, IDs {session.References.Available}/{session.References.Issued}.");
     }
 }

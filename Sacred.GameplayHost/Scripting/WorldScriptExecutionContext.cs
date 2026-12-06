@@ -201,8 +201,7 @@ public sealed class WorldScriptExecutionContext
     }
     internal int FindFunction(string name)
     {
-        for (var i = 0; i < Functions.Count; i++)
-            if (WorldScriptNameComparer.Instance.Equals(Functions[i].Name, name)) return i;
-        throw new InvalidDataException($"Unresolved function '{name}'.");
+        var index = WorldScriptFunctionLookup.FindFirst(Functions, name);
+        return index >= 0 ? index : throw new InvalidDataException($"Unresolved function '{name}'.");
     }
 }

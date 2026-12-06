@@ -65,7 +65,7 @@ internal sealed class NetworkEnemyProtection
             if (reference == 0) continue;
             if (!world.Objects.TryGetValue(reference, out var item) || item.Item is not { } state ||
                 (item.BaseState.Flags & GoldObjectLifecycleLayout.InactiveFlag) != 0 ||
-                assets.GetItem(item.BaseState.ObjectType) is not { } itemDefinition)
+                assets.Catalog.GetItem(item.BaseState.ObjectType) is not { } itemDefinition)
                 return null;
 
             var category = itemDefinition.ModelDesc.Category;
@@ -79,7 +79,7 @@ internal sealed class NetworkEnemyProtection
 
             if (category is not (SacredItemCategory.Weapon or SacredItemCategory.Shield) ||
                 !NetworkActorAppearance.IsHandIndex(index)) continue;
-            if (!assets.TryGetEquipmentDefinition(item.BaseState.ObjectType, out var equipment) ||
+            if (!assets.Catalog.TryGetEquipmentDefinition(item.BaseState.ObjectType, out var equipment) ||
                 equipment.IsAppearanceFallback) return null;
             var hand = new SacredCreatureHandEquipment(category, equipment.UsageIdentifier,
                 (byte)equipment.EquipmentType, state.Instance.EquipmentTypeCode);

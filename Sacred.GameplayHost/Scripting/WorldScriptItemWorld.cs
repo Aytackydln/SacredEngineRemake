@@ -36,10 +36,7 @@ public sealed class WorldScriptItemWorld(SacredObjectTemplateArchive templates, 
             SacredWorldCoordinates.TileCenterToWorld(tile.Y), 0, grid.GetSector(tile.X, tile.Y));
         if (Math.Max(position.X, position.Y) < 1000)
             throw new InvalidDataException("CreateObj near-origin item needs its original placed bone/cache service.");
-        var callbackNames = new List<string>();
-        if (creation.UseScript is { } use) callbackNames.Add(SacredScriptObjectCallbackLayout.UsePrefix + use);
-        if (creation.TakeScript is { } take) callbackNames.Add(SacredScriptObjectCallbackLayout.TakePrefix + take);
-        foreach (var name in callbackNames) _ = GoldObjectScriptCallback.Create(GoldReferenceCodec.FirstObjectReference, name);
+        var callbackNames = WorldScriptObjectCallbacks.PrepareUseAndTake(creation);
         var resource = resources?.Resolve(creation.Name) ?? GoldScriptResourceLayout.UnnamedResource;
         var values = templates.GetInstance(creation.TypeId);
         var item = factory.Create(descriptor, values, runtime.Clock() / 1000d, networking: true);

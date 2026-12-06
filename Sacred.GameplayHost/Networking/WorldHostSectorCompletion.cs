@@ -39,10 +39,9 @@ public sealed class WorldHostSectorCompletion
                     throw new InvalidOperationException("Completed sector belongs to a retired or replaced operation.");
                 return true;
             }
-            var first = queue.Work.Values.OrderBy(work => work.Id)
-                .FirstOrDefault(work => work.State is GoldSectorWorkState.Queued or GoldSectorWorkState.Executing);
+            var first = queue.PeekNextPending();
             if (!ReferenceEquals(session.RegionInitialization?.InitialSector, owner) || owner.FinalPatches?.IsCompleted != true ||
-                !ReferenceEquals(first, owner.Instruction) || first?.State != GoldSectorWorkState.Executing || !first.ExecuteScripts)
+                !owner.OwnsExecutingEnter(first))
                 throw new NotSupportedException("Sector completion requires final patches on the same first executing instruction.");
             if (!queue.Runtime.Flags.TryGetValue(first.Entry.Sector, out var flags) || (flags & GoldSectorEntryRuntime.EnteredFlag) == 0)
                 throw new InvalidOperationException("Sector completion requires its actual entered runtime bit before reasserting it.");

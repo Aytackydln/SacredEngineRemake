@@ -65,7 +65,7 @@ internal static class WorldHostObjectBankSources
             .Select(row => GoldScriptNameRecord.FromPayload(row.Data))
             .Where(row => row.TriggerReference is not (0 or uint.MaxValue) && row.ResourceId != 0)
             .ToDictionary(row => row.Name, row => row.ResourceId, WorldScriptNameComparer.Instance);
-        var slots = triggers.Sections[6].Records;
+        var slots = triggers.Sections[GoldWorldBankLayout.RuntimeTriggerBankSection].Records;
         // Gold initializes these links through the startup banks. Replaying SetTrigger
         // after the bank replaces its existing slot and clears the published referent.
         return messages.Where(message =>

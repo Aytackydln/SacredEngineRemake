@@ -48,4 +48,11 @@ public readonly struct SectorEnvironmentLayout
     [FieldOffset(0xF7)] public readonly byte LiquidStyleA;
     [FieldOffset(0xF8)] public readonly byte LiquidStyleB;
     [FieldOffset(0xF9), BinaryUnknown] public readonly WorldBytes7 ReservedF9;
+
+    public bool HasValidWeather(SectorWeatherKind kind)
+    {
+        for (var index = 0; index < 4; index++)
+            if (((byte)WeatherValid & 1 << index) != 0 && Weather[index].Type == kind) return true;
+        return false;
+    }
 }

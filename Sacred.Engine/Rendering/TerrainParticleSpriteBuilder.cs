@@ -9,7 +9,7 @@ using Sacred.World.Particles;
 namespace Sacred.Engine.Rendering;
 
 /// <summary>Projects live FunkCode particle instances into the world sprite pass.</summary>
-internal sealed class TerrainParticleSpriteBuilder(AssetManager assets)
+internal sealed class TerrainParticleSpriteBuilder(EngineWorldSpriteAssets assets)
 {
     private readonly List<TerrainStaticSprite> _sprites = new(512);
     private bool _assetRequestsPending = true;

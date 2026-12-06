@@ -52,7 +52,7 @@ internal sealed record EquipmentPreviewAsset(SacredEquipment Equipment, Mesh Mes
                     ? new[] { TextureAnimation.MultitextureGlowName } : Array.Empty<string>())
                 .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
             var textures = await Task.WhenAll(names.Select(async n =>
-                (Name: n, Texture: await assets.LoadModelTextureAsync(n).ConfigureAwait(false)))).ConfigureAwait(false);
+                (Name: n, Texture: await assets.Textures.LoadModelTextureAsync(n).ConfigureAwait(false)))).ConfigureAwait(false);
             EngineLog.WriteLine($"Equipment UI model loaded: {equipment.IdemId}; authored preview {maximum - minimum}.");
             return new(equipment, mesh, transform, minimum, maximum - minimum, materials,
                 textures.ToDictionary(t => t.Name, t => t.Texture, StringComparer.OrdinalIgnoreCase));

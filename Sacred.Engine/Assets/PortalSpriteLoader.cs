@@ -8,7 +8,7 @@ using Sacred.Core.World.Portals;
 namespace Sacred.Engine.Assets;
 
 /// <summary>Shares the native portal textures between all instances; produces no files.</summary>
-internal sealed class PortalSpriteLoader(AssetManager assets)
+internal sealed class PortalSpriteLoader(EngineTextureAssets assets)
 {
     private readonly Dictionary<SacredPortalVariant, Task<StaticSpriteAsset[]?>> _loads = [];
     private readonly HashSet<SacredPortalVariant> _observedCompletion = [];

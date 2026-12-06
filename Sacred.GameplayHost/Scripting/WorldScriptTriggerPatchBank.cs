@@ -1,4 +1,4 @@
-using System.Buffers.Binary;
+using Sacred.Network.Gameplay;
 
 namespace Sacred.GameplayHost.Scripting;
 
@@ -9,13 +9,12 @@ internal static class WorldScriptTriggerPatchBank
 {
     public static byte[] Write(IReadOnlyDictionary<uint,uint> patches)
     {
-        var bytes = new byte[checked(patches.Count * 8)];
+        var bytes = new byte[checked(patches.Count * GoldTriggerPatchMapping.SerializedSize)];
         var offset = 0;
         foreach (var pair in patches.OrderBy(pair => pair.Key))
         {
-            BinaryPrimitives.WriteUInt32LittleEndian(bytes.AsSpan(offset),pair.Key);
-            BinaryPrimitives.WriteUInt32LittleEndian(bytes.AsSpan(offset + 4),pair.Value);
-            offset += 8;
+            new GoldTriggerPatchMapping(pair.Key, pair.Value).WriteTo(bytes.AsSpan(offset));
+            offset += GoldTriggerPatchMapping.SerializedSize;
         }
         return bytes;
     }

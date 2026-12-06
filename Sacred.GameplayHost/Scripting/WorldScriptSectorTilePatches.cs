@@ -1,3 +1,5 @@
+using Sacred.Core.World.Pathing;
+using Sacred.Core.World.Sector;
 using Sacred.Network.Gameplay;
 
 namespace Sacred.GameplayHost.Scripting;
@@ -12,15 +14,15 @@ public static class WorldScriptSectorTilePatches
     {
         foreach (var patch in mouseovers)
         {
-            if (patch.X/64 != gridX || patch.Y/64 != gridY) continue;
-            mark(patch.X,patch.Y,patch.Surface,0x80);
+            if (patch.X / Sector.TileCount != gridX || patch.Y / Sector.TileCount != gridY) continue;
+            mark(patch.X, patch.Y, patch.Surface, (byte)WorldPathFlags.Byte80);
             register(patch);
         }
         foreach (var position in positions)
         {
-            if (position.X/64 != gridX || position.Y/64 != gridY) continue;
-            if (position.Surface <= 1) mark(position.X,position.Y,0,4);
-            if (position.Surface > 0) mark(position.X,position.Y,position.Surface,4);
+            if (position.X / Sector.TileCount != gridX || position.Y / Sector.TileCount != gridY) continue;
+            if (position.Surface <= 1) mark(position.X, position.Y, 0, (byte)WorldPathFlags.Trigger);
+            if (position.Surface > 0) mark(position.X, position.Y, position.Surface, (byte)WorldPathFlags.Trigger);
         }
     }
 }

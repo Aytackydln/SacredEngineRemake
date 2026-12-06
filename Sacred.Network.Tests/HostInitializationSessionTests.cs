@@ -174,6 +174,27 @@ public sealed class HostInitializationSessionTests
     }
 
     [TestMethod]
+    public async Task CancelingOneReservationWaitLeavesOtherWaitersAndTheHostActive()
+    {
+        await using var peer = await GoldLoopbackPeer.StartHostAsync();
+        var host = peer.HostSession!;
+        await Admit(peer);
+        using var cancel = new CancellationTokenSource();
+        var abandoned = host.WaitForReservationsAsync(cancel.Token);
+        var retained = host.WaitForReservationsAsync(peer.Token);
+        cancel.Cancel();
+        await Assert.ThrowsExceptionAsync<TaskCanceledException>(() => abandoned);
+        Assert.IsFalse(retained.IsCompleted);
+
+        await peer.SendAsync(Words(0x153, 500, 501), Words(0x154, 2269, 2000));
+        await retained;
+        Assert.AreEqual(WorldHostInitializationPhase.ReservationsAvailable, host.Phase);
+        Assert.IsTrue(host.IsCurrent);
+        Assert.AreEqual(2, host.References.Available);
+        Assert.AreEqual(2000u, host.Replicas.TriggerReferences.Available);
+    }
+
+    [TestMethod]
     public async Task CancellationBeforeGrantsReleasesWaitersAndClosesTransport()
     {
         using var cancel = new CancellationTokenSource();

@@ -57,7 +57,7 @@ internal static class ImGuiObjectDebugRenderer
             }
 
             var hasItemDot = false;
-            var item = assets.GetItem(staticObject.TypeId);
+            var item = assets.Catalog.GetItem(staticObject.TypeId);
             if (debug.VisibleItemGraphicFlags != SacredItemGraphicFlags.None && item is { } graphicItem)
             {
                 foreach (var option in WorldDebugFlagCatalog.ItemGraphicFlags)

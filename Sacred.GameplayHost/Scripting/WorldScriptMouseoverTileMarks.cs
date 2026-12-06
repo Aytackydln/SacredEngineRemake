@@ -1,3 +1,6 @@
+using Sacred.Core.World;
+using Sacred.Core.World.Pathing;
+
 namespace Sacred.GameplayHost.Scripting;
 
 /// <summary>Gold 0x4A6D81 direct mark: original signed XY inputs and the surface
@@ -10,6 +13,7 @@ public static class WorldScriptMouseoverTileMarks
     {
         var position = creation.Position;
         var cell = position.Z == 0 ? outdoor(position.X,position.Y) : indoor(position.X,position.Y,unchecked((ushort)position.Z));
-        if (cell is { } destination) destination.Bytes[destination.Offset+0x1E] |= 0x80;
+        if (cell is { } destination)
+            destination.Bytes[destination.Offset + WldxTileRecord.PathFlagsOffset] |= (byte)WorldPathFlags.Byte80;
     }
 }

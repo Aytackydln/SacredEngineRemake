@@ -62,7 +62,7 @@ internal static class NetworkAttackSpeed
         void Consider(SacredEquipmentInstanceLayout record)
         {
             // CalcResults 0x579F54 counts native categories 5 and 27, including populated sockets.
-            if (assets.GetItem(record.ItemType) is { } item && (byte)item.ModelDesc.Category is 5 or 27)
+            if (assets.Catalog.GetItem(record.ItemType) is { } item && (byte)item.ModelDesc.Category is 5 or 27)
                 highestWeaponLevel = Math.Max(highestWeaponLevel, record.Level);
         }
     }

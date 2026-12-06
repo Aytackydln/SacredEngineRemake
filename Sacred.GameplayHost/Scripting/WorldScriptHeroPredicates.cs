@@ -1,4 +1,3 @@
-using System.Buffers.Binary;
 using System.Text;
 using Sacred.Core.GameBin.Scripts;
 
@@ -10,11 +9,12 @@ public static class WorldScriptHeroPredicates
 {
     public static bool? Evaluate(WorldScriptExecutionContext context,SacredScriptCommand command)
     {
-        var data=command.Bytes.Span;
         if (command.Opcode is not (SacredScriptControlOpcodes.If or SacredScriptControlOpcodes.ElseIf) ||
-            data.Length<6 || BinaryPrimitives.ReadUInt16LittleEndian(data[2..])!=data.Length || data[4]!=SacredScriptConditionTags.IsHero ||
-            data[5..].IndexOf((byte)0)!=data.Length-6) return null;
-        var name=Encoding.Latin1.GetString(data[5..^1]);
+            !command.HasValidLength()) return null;
+        var operands = command.GetOperandBytes().Span;
+        if (operands.Length < 2 || operands[0] != SacredScriptConditionTags.IsHero ||
+            operands[1..].IndexOf((byte)0) != operands.Length - 2) return null;
+        var name = Encoding.Latin1.GetString(operands[1..^1]);
         if(name.Contains('$') || name.Contains("+Var(",StringComparison.Ordinal) || name.StartsWith("res:",StringComparison.OrdinalIgnoreCase)) return null;
         return context.HasActiveHero switch { false => false, true => context.MatchActiveHero?.Invoke(name), _ => null };
     }

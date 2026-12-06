@@ -117,25 +117,21 @@ public sealed class WorldHostCharacterTerrain
         // existing sector-reload caller before this adapter can accept them.
         if (_hero.Factory.Actors.Count != 1 || _hero.EquipmentFactory.Items.Values.Any(item => (item.Physical.Base.Flags & 2) == 0))
             throw new NotSupportedException("Pre-script host terrain requires its actual single hero and unplaced saved items.");
-        for (var index = 0; index < 4096; index++)
-            if (BinaryPrimitives.ReadUInt32LittleEndian(tiles.AsSpan(index * 32 + 8)) != 0)
-                throw new NotSupportedException("Fresh host terrain contains authored dynamic-chain references requiring restoration.");
+        if (WorldScriptSectorReloadCells.HasWorldObjectLinks(tiles))
+            throw new NotSupportedException("Fresh host terrain contains authored dynamic-chain references requiring restoration.");
         var actor = _hero.Actor;
         if (actor.Base.Sector != sector || (actor.Base.Flags & 2) != 0) return;
         if (actor.Base.Surface != 0 || actor.StaticSurfaceReference != 0 || !_sectors.TryGetSector(sector, out var entry))
             throw new NotSupportedException("Host sector callback requires the actual ordinary outdoor saved hero.");
         var x = SacredWorldCoordinates.WorldToTile(actor.Base.X);
         var y = SacredWorldCoordinates.WorldToTile(actor.Base.Y);
-        var indexX = x - SacredSectorCoordinates.ToTileOrigin(entry.RawX);
-        var indexY = y - SacredSectorCoordinates.ToTileOrigin(entry.RawY);
-        if ((uint)indexX >= 64 || (uint)indexY >= 64) throw new InvalidDataException("Saved hero lies outside its sector payload.");
-        var offset = (indexY * 64 + indexX) * 32;
+        var offset = WorldScriptSectorReloadCells.OutdoorOffset(x, y, entry, "Saved hero lies outside its sector payload.");
         var tile = WldxTileRecord.FromBytes(tiles.AsSpan(offset));
         var detached = actor with { Base = actor.Base with { Flags = actor.Base.Flags | 2u, Sector = 0 }, NextOnTile = 0 };
         var placed = WorldCreatureHostGroundPlacement.Place(detached, new(actor.Base.X, actor.Base.Y, 0, sector), tile, tile.WorldObjectChainHeadId);
         _membership.Move(actor.Base.ObjectReference, actor.Base.Sector, 0);
         _membership.Move(actor.Base.ObjectReference, 0, placed.Base.Sector);
-        BinaryPrimitives.WriteUInt32LittleEndian(tiles.AsSpan(offset + 8), placed.Base.ObjectReference);
+        BinaryPrimitives.WriteUInt32LittleEndian(tiles.AsSpan(offset + WldxTileRecord.WorldObjectChainHeadOffset), placed.Base.ObjectReference);
         _hero.ApplyWorldActor(placed);
     }
 
