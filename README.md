@@ -2,11 +2,19 @@
 
 ## Point of the project
 
+As an owner of a 500 Hz OLED monitor, I want my games to run with high frame rate and a good HDR implementation.
+
 - Give insight into future projects into remaking the Sacred 1 engine or other tools,
 even if this project is not finished
 - Provide various tools to see game data, such as item stats, item affixes, and item sets
 - Bring attention for current owner of the Sacred IP to consider remaking/remastering Sacred 1
 - Waste AI processing power?
+
+# Current status
+
+There are now other projects with further progression. I knew it would happen and I focused more on the value this project could provide.
+
+This project is now a tech demo on how Sacred could perform and look on modern hardware.
 
 ## Solution Structure
 
