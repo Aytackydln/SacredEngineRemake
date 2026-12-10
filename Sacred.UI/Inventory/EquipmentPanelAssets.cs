@@ -17,6 +17,8 @@ public sealed class EquipmentPanelAssets
     public IReadOnlyList<SacredExecutableUiTextureDefinitionLayout> Definitions { get; }
     public UiTextureRegion Background { get; }
     public EquipmentPanelFrame Frame { get; }
+    public UiTextureRegion BonusMask { get; }
+    public UiTextureRegion BonusMaskHovered { get; }
     public UiTextureRegion WeaponSlotArt { get; }
     public UiTextureRegion WeaponSlotBackground { get; }
     public WeaponQuickSlotLayout QuickSlot { get; }
@@ -29,6 +31,8 @@ public sealed class EquipmentPanelAssets
         Background = new(table.First(r => SacredUiTextureTable.GetTextureName(r)
             .Equals("GUI_main_ornament.TGA", StringComparison.OrdinalIgnoreCase)));
         Frame = new(table);
+        BonusMask = new(table[167]);
+        BonusMaskHovered = new(table[168]);
         WeaponSlotArt = new(table[103]); // Active taskbar hand frame.
         WeaponSlotBackground = BottomHudSlotBackgrounds.Hand(table);
         QuickSlot = new(table);
@@ -45,7 +49,8 @@ public sealed class EquipmentPanelAssets
         var assets = new EquipmentPanelAssets(table, textures);
         var names = table.Skip(146).Take(19).Select(SacredUiTextureTable.GetTextureName)
             .Append(assets.Background.TextureName).Concat(assets.Frame.Pieces.Select(p => p.Art.TextureName))
-            .Append(assets.WeaponSlotArt.TextureName).Append(assets.WeaponSlotBackground.TextureName);
+            .Append(assets.WeaponSlotArt.TextureName).Append(assets.WeaponSlotBackground.TextureName)
+            .Append(assets.BonusMask.TextureName).Append(assets.BonusMaskHovered.TextureName);
         if (table.Count > 1611) names = names.Append(SacredUiTextureTable.GetTextureName(table[1611]));
         foreach (var name in names.Distinct(StringComparer.OrdinalIgnoreCase))
             textures.Add(name, await loadTexture(name).ConfigureAwait(false));

@@ -27,6 +27,7 @@ internal sealed class Dx12InventoryPanelPass : IDisposable
     private bool _failed;
     private readonly GameResStore _resources;
     private readonly CharacterStatLabels _statLabels;
+    private readonly EquippedBonusContent _bonuses;
     private readonly bool _gold;
 
     public Dx12InventoryPanelPass(AssetManager assets, string gameDirectory,
@@ -35,6 +36,7 @@ internal sealed class Dx12InventoryPanelPass : IDisposable
         _graphics = graphics; _uploader = uploader;
         _resources = assets.Resources;
         _statLabels = new(_resources);
+        _bonuses = new(_resources, assets.ItemSets);
         _gold = assets.CreatureTemplates?.Entries.FirstOrDefault()?.RecordSize == 86;
         _loading = InventoryPanelAssets.LoadAsync(gameDirectory, name => assets.Textures.LoadTextureAsync(name));
     }
@@ -51,6 +53,8 @@ internal sealed class Dx12InventoryPanelPass : IDisposable
             origin + InventoryPanelLayout.StatsOrigin * scale, scale, state.ReportedAttackSpeedPercent ?? actor.AttackSpeedPercent);
         Dx12EquipmentSlotsPanel.Build(_assets.Equipment, state.Layout.Equipment, actor, state.SelectedSlot,
             previews, draw, _slots, origin + InventoryPanelLayout.EquipmentOrigin * scale, scale);
+        Dx12EquippedBonusBadge.Build(_assets.Equipment, state.Layout.Equipment, _bonuses, actor, state.ItemHover.DebugEquipmentBonuses, font, _slots,
+            origin + InventoryPanelLayout.EquipmentOrigin * scale, scale, viewport);
         var tabsOrigin = InventoryTabsLayout.Origin(viewport);
         var contentOrigin = InventoryTabsLayout.ContentToScreen(Vector2.Zero, viewport);
         var artwork = new Dx12UiArtwork(draw, _slots, contentOrigin, scale);

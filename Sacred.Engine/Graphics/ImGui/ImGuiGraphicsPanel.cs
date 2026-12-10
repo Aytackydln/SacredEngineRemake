@@ -30,6 +30,13 @@ internal static class ImGuiGraphicsPanel
             DearImGui.PushFont(renderer.BodyFont);
             DearImGui.PushItemWidth(260.0f);
             DearImGui.PushTextWrapPos(0.0f);
+            EnumCombo("Glow effect", controls.ResistanceGlow, value => controls.RequestedResistanceGlow = value,
+                value => value switch
+                {
+                    ResistanceGlowMode.ClassicSacred => "Classic Sacred",
+                    ResistanceGlowMode.EnergyAura => "Energy Aura",
+                    _ => "Disabled"
+                });
             if (DearImGui.CollapsingHeader("Display", ImGuiTreeNodeFlags.DefaultOpen))
                 DrawDisplay(controls);
             if (DearImGui.CollapsingHeader("Resolution & scaling", ImGuiTreeNodeFlags.DefaultOpen))

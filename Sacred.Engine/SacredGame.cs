@@ -48,6 +48,7 @@ public sealed class SacredGame : IDisposable
             initialSaveState.AutoRenderResolutionMaximumPercentage,
             initialSaveState.AutoRenderResolutionStepSnapping,
             initialSaveState.AutoRenderResolutionStepPercentage);
+        _renderer.ResistanceGlow = initialSaveState.ResistanceGlow;
         _renderer.StaticCutoutsEnabled = initialSaveState.StaticCutoutsEnabled;
         _renderer.StaticCutoutBudgetMiB = initialSaveState.StaticCutoutBudgetMiB;
         _framePacing = new FramePacingController(

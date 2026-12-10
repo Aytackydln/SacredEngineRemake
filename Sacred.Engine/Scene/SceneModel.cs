@@ -94,6 +94,7 @@ public sealed class SceneModel : ISceneModelBounds
     public Vector3 OcclusionProbeCenter => Vector3.Transform(_localBoundsCenter, _transform);
     public IReadOnlyDictionary<string, ModelTextureReference>? TextureAliases { get; }
     public EquipmentEffectScene? EquipmentEffects { get; }
+    internal Sacred.Inventory.Actors.SacredGameActor? EquipmentActor { get; set; }
     public IReadOnlySet<(string TextureName, ParticleTextureMode Mode)>? DisabledEquipmentEffects { get; internal set; }
     public Matrix4x4 Transform => _transform;
     public Matrix4x4 ModelProjection => _modelProjection;

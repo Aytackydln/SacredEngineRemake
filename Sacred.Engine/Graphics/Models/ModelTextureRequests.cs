@@ -8,6 +8,8 @@ namespace Sacred.Engine.Graphics.Models;
 /// <summary>Resolves scene materials and reserves capacity for equipment effects before ordinary materials.</summary>
 internal sealed class ModelTextureRequests
 {
+    public const string ResistanceGlowTexture = "FX_RESSKIN.TGA";
+
     private readonly HashSet<string> _activeNames = new(StringComparer.OrdinalIgnoreCase);
     private readonly List<string> _baseNames = [];
     private readonly List<string> _overlayNames = [];
@@ -53,6 +55,9 @@ internal sealed class ModelTextureRequests
 
         foreach (var model in models)
         {
+            if (model.EquipmentActor is not null && _activeNames.Add(ResistanceGlowTexture))
+                _effectNames.Add(ResistanceGlowTexture);
+
             foreach (var surface in model.Geometry.BindMesh.Surfaces)
             {
                 var reference = model.ResolveTextureReference(surface.TextureName);

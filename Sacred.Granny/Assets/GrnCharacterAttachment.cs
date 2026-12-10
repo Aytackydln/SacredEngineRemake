@@ -8,5 +8,6 @@ public readonly record struct GrnCharacterAttachment(
     string? SourceAttachBoneName = null,
     Vector3? ModelScale = null)
 {
+    public bool IsEquippedItem { get; init; }
     public Vector3 Scale => ModelScale ?? Vector3.One;
 }

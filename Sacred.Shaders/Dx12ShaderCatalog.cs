@@ -232,6 +232,7 @@ public static class Dx12ShaderCatalog
                 () => EmbeddedShaderAssemblyReloader.ReadAllBytes(HdrCommon.GetResourceName()),
                 () => EmbeddedShaderAssemblyReloader.ReadAllBytes(EmbeddedResource_Shaders.SacredItemTextureAnimation_hlsl.GetResourceName()),
                 () => EmbeddedShaderAssemblyReloader.ReadAllBytes(EmbeddedResource_Shaders.SacredObjectFocus_hlsl.GetResourceName()),
+                () => EmbeddedShaderAssemblyReloader.ReadAllBytes(EmbeddedResource_Shaders.SacredResistanceGlow_hlsl.GetResourceName()),
                 () => EmbeddedShaderAssemblyReloader.ReadAllBytes(resource.GetResourceName())
             ],
             entryPoint,

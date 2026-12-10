@@ -111,6 +111,11 @@ internal sealed partial class InGameScene : IGameScene
         _scene.Hud = hud;
         var menu = new EscapeMenuState(_assets.Resources);
         _scene.EscapeMenu = menu;
+        menu.OptionsRequested += () =>
+        {
+            _scene.Debug.OverlaysVisible = true;
+            renderer.DebugUiControls.GraphicsPanelVisible = true;
+        };
         _hudInput = new BottomHudInputController(hud, window.Input,
             () => new Vector2(window.ClientWidth, window.ClientHeight), button =>
             {

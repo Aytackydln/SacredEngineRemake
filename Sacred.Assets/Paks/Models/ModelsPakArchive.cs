@@ -284,7 +284,10 @@ public sealed class ModelsPakArchive : IDisposable
                 attachmentPayload,
                 attachment.RigidAttachBoneName,
                 attachment.SourceAttachBoneName,
-                ReadModelPayloadMetadata(attachmentPayload).Scale);
+                ReadModelPayloadMetadata(attachmentPayload).Scale)
+            {
+                IsEquippedItem = attachment.IsEquippedItem
+            };
         }
 
         cancellationToken.ThrowIfCancellationRequested();
@@ -426,6 +429,9 @@ public sealed class ModelsPakArchive : IDisposable
 public readonly record struct ModelAttachmentReference(
     string ModelName,
     string? RigidAttachBoneName = null,
-    string? SourceAttachBoneName = null);
+    string? SourceAttachBoneName = null)
+{
+    public bool IsEquippedItem { get; init; }
+}
 
 internal readonly record struct ModelPayloadMetadata(Vector3 Scale, uint? DefaultMotionIndex);

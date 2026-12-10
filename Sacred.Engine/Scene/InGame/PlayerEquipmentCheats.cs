@@ -13,6 +13,8 @@ internal static class PlayerEquipmentCheats
             case "equipment" when value.Equals("status", StringComparison.OrdinalIgnoreCase):
                 foreach (var slot in player.CreateDebugPanelState().EquipmentSlots)
                     EngineLog.WriteLine($"Equipment slot {slot.SlotIndex}: {slot.SlotName}; {slot.EquipmentName ?? "empty"}; model {slot.EquipmentItemId?.ToString() ?? "none"}.");
+                var resistance = player.CurrentResistanceBonus;
+                EngineLog.WriteLine($"Equipment resistance points: physical {resistance.Physical}, fire {resistance.Fire}, magic {resistance.Magic}, poison {resistance.Poison}; active mask {resistance.ActiveMask}.");
                 message = "player equipment listed"; return true;
             case "equipment" when value.Equals("clear", StringComparison.OrdinalIgnoreCase):
                 player.RemoveAllEquipment(); message = "player equipment cleared"; return true;

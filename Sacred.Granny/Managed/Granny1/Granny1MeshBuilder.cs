@@ -39,6 +39,7 @@ public static partial class Granny1MeshExtractor
                 skinVertices);
 
             if (indices.Count == sliceIndexStart)
+            {
                 sliceSurfaces = BuildSequentialMesh(
                     slice.Parts,
                     slice.TexturePolygons,
@@ -53,7 +54,23 @@ public static partial class Granny1MeshExtractor
                     indices,
                     skinVertices);
 
-            surfaces.AddRange(sliceSurfaces);
+                var sliceIndexCount = indices.Count - sliceIndexStart;
+                if (slices.Count > 1 && sliceIndexCount > 0)
+                {
+                    if (sliceSurfaces.Count == 0)
+                        sliceSurfaces.Add(new MeshSurface(0, sliceIndexCount, null));
+
+                    // Sequential surface ranges are relative to their source slice.
+                    sliceSurfaces = ClipSurfaceRanges(sliceSurfaces, sliceIndexCount)
+                        .Select(surface => surface with { IndexStart = surface.IndexStart + sliceIndexStart }).ToList();
+                }
+            }
+
+            if (slice.IsEquippedItem)
+                foreach (var surface in sliceSurfaces)
+                    surfaces.Add(surface with { IsEquippedItem = true });
+            else
+                surfaces.AddRange(sliceSurfaces);
         }
 
         var vertexArray = vertices.ToArray();

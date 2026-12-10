@@ -85,7 +85,7 @@ internal static class Dx12PlayerStatsPanel
             artwork.Draw(elementIcons[CombatElementIcons.Damage(element)], new(73, y), size: new Vector2(14));
             Text($"{minimum} - {maximum}", 91, y, 87, ValueColor, right: true);
             artwork.Draw(elementIcons[CombatElementIcons.Resistance(element)], new(190, y), size: new Vector2(14));
-            Text(Number(gear[SacredActorStat.PhysicalProtection + element]), 208, y, 36, ValueColor, right: true);
+            Text(Number(stats[SacredActorStat.PhysicalProtection + element]), 208, y, 36, ValueColor, right: true);
         }
         Heading(labels.Text(1096, "Skills"), 319);
         if (progression.RemainingSkillPoints != 0)

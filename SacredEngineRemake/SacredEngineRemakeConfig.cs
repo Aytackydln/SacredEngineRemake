@@ -42,6 +42,7 @@ internal static class SacredEngineRemakeConfig
     private const string AutoRenderResolutionMaximumPercentageKey = "AUTO_RENDER_RESOLUTION_MAXIMUM_PERCENTAGE";
     private const string AutoRenderResolutionStepSnappingKey = "AUTO_RENDER_RESOLUTION_STEP_SNAPPING";
     private const string AutoRenderResolutionStepPercentageKey = "AUTO_RENDER_RESOLUTION_STEP_PERCENTAGE";
+    private const string ResistanceGlowKey = "RESISTANCE_GLOW";
     private const string RenderScalingModeKey = "RENDER_SCALING_MODE";
     private const string GrannyBackendKey = "GRANNY_BACKEND";
     private const string WorldLightingKey = "WORLD_LIGHTING";
@@ -112,6 +113,7 @@ internal static class SacredEngineRemakeConfig
                     values,
                     AutoRenderResolutionStepPercentageKey,
                     TileResolutionScaling.DefaultStepPercentage),
+                ResistanceGlow = ReadEnum(values, ResistanceGlowKey, ResistanceGlowMode.ClassicSacred),
                 RenderScalingMode = ReadEnum(values, RenderScalingModeKey, RenderScalingMode.Bilinear),
                 GrannyBackend = ReadEnum(values, GrannyBackendKey, GrnBackendKind.ManagedParser),
                 WorldLightingMode = ReadEnum(values, WorldLightingKey, WorldLightingMode.TimedDayNightCycle),
@@ -202,6 +204,7 @@ internal static class SacredEngineRemakeConfig
             $"{AutoRenderResolutionStepSnappingKey} : {FormatBoolean(state.AutoRenderResolutionStepSnapping)}",
             $"{AutoRenderResolutionStepPercentageKey} : {state.AutoRenderResolutionStepPercentage}",
             $"{RenderScalingModeKey} : {state.RenderScalingMode}",
+            $"{ResistanceGlowKey} : {state.ResistanceGlow}",
             $"{GrannyBackendKey} : {state.GrannyBackend}",
             $"{WorldLightingKey} : {state.WorldLightingMode}",
             $"{SectorLoadModeKey} : {(int)state.SectorLoadMode}",

@@ -13,6 +13,7 @@ public static partial class Granny1MeshExtractor
         string[] TextureNames,
         GrannySkeleton? Skeleton)
     {
+        public bool IsEquippedItem { get; init; }
         public BoneAttachment[]? RetargetedAttachments { get; init; }
     }
 

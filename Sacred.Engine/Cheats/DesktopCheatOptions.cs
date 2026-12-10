@@ -22,6 +22,15 @@ internal static class DesktopCheatOptions
                 renderer.DebugUiControls.RequestedParticlePreviewMode = value == "play";
                 message = $"particle panel showing {value}";
                 return true;
+            case "resistance-glow" when value is "classic" or "aura" or "disabled":
+                renderer.ResistanceGlow = value switch
+                {
+                    "classic" => ResistanceGlowMode.ClassicSacred,
+                    "aura" => ResistanceGlowMode.EnergyAura,
+                    _ => ResistanceGlowMode.Disabled
+                };
+                message = $"resistance glow {renderer.ResistanceGlow}";
+                return true;
             case "graphics-panel" when CheatOptionValues.TryParseBoolean(value, out var graphicsPanel):
                 renderer.DebugUiControls.GraphicsPanelVisible = graphicsPanel;
                 message = $"graphics panel {(graphicsPanel ? "visible" : "hidden")}";

@@ -187,7 +187,9 @@ float4 ps_sdr(vs_output input) : SV_Target
     float3 specular = 0;
     float3 lit_color = compose_sdr_model_lighting(base_color.rgb, surface_lighting, diffuse, specular);
 
-    return float4(lit_color, base_color.a);
+    float3 glow = resistance_glow(texture_flags.x, scene_elapsed_seconds, input.tex_coord, model_sampler,
+        camera_position_and_shininess.xyz - input.world_position, input.normal);
+    return float4(saturate(lit_color + glow), base_color.a);
 }
 
 float4 ps_hdr(vs_output input) : SV_Target
@@ -214,7 +216,8 @@ float4 ps_hdr(vs_output input) : SV_Target
     float3 diffuse = light_color_and_diffuse_intensity.rgb * (diffuse_amount * light_color_and_diffuse_intensity.w);
     float3 specular = 0;
     float3 hdr = compose_sdr_model_lighting(base_color.rgb, ambient, diffuse, specular);
-    return float4(hdr, base_color.a);
+    return float4(hdr + resistance_glow(texture_flags.x, scene_elapsed_seconds, input.tex_coord, model_sampler,
+        camera_position_and_shininess.xyz - input.world_position, input.normal), base_color.a);
 }
 
 float4 ps_sdr_opaque(vs_output input) : SV_Target

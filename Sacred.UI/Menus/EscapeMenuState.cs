@@ -19,6 +19,7 @@ public sealed class EscapeMenuState(GameResStore resources)
     public IReadOnlyList<EscapeMenuEntry> Entries => _entries;
     public event Action? Changed;
     public event Action? QuitRequested;
+    public event Action? OptionsRequested;
 
     public void SetLayout(EscapeMenuLayout layout)
     {
@@ -99,6 +100,10 @@ public sealed class EscapeMenuState(GameResStore resources)
         CancelPointer();
         switch (action)
         {
+            case EscapeMenuAction.Options:
+                Close();
+                OptionsRequested?.Invoke();
+                break;
             case EscapeMenuAction.Continue: Close(); break;
             case EscapeMenuAction.Quit:
                 ConfirmingQuit = true;
@@ -130,7 +135,7 @@ public sealed class EscapeMenuState(GameResStore resources)
     private static EscapeMenuEntry[] CreateEntries(GameResStore resources, bool export)
     {
         // Resource numbers and ordering are cUI_EscMenu::init1024's native text definitions.
-        List<EscapeMenuEntry> entries = [new(EscapeMenuAction.Options, resources.GetString("1050", "Options"), false),
+        List<EscapeMenuEntry> entries = [new(EscapeMenuAction.Options, resources.GetString("1050", "Options"), true),
             new(EscapeMenuAction.Save, resources.GetString("1051", "Save Game"), false)];
         if (export) entries.Add(new(EscapeMenuAction.Export, resources.GetString("1049", "Export"), false));
         entries.Add(new(EscapeMenuAction.Quit, resources.GetString("1052", "Quit"), true));

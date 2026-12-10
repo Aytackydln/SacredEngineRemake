@@ -4,6 +4,8 @@ using System.Collections.ObjectModel;
 using System.Linq;
 using Sacred.Core.Pak.Creature;
 using Sacred.Core.Pak.Weapon;
+using Sacred.Core.Pak.Weapon.Bonuses;
+using Sacred.Core.Runtime;
 using Sacred.Inventory.CombatArts;
 using Sacred.Inventory.Items;
 using Sacred.Inventory.Stats;
@@ -81,6 +83,7 @@ public sealed class SacredGameActor
     public SacredActorStats EquipmentStats { get; private set; } = SacredActorStats.Empty;
     public SacredActorStats TotalStats { get; private set; } = SacredActorStats.Empty;
     public IReadOnlyList<SacredBonusTotal> BonusSummary { get; private set; } = [];
+    public SacredResistanceBonus ResistanceBonus { get; private set; }
     public event Action? StatsChanged;
 
     private void ObserveChanges()
@@ -100,7 +103,15 @@ public sealed class SacredGameActor
         var hero = template?.Class == SacredCreatureClass.Hero && template.ItemType <= byte.MaxValue ? (byte)template.ItemType : (byte)0;
         EquipmentStats = SacredEquipmentStatsCalculator.Calculate(items, InherentStats, hero, Progression);
         CombatArts.ApplyEquipmentBonuses(EquipmentStats.CombatArts);
+        ResistanceBonus = items.Aggregate(default(SacredResistanceBonus),
+            (bonus, item) => bonus.Count(item.BaseStats, item.Damage));
         TotalStats = InherentStats + EquipmentStats;
+        for (var index = 0; index < 4; index++)
+        {
+            if (!ResistanceBonus.IsActive((SacredEquipmentElement)index)) continue;
+            var stat = SacredActorStat.PhysicalProtection + index;
+            TotalStats = TotalStats.WithValue(stat, TotalStats[stat] * (1 + SacredResistanceBonus.FactorIncrease));
+        }
         if (_movement is not null && template?.Class == SacredCreatureClass.Hero)
         {
             Movement = _movement.Calculate(Progression, InherentStats, _nativeMovementEquipment ?? items, _movementFactor, _objectFlags, _valueFlags, _behaviorFlags);

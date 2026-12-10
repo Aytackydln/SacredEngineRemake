@@ -171,11 +171,15 @@ vs_output vs_main(vs_input input
 // Its glow is independent of ambient, directional and local surface lighting.
 float4 ps_sdr(vs_output input) : SV_Target
 {
-    return sample_animated_texture(model_texture, input.tex_coord);
+    float4 color = sample_animated_texture(model_texture, input.tex_coord);
+    color.rgb += resistance_glow(texture_flags.x, scene_elapsed_seconds, input.tex_coord, model_sampler,
+        camera_position_and_shininess.xyz - input.world_position, input.normal) * color.a;
+    return color;
 }
 
 float4 ps_hdr(vs_output input) : SV_Target
 {
     float4 color = sample_animated_texture(model_texture, input.tex_coord);
-    return float4(color.rgb * hdr_display.w, color.a);
+    return float4(color.rgb * hdr_display.w + resistance_glow(texture_flags.x, scene_elapsed_seconds, input.tex_coord, model_sampler,
+        camera_position_and_shininess.xyz - input.world_position, input.normal) * color.a, color.a);
 }

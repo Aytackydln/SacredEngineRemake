@@ -2,6 +2,7 @@ using System;
 using System.Threading;
 using System.Threading.Tasks;
 using Sacred.Core.Pak.Items;
+using Sacred.Core.Pak.Creature;
 using Sacred.Engine.Assets;
 using Sacred.Engine.Scene;
 using Sacred.Network.Gameplay;
@@ -24,7 +25,7 @@ internal sealed class NetworkActorModelLoader(SacredNetworkWorldBinding world, A
             var asset = await assets.LoadNetworkActorAsync(item, loadout, cancellation).ConfigureAwait(false);
             var animations = await assets.LoadNetworkAnimationsAsync(asset, template, cancellation).ConfigureAwait(false);
             cancellation.ThrowIfCancellationRequested();
-            return new NetworkActorPresentation(reference, asset, animations, item, position)
+            var presentation = new NetworkActorPresentation(reference, asset, animations, item, position)
             {
                 IsLocal = isLocal,
                 TerrainHeight = point => visibility.HeightAt(reference, point),
@@ -41,6 +42,9 @@ internal sealed class NetworkActorModelLoader(SacredNetworkWorldBinding world, A
                 CombatMotionLoader = motion => assets.LoadNetworkCombatMotionAsync(asset.ModelName, motion, cancellation),
                 CombatMotionAvailable = motion => assets.HasNetworkCombatMotion(asset.ModelName, motion)
             };
+            if (template?.Class == SacredCreatureClass.Hero)
+                presentation.Model.EquipmentActor = loadout;
+            return presentation;
         }, cancellation);
     }
 }

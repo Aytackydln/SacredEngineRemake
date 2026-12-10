@@ -59,6 +59,7 @@ internal sealed class Dx12WorldPass : IDisposable
     private string? _skinningFailure;
     public SkinningMode SkinningMode { get => _skinning.Mode; set => _skinning.Mode = value; }
     private readonly Dx12ModelPass _models;
+    public ResistanceGlowMode ResistanceGlow { get => _models.ResistanceGlow; set => _models.ResistanceGlow = value; }
     private readonly Dx12SpritePass _sprites;
     private readonly Dx12GpuParticlePass _gpuParticles;
     public IParticleGpuBackend ParticleGpuBackend => _gpuParticles;

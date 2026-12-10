@@ -167,6 +167,7 @@ internal sealed partial class SacredGameRuntime : IDisposable
             AutoRenderResolutionStepSnapping = _renderer.AutoRenderResolutionStepSnapping,
             AutoRenderResolutionStepPercentage = _renderer.AutoRenderResolutionStepPercentage,
             RenderScalingMode = _renderer.RenderScalingMode,
+            ResistanceGlow = _renderer.ResistanceGlow,
             GrannyBackend = _grannyBackend,
             SectorLoadMode = _sectorLoadMode,
             WaitForSectorGpuUploads = _waitForSectorGpuUploads,
@@ -261,6 +262,7 @@ internal sealed partial class SacredGameRuntime : IDisposable
                 state.AutoRenderResolutionStepPercentage,
                 TileResolutionScaling.MinimumStepPercentage,
                 TileResolutionScaling.MaximumStepPercentage),
+            ResistanceGlow = Enum.IsDefined(state.ResistanceGlow) ? state.ResistanceGlow : ResistanceGlowMode.ClassicSacred,
             RenderScalingMode = Enum.IsDefined(state.RenderScalingMode)
                 ? state.RenderScalingMode
                 : RenderScalingMode.Bilinear,

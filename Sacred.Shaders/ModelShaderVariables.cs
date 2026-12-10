@@ -4,6 +4,18 @@ namespace Sacred.Shaders;
 
 public static class ModelShaderVariables
 {
+    // Bit 19 in the glow payload. The packed texture mode remains exactly representable as a float.
+    public const int ResistanceAuraFlag = 1 << 19;
+    public const int ResistanceAuraShellFlag = 1 << 18;
+    public const uint ResistanceAuraShellLayers = 6;
+
+    // Energy Aura uses bits 4–11 for zoom instead of a texture descriptor.
+    public static int PackResistanceAura(int elementMask, float zoom)
+    {
+        var zoomByte = (int)MathF.Round(Math.Clamp(zoom, 0.0f, 1.0f) * 255);
+        return ResistanceAuraFlag | (zoomByte << 4) | elementMask;
+    }
+
     public const float TextureModeNoTexture = 0.0f;
     public const float TextureModeBaseTexture = 1.0f;
     public const float TextureModeMultiTextureFill = 3.0f;

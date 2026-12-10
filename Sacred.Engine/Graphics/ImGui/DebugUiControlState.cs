@@ -46,6 +46,8 @@ internal sealed class DebugUiControlState
     public int AutoRenderResolutionMaximumPercentage { get; set; } = TileResolutionScaling.MaximumPercentage;
     public bool AutoRenderResolutionStepSnapping { get; set; }
     public int AutoRenderResolutionStepPercentage { get; set; } = TileResolutionScaling.DefaultStepPercentage;
+    public ResistanceGlowMode ResistanceGlow { get; set; }
+    public ResistanceGlowMode? RequestedResistanceGlow { get; set; }
     public RenderScalingMode RenderScalingMode { get; set; } = RenderScalingMode.Bilinear;
     public PlayerDebugPanelState? Player { get; set; }
     public bool GraphicsPanelVisible { get; set; }

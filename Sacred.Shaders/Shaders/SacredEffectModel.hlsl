@@ -54,6 +54,7 @@ struct vs_output
     float3 world_position : TEXCOORD1;
     float3 normal : TEXCOORD2;
     float3 local_position : TEXCOORD3;
+    nointerpolation float aura_distance : TEXCOORD4;
 };
 
 float3 safe_normalize(float3 value, float3 fallback)
@@ -193,7 +194,7 @@ float multitexture_fill_mask(float4 base_color)
     return saturate(max(red_mask, alpha_mask));
 }
 
-vs_output vs_main(vs_input input
+vs_output vs_main(vs_input input, uint instance_id : SV_InstanceID
 #ifdef SACRED_SKINNING
     , uint vertex_id : SV_VertexID
 #endif
@@ -222,6 +223,20 @@ vs_output vs_main(vs_input input
         float origin_depth = projected_origin.z / max(projected_origin.w, 0.000001f);
         output.position.z = output.position.w * saturate(texture_flags.z + (vertex_depth - origin_depth) * local_depth_scale);
     }
+    output.aura_distance = 0.0f;
+    if (is_resistance_aura_shell(texture_flags.x))
+    {
+        // Match ModelShaderVariables.ResistanceAuraShellLayers. Draw from
+        // the widest shell inward so the near-rim layers build up the glow.
+        output.aura_distance = 1.0f - instance_id / 6.0f;
+        float4 clip_normal = mul(float4(input.normal, 0.0f), world_view_projection);
+        float2 offset = clip_normal.xy * rsqrt(max(dot(clip_normal.xy, clip_normal.xy), 0.000001f));
+        float zoom = resistance_aura_zoom(texture_flags.x);
+        output.position.xy += offset * (0.011f * output.aura_distance * zoom) * output.position.w;
+        // Put the expanded layer behind the base model and keep the scene depth test.
+        output.position.z += 0.00006f * output.position.w;
+    }
+
     output.tex_coord = input.tex_coord;
     output.world_position = world_position.xyz;
     output.normal = safe_normalize(mul(float4(input.normal, 0.0f), world).xyz, float3(0.0f, 0.0f, 1.0f));
@@ -229,8 +244,27 @@ vs_output vs_main(vs_input input
     return output;
 }
 
+float4 resistance_aura_shell(vs_output input)
+{
+    if (has_texture() && model_texture.Sample(model_sampler, input.tex_coord).a < 0.10f)
+        discard;
+
+    uint mask = ((uint)texture_flags.x >> 4) & 15;
+    float3 color = resistance_colors(mask);
+    color /= max(255.0f, max(color.r, max(color.g, color.b)));
+    float3 view = safe_normalize(camera_position_and_shininess.xyz - input.world_position, input.normal);
+    float3 normal = safe_normalize(input.normal, view);
+    float edge = 1.0f - saturate(abs(dot(normal, view)));
+    float falloff = 1.0f - smoothstep(0.0f, 1.0f, input.aura_distance);
+    float zoom = resistance_aura_zoom(texture_flags.x);
+    float alpha = (0.19f + 0.05f * sin(scene_elapsed_seconds * 3.2f)) * edge * falloff * zoom * zoom;
+    return float4(color * alpha, alpha);
+}
+
 float4 ps_sdr(vs_output input) : SV_Target
 {
+    if (is_resistance_aura_shell(texture_flags.x))
+        return resistance_aura_shell(input);
     float4 base_color = model_color;
     if (has_texture())
     {
@@ -267,6 +301,8 @@ float4 ps_sdr(vs_output input) : SV_Target
         (specular_amount * light_direction_and_specular_strength.w * specular_surface_light);
     float3 lit_color = compose_sdr_model_lighting(base_color.rgb, surface_lighting, diffuse, specular);
 
+    lit_color += resistance_glow(texture_flags.x, scene_elapsed_seconds, input.tex_coord, model_sampler,
+        camera_position_and_shininess.xyz - input.world_position, input.normal);
     if (uses_dual_glow())
         return compose_dual_glow(lit_color, base_color.a, sample_animated_overlay(input.tex_coord));
     return float4(lit_color * base_color.a, base_color.a);
@@ -274,6 +310,8 @@ float4 ps_sdr(vs_output input) : SV_Target
 
 float4 ps_hdr(vs_output input) : SV_Target
 {
+    if (is_resistance_aura_shell(texture_flags.x))
+        return resistance_aura_shell(input);
     float4 base_color = model_color;
     if (has_hdr_texture())
         base_color = model_texture.Sample(model_sampler, input.tex_coord);
@@ -312,6 +350,8 @@ float4 ps_hdr(vs_output input) : SV_Target
     float3 specular = light_color_and_diffuse_intensity.rgb *
         (specular_amount * max(light_direction_and_specular_strength.w, 0.0f) * specular_surface_light);
     float3 hdr = compose_sdr_model_lighting(lerped.rgb, ambient, diffuse, specular);
+    hdr += resistance_glow(texture_flags.x, scene_elapsed_seconds, input.tex_coord, model_sampler,
+        camera_position_and_shininess.xyz - input.world_position, input.normal);
     if (dual_glow)
         return compose_dual_glow(hdr, base_color.a, animated_overlay);
     return float4(hdr, base_color.a);

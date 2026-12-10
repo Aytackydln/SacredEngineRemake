@@ -218,6 +218,8 @@ internal sealed class PlayerCharacterController : IDisposable
         return true;
     }
 
+    internal Sacred.Core.Runtime.SacredResistanceBonus CurrentResistanceBonus => _loadout.Actor.ResistanceBonus;
+
     public bool EquipItemSet(int setIndex)
     {
         if (!_assets.Catalog.CanEquipItemSet(setIndex, _loadout.Actor.CharacterClass))
@@ -466,6 +468,7 @@ internal sealed class PlayerCharacterController : IDisposable
             GroundPlaneZ,
             sourceOriginOffset: player.Model.Diagnostics?.SourceOriginOffset ?? Vector3.Zero,
             blockRadius: _assets.Catalog.GetItem(player.ItemId)?.ModelDesc.BlockRadius ?? 0);
+        sceneModel.EquipmentActor = _loadout.Actor;
         CreatureModelPlacement.Apply(sceneModel, player.Model);
 
         if (_scene.Models.Count == 0)

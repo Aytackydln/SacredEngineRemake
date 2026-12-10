@@ -7,6 +7,12 @@ internal static class RendererDebugUi
 {
     public static void ApplyGraphicsRequests(DebugUiControlState controls, Dx12Renderer renderer, InGameScene? scene)
     {
+        if (controls.RequestedResistanceGlow is { } glow)
+        {
+            controls.RequestedResistanceGlow = null;
+            renderer.ResistanceGlow = glow;
+            EngineLog.WriteLine($"Debug input: resistance glow {glow}");
+        }
         if (controls.RequestedStaticCutoutsEnabled is { } staticCutouts)
         {
             controls.RequestedStaticCutoutsEnabled = null;
@@ -75,6 +81,7 @@ internal static class RendererDebugUi
 
     public static void Synchronize(DebugUiControlState controls, Dx12Renderer renderer)
     {
+        controls.ResistanceGlow = renderer.ResistanceGlow;
         controls.StaticCutoutsEnabled = renderer.StaticCutoutsEnabled;
         controls.StaticCutoutBudgetMiB = renderer.StaticCutoutBudgetMiB;
         controls.HdrEnabled = renderer.IsHdrEnabled;

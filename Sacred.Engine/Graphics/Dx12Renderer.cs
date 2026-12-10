@@ -132,6 +132,16 @@ public sealed partial class Dx12Renderer : IDisposable
     public bool AutoRenderResolutionStepSnapping { get; private set; }
     public int AutoRenderResolutionStepPercentage { get; private set; }
     public RenderScalingMode RenderScalingMode { get; private set; }
+    private ResistanceGlowMode _resistanceGlow;
+    public ResistanceGlowMode ResistanceGlow
+    {
+        get => _resistanceGlow;
+        set
+        {
+            _resistanceGlow = value;
+            if (_worldPass is { } world) world.ResistanceGlow = value;
+        }
+    }
     internal DebugUiControlState DebugUiControls => _debugUiControls;
     public bool WorldInitialized => _worldPass is not null;
     public void SetSkinPreparation(bool enabled) => GetWorldPass().SkinPreparationEnabled = enabled;
@@ -210,6 +220,7 @@ public sealed partial class Dx12Renderer : IDisposable
             _gameDirectory,
             _input,
             _debugUiControls);
+        _worldPass.ResistanceGlow = ResistanceGlow;
         _worldPass.StaticCutoutsEnabled = _staticCutoutsEnabled;
         _worldPass.StaticCutoutBudgetMiB = _staticCutoutBudgetMiB;
         _graphics.WaitForGpu(_releaseRetiredResources);

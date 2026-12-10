@@ -394,7 +394,10 @@ public sealed partial class AssetManager : IDisposable, IGameplayResourceCatalog
         attachments.Select(attachment =>
         {
             var placement = EquipmentModelPlacement.Resolve(attachment.SlotType, attachment.Equipment.EquipmentType, attachment.SlotOccurrence);
-            return new ModelAttachmentReference(attachment.Item.ModelName, placement.TargetBone, placement.SourceBone);
+            return new ModelAttachmentReference(attachment.Item.ModelName, placement.TargetBone, placement.SourceBone)
+            {
+                IsEquippedItem = attachment.Instance is not null
+            };
         }).ToArray();
 
     private static (string? TargetBone, string? SourceBone) AttachmentPlacement(

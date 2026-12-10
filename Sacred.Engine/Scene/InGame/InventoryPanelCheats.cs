@@ -12,6 +12,13 @@ internal static class InventoryPanelCheats
         if (option.Equals("inventory-hover", StringComparison.OrdinalIgnoreCase))
         {
             if (value is "off" or "auto" or "clear") state.ItemHover.Override(null);
+            else if (value.Equals("bonuses", StringComparison.OrdinalIgnoreCase))
+            {
+                state.SetOpen(true);
+                state.ItemHover.OverrideEquipmentBonuses();
+                message = "Equipment bonuses hover.";
+                return true;
+            }
             else if (value.StartsWith("backpack ", StringComparison.OrdinalIgnoreCase))
             {
                 var cell = value[9..].Split(',');
@@ -29,7 +36,7 @@ internal static class InventoryPanelCheats
                 state.SetOpen(true);
                 state.ItemHover.Override(slot);
             }
-            else { message = "inventory-hover: equipment slot index, backpack x,y, off or auto"; return true; }
+            else { message = "inventory-hover: equipment slot index, backpack x,y, bonuses, off or auto"; return true; }
             message = $"Item hover: {state.ItemHover.Slot?.ToString() ?? "none"}.";
             return true;
         }

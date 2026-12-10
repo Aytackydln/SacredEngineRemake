@@ -33,6 +33,7 @@ public sealed record SacredGameSaveState
     public int AutoRenderResolutionMaximumPercentage { get; init; } = TileResolutionScaling.DefaultMaximumPercentage;
     public bool AutoRenderResolutionStepSnapping { get; init; } = true;
     public int AutoRenderResolutionStepPercentage { get; init; } = TileResolutionScaling.DefaultStepPercentage;
+    public ResistanceGlowMode ResistanceGlow { get; init; } = ResistanceGlowMode.ClassicSacred;
     public RenderScalingMode RenderScalingMode { get; init; } = RenderScalingMode.Bilinear;
     public GrnBackendKind GrannyBackend { get; init; } = GrnBackendKind.ManagedParser;
     public WorldLightingMode WorldLightingMode { get; init; } = WorldLightingMode.TimedDayNightCycle;

@@ -20,6 +20,12 @@ internal static class ModelSurfacePassSelector
         textureMode = ModelShaderVariables.TextureModeNoTexture;
         animation = TextureAnimation.None;
 
+        if (pass == ModelSurfacePass.ResistanceAura)
+        {
+            textureMode = ModelShaderVariables.PackTextureMode(hasTexture, false, false);
+            return true;
+        }
+
         if (pass == ModelSurfacePass.AnimatedBase)
         {
             if (!animatesBase || !hasTexture)
@@ -57,5 +63,6 @@ internal enum ModelSurfacePass
 {
     Static = 0,
     AnimatedBase = 1,
-    EffectOverlay = 2
+    EffectOverlay = 2,
+    ResistanceAura = 3
 }

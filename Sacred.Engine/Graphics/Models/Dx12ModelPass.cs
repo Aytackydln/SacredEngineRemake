@@ -181,6 +181,14 @@ internal sealed class Dx12ModelPass
             var worldViewProjection = world * viewProjection;
             var modelSceneDepth = CalculateSceneDepth(camera, model);
             var modelGeometryDepth = ModelShaderVariables.EncodeFixedPainterDepth(modelSceneDepth);
+            var glowMask = ResistanceGlow == ResistanceGlowMode.Disabled
+                ? 0 : model.EquipmentActor?.ResistanceBonus.ActiveMask ?? 0;
+            // Keep texture mode and focus in the low four bits for every material pass.
+            var glowTexture = glowMask != 0 && ResistanceGlow == ResistanceGlowMode.ClassicSacred
+                ? _textureCache.Get(ModelTextureRequests.ResistanceGlowTexture) : null;
+            var glow = glowMask != 0 && ResistanceGlow == ResistanceGlowMode.EnergyAura
+                ? ModelShaderVariables.PackResistanceAura(glowMask, camera.Zoom)
+                : (((glowTexture?.SrvSlot ?? -1) + 1) << 4) | glowMask;
             var defaultModelColor = ModelShaderVariables.ColorFromName(model.Name);
             _shaderConstants.WriteModelBase(
                 constants,
@@ -205,12 +213,14 @@ internal sealed class Dx12ModelPass
             }
             else
             {
-                for (var passIndex = 0; passIndex < 3; passIndex++)
+                var lastPass = (glow & ModelShaderVariables.ResistanceAuraFlag) != 0
+                    ? ModelSurfacePass.ResistanceAura : ModelSurfacePass.EffectOverlay;
+                for (var pass = ModelSurfacePass.Static; pass <= lastPass; pass++)
                 {
-                    var pass = (ModelSurfacePass)passIndex;
                     foreach (var surface in renderMesh.Surfaces)
                     {
-                        if (surface.IndexCount <= 0 || surface.IndexStart >= indexCount)
+                        if (surface.IndexCount <= 0 || surface.IndexStart >= indexCount ||
+                            (pass == ModelSurfacePass.ResistanceAura && !surface.IsEquippedItem))
                             continue;
 
                         var textureReference = model.ResolveTextureReference(surface.TextureName);
@@ -242,6 +252,7 @@ internal sealed class Dx12ModelPass
 
                         var pipelineKind = pass switch
                         {
+                            ModelSurfacePass.ResistanceAura => Dx12PipelineKind.TransparentEffectModel,
                             ModelSurfacePass.AnimatedBase => Dx12PipelineKind.AnimatedModel,
                             ModelSurfacePass.EffectOverlay when textureReference.OverlayCompositesInFront => Dx12PipelineKind.TransparentEffectModel,
                             ModelSurfacePass.EffectOverlay => Dx12PipelineKind.EffectModel,
@@ -267,9 +278,12 @@ internal sealed class Dx12ModelPass
                             4,
                             32);
 
+                        var surfaceGlow = surface.IsEquippedItem ? glow : 0;
+                        if (pass == ModelSurfacePass.ResistanceAura)
+                            surfaceGlow |= ModelShaderVariables.ResistanceAuraShellFlag;
                         _shaderConstants.WriteTextureFlags(
                             constants + ModelShaderLayout.TextureFlagsOffset,
-                            ModelShaderVariables.PackWorldFocus(textureMode, model.IsFocused),
+                            ModelShaderVariables.PackWorldFocus(textureMode, model.IsFocused) + surfaceGlow * 16,
                             animation.Mode == TextureAnimationMode.NativeItemTransform
                         ? ModelShaderVariables.PackNativeItemTextureAnimation(animation.NativeEffectSelector)
                         : ModelShaderVariables.PackTextureAnimation(
@@ -277,7 +291,7 @@ internal sealed class Dx12ModelPass
                                 animation.Mode == TextureAnimationMode.RadialSweepBlackKey,
                                 overlay: false),
                             modelGeometryDepth,
-                            animation.IsAnimated ? animation.TimeScale : 0.0f);
+                            animation.IsAnimated ? animation.TimeScale : 0);
                         SetRootConstantsIfChanged(
                             ModelShaderLayout.ModelConstantsRootParameter,
                             constants + ModelShaderLayout.TextureFlagsOffset,
@@ -289,7 +303,9 @@ internal sealed class Dx12ModelPass
                         SetDescriptorTableIfChanged(
                             ModelShaderLayout.ModelOverlayTextureRootParameter,
                             SrvGpuHandle(hasOverlay ? overlayTexture!.SrvSlot : _fallbackTextureSlot));
-                        _commandList.DrawIndexedInstanced((uint)drawCount, 1, (uint)surface.IndexStart, 0, 0);
+                        var instances = pass == ModelSurfacePass.ResistanceAura
+                            ? ModelShaderVariables.ResistanceAuraShellLayers : 1u;
+                        _commandList.DrawIndexedInstanced((uint)drawCount, instances, (uint)surface.IndexStart, 0, 0);
                     }
                 }
             }
@@ -302,20 +318,22 @@ internal sealed class Dx12ModelPass
         }
     }
 
+    public ResistanceGlowMode ResistanceGlow { get; set; }
+
     private unsafe void RecordEquipmentEffects(SceneModel model, Matrix4x4 viewProjection, float modelSceneDepth, int frameIndex, float* constants) =>
         _equipment.Record(model, viewProjection, modelSceneDepth, frameIndex, constants);
 
     private unsafe void RecordUntexturedMesh(ModelGpuMesh mesh, float* constants, float modelSceneDepth) =>
         RecordUntexturedMeshCount(mesh.IndexCount, constants, modelSceneDepth);
 
-    private unsafe void RecordUntexturedMeshCount(int indexCount, float* constants, float modelSceneDepth, bool focused = false)
+    private unsafe void RecordUntexturedMeshCount(int indexCount, float* constants, float modelSceneDepth, bool focused = false, int glow = 0)
     {
         _shaderConstants.WriteTextureFlags(
             constants + ModelShaderLayout.TextureFlagsOffset,
-            ModelShaderVariables.PackWorldFocus(ModelShaderVariables.TextureModeNoTexture, focused),
+            ModelShaderVariables.PackWorldFocus(ModelShaderVariables.TextureModeNoTexture, focused) + glow * 16,
             ModelShaderVariables.TextureAnimationNone,
             modelSceneDepth,
-            animationTimeScale: 0.0f);
+            animationTimeScale: 0);
         SetRootConstantsIfChanged(
             ModelShaderLayout.ModelConstantsRootParameter,
             constants + ModelShaderLayout.TextureFlagsOffset,

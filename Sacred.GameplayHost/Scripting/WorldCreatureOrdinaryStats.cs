@@ -4,6 +4,8 @@ using System.Runtime.InteropServices;
 using Sacred.Core.GameBin.Balance;
 using Sacred.Core.Pak.Creature;
 using Sacred.Core.Pak.Items;
+using Sacred.Core.Pak.Weapon;
+using Sacred.Core.Pak.Weapon.Bonuses;
 using Sacred.Core.Runtime;
 using Sacred.GameplayHost.Runtime;
 
@@ -22,9 +24,25 @@ internal static class WorldCreatureOrdinaryStats
         SacredCreatureResultInitialization.Apply(values, false, 0, difficulty, false, template.Endurance);
         var attributes = new int[6];
         var unarmed = weapon.MainUsage == 0 && !weapon.OffhandPresent;
+        var resistance = default(SacredResistanceBonus);
         foreach (var item in equipment)
+        {
             SacredCreatureEquipmentContributions.Apply(precision, values, attributes, item.Values, item.Category,
                 new(template.ItemType, unarmed, item.Merged, 0, profile));
+            if (!item.Merged && template.Class == SacredCreatureClass.Hero)
+            {
+                var record = MemoryMarshal.Read<SacredEquipmentInstanceLayout>(item.Values);
+                resistance = resistance.Count(new(record.Attack, record.Defense, record.BW, record.PhysicalProtection,
+                    record.FireProtection, record.MagicProtection, record.PoisonProtection), record.Damage);
+            }
+        }
+        for (var index = 0; index < 4; index++)
+        {
+            if (!resistance.IsActive((SacredEquipmentElement)index)) continue;
+            var multiplier = values.AsSpan(206 + index * sizeof(float), sizeof(float));
+            BinaryPrimitives.WriteSingleLittleEndian(multiplier,
+                BinaryPrimitives.ReadSingleLittleEndian(multiplier) + SacredResistanceBonus.FactorIncrease);
+        }
         SacredCreatureBaseResults.Apply(precision, values, attributes, weapon.Skill7Weapon, profile, balance);
         SacredCreatureInnateBonuses.Apply(precision, values, template.InnateBonuses, unarmed, weapon.Skill7Weapon);
         SacredCreatureCombatAdjustments.ApplyUnarmedFallback(precision, values, unarmed);
