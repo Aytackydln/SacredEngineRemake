@@ -192,6 +192,7 @@ internal sealed partial class SacredGameRuntime : IDisposable
             return;
 
         _disposed = true;
+        _gamepad.Dispose();
         _startupProbeCancellation?.Cancel();
         _serverJoin?.Cancel();
         _serverDiscovery.Dispose();

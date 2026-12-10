@@ -4,8 +4,10 @@ using Windows.Gaming.Input;
 namespace Sacred.Engine.Platform;
 
 /// <summary>Polls one gamepad and exposes edge-triggered buttons to the active scene.</summary>
-internal sealed class GamepadInputSource
+internal sealed class GamepadInputSource : IDisposable
 {
+    private SdlGamepads? _sdl;
+    private bool _initialized;
     private GamepadButtons _previousButtons;
 
     public GamepadButtons Buttons { get; private set; }
@@ -16,32 +18,16 @@ internal sealed class GamepadInputSource
 
     public void Poll(InputState input)
     {
-        var gamepads = Gamepad.Gamepads;
-        var gamepad = gamepads.Count == 0 ? null : gamepads[0];
-        if (gamepad is null)
+        if (!_initialized)
         {
-            Buttons = GamepadButtons.None;
-            PressedButtons = GamepadButtons.None;
-            _previousButtons = GamepadButtons.None;
-            input.LeftJoystickX = 0.0;
-            input.LeftJoystickY = 0.0;
-            input.RightJoystickY = 0.0;
-            input.GamepadWalk = false;
-            input.GamepadDefend = false;
-            return;
+            _sdl = SdlGamepads.TryCreate();
+            _initialized = true;
         }
 
-        var reading = gamepad.GetCurrentReading();
-        if (reading.Buttons != GamepadButtons.None ||
-            Math.Abs(reading.LeftThumbstickX) > 0.01 ||
-            Math.Abs(reading.LeftThumbstickY) > 0.01 ||
-            Math.Abs(reading.RightThumbstickX) > 0.01 ||
-            Math.Abs(reading.RightThumbstickY) > 0.01 ||
-            reading.LeftTrigger > 0.01 ||
-            reading.RightTrigger > 0.01)
-        {
+        var reading = _sdl is null ? ReadWindowsGamepad() : _sdl.Read();
+        if (HasInput(reading, 0.01))
             input.MarkControllerInput();
-        }
+
         Buttons = reading.Buttons;
         PressedButtons = Buttons & ~_previousButtons;
         _previousButtons = Buttons;
@@ -50,5 +36,22 @@ internal sealed class GamepadInputSource
         input.RightJoystickY = reading.RightThumbstickY;
         input.GamepadWalk = (Buttons & GamepadButtons.A) != 0;
         input.GamepadDefend = reading.LeftTrigger >= 0.5;
+    }
+
+    public void Dispose() => _sdl?.Dispose();
+
+    internal static bool HasInput(GamepadReading reading, double deadzone) =>
+        reading.Buttons != GamepadButtons.None ||
+        Math.Abs(reading.LeftThumbstickX) > deadzone ||
+        Math.Abs(reading.LeftThumbstickY) > deadzone ||
+        Math.Abs(reading.RightThumbstickX) > deadzone ||
+        Math.Abs(reading.RightThumbstickY) > deadzone ||
+        reading.LeftTrigger > deadzone ||
+        reading.RightTrigger > deadzone;
+
+    private static GamepadReading ReadWindowsGamepad()
+    {
+        var gamepads = Gamepad.Gamepads;
+        return gamepads.Count == 0 ? default : gamepads[0].GetCurrentReading();
     }
 }

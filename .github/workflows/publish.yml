@@ -43,16 +43,16 @@ jobs:
             -p:DebugType=portable `
             -p:StripSymbols=false `
             -r win-x64
-      - name: Collect executable and debug symbols
+      - name: Package application and debug symbols
         shell: pwsh
         run: |
           $project = $env:PUBLISH_PROJECT
           New-Item -ItemType Directory -Path release-assets | Out-Null
-          Copy-Item -LiteralPath "./publish/$project/$project.exe" -Destination release-assets
           Compress-Archive -Path "./publish/$project/*.pdb" -DestinationPath "./release-assets/$project-symbols.zip"
           if ($project -eq 'SacredEngineRemake') {
-            Copy-Item -LiteralPath "./publish/$project/cimgui.dll" -Destination release-assets
-            Copy-Item -LiteralPath "./publish/$project/dxcompiler.dll" -Destination release-assets
+            Compress-Archive -Path "./publish/$project/$project.exe", "./publish/$project/*.dll" -DestinationPath "./release-assets/$project.zip"
+          } else {
+            Copy-Item -LiteralPath "./publish/$project/$project.exe" -Destination release-assets
           }
       - name: Upload desktop release assets
         uses: actions/upload-artifact@v4
@@ -104,11 +104,9 @@ jobs:
           overwrite_files: true
           fail_on_unmatched_files: true
           files: |
-            release-assets/SacredEngineRemake.exe
+            release-assets/SacredEngineRemake.zip
             release-assets/AssetViewer.exe
             release-assets/Sacred.World.Renderer.Terminal.exe
-            release-assets/cimgui.dll
-            release-assets/dxcompiler.dll
             release-assets/SacredEngineRemake-symbols.zip
             release-assets/AssetViewer-symbols.zip
             release-assets/Sacred.World.Renderer.Terminal-symbols.zip
