@@ -1,16 +1,16 @@
-<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk" TreatAsLocalProperty="IncludeNativeLibrariesForSelfExtract">
   <PropertyGroup>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <Nullable>enable</Nullable>
     
     <OutputType>WinExe</OutputType>
-    <TargetFramework>net10.0-windows10.0.26100.0</TargetFramework>
+    <TargetFramework>net11.0-windows10.0.26100.0</TargetFramework>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <UseWindowsForms>false</UseWindowsForms>
 
-    <SingleFile>true</SingleFile>
+    <Features>$(Features);runtime-async=on</Features>
+
     <SelfContained>true</SelfContained>
-    <PublishAot>true</PublishAot>
     <PublishTrimmed>true</PublishTrimmed>
     <RootNamespace>SacredRemake</RootNamespace>
 
@@ -39,16 +39,13 @@
   </PropertyGroup>
 
   <PropertyGroup Condition="'$(Configuration)' == 'Release'">
-    <ImportWindowsDesktopTargets>true</ImportWindowsDesktopTargets>
-    <AutoGenerateBindingRedirects>true</AutoGenerateBindingRedirects>
-    <GenerateBindingRedirectsOutputType>true</GenerateBindingRedirectsOutputType>
-
     <Optimize>true</Optimize>
-    <ReadyToRun>true</ReadyToRun>
-    <ReadyToRunComposite>true</ReadyToRunComposite>
-    <StripSymbols>false</StripSymbols>
-    <Aot>true</Aot>
-    <OptimizationPreference>Speed</OptimizationPreference>
-    <StackTraceSupport>true</StackTraceSupport>
+    <PublishSingleFile>true</PublishSingleFile>
+    <PublishReadyToRun>true</PublishReadyToRun>
+    <PublishReadyToRunComposite>true</PublishReadyToRunComposite>
+    <!-- Keep the engine's native libraries in the bundle when publishing from the IDE. -->
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <CopyOutputSymbolsToPublishDirectory>false</CopyOutputSymbolsToPublishDirectory>
+    <PublishReferencesSymbols>false</PublishReferencesSymbols>
   </PropertyGroup>
 </Project>

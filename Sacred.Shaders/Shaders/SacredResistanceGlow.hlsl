@@ -48,12 +48,15 @@ float3 resistance_glow(float packed_mode, float elapsed_seconds, float2 uv, Samp
     float first = 0.30f + 0.15f * sin(ms * 0.00153398083f);
     float second = 0.20f + 0.10f * sin(ms * 0.00076699042f);
     float3 textureLight = (first + second) * 0.35f;
+    // WebGPU previews do not supply a resistance skin descriptor.
+#ifndef SACRED_WEBGPU
     if (glow >> 4)
     {
         Texture2D<float4> skin = ResourceDescriptorHeap[(glow >> 4) - 1];
         textureLight = skin.Sample(glow_sampler, frac(uv + offset)).rgb * first +
                        skin.Sample(glow_sampler, frac(uv + offset.yx)).rgb * second;
     }
+#endif
     return (color / 255.0f) * textureLight;
 }
 

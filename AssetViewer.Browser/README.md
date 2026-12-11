@@ -120,11 +120,9 @@ HLSL inputs are declared as `AdditionalFiles`, so edits rebuild the affected
 programs. Shared include edits rebuild every dependent program, and line endings
 are normalized before comparison. Compiler failures are build errors (`WGSL001`).
 
-NuGet restores the pinned `SlangDxcBundle.Toolchain` 2026.14.1 compiler for the
-build host, independently of the browser target. Windows x64, Linux x64/ARM64,
-and macOS x64/ARM64 toolchains are included by that package; no separate Vulkan
-SDK or Slang installation is needed. The compiler is a private build dependency
-and is not shipped to the browser.
+The pinned `SlangDxcBundle.Toolchain` MSBuild SDK restores a private compiler
+package for the build host and supplies its path to the source generator.
+Supported hosts are Windows x64, Linux x64/ARM64, and macOS x64/ARM64.
 
 The generator adapts the DX12 descriptor-heap glow lookup to a fixed WebGPU
 binding and permits the original post-discard texture sampling. Preview textures

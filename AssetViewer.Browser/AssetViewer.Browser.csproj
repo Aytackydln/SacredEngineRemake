@@ -1,6 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk.WebAssembly">
+  <Sdk Name="SlangDxcBundle.Toolchain" Version="2026.24.0.1" />
   <PropertyGroup>
-    <TargetFramework>net10.0-browser</TargetFramework>
+    <TargetFramework>net11.0-browser</TargetFramework>
     <OutputType>Exe</OutputType>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
@@ -10,17 +11,16 @@
     <WasmMainJSPath>wwwroot/main.js</WasmMainJSPath>
     <WasmEnableSIMD>true</WasmEnableSIMD>
     <WasmEnableThreads>false</WasmEnableThreads>
-    <WebGpuSlangRoot>$(PkgSlangDxcBundle_Toolchain)/tools/slang</WebGpuSlangRoot>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="Microsoft.AspNetCore.Components.WebAssembly.DevServer" Version="10.0.9" PrivateAssets="all" />
-    <PackageReference Include="Avalonia.Browser" Version="12.0.4" />
-    <PackageReference Include="Avalonia.Controls.DataGrid" Version="12.0.0" />
-    <PackageReference Include="Avalonia.Themes.Fluent" Version="12.0.4" />
-    <PackageReference Include="Avalonia.Fonts.Inter" Version="12.0.4" />
+    <PackageReference Include="Microsoft.AspNetCore.Components.WebAssembly.DevServer" Version="11.0.1" PrivateAssets="all" />
+    <PackageReference Include="Avalonia.Browser" Version="12.2.1" />
+    <PackageReference Include="Avalonia.Controls.DataGrid" Version="12.1.2" />
+    <PackageReference Include="Avalonia.Themes.Fluent" Version="12.2.1" />
+    <PackageReference Include="Avalonia.Fonts.Inter" Version="12.2.1" />
     <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.2" />
-    <PackageReference Include="SlangDxcBundle.Toolchain" Version="2026.14.1" GeneratePathProperty="true"
-                      PrivateAssets="all" IncludeAssets="build;buildTransitive" />
+    <PackageReference Include="Microsoft.NET.ILLink.Tasks" Version="11.0.1" />
+    <PackageReference Include="Microsoft.NET.Sdk.WebAssembly.Pack" Version="11.0.1" />
     <ProjectReference Include="../AssetViewer.WebGpu.Generator/AssetViewer.WebGpu.Generator.csproj"
                       OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
     <ProjectReference Include="../Sacred.Assets/Sacred.Assets.csproj" />
@@ -36,7 +36,7 @@
     <Compile Include="../Sacred.Engine/Scene/InGame/SolarLightingCalculator.cs" Link="Shared/SolarLightingCalculator.cs" />
   </ItemGroup>
   <ItemGroup>
-    <CompilerVisibleProperty Include="WebGpuSlangRoot" />
+    <CompilerVisibleProperty Include="SlangDxcToolchainDirectory" />
     <AdditionalFiles Include="../Sacred.Shaders/Shaders/*.hlsl" />
     <AdditionalFiles Include="../AssetViewer/ItemViewer/PreviewGroundGrid.hlsl;Rendering/SacredSkinning.compute.hlsl" />
     <Content Update="wwwroot/**" CopyToOutputDirectory="PreserveNewest" />

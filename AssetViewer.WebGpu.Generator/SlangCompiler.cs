@@ -12,24 +12,14 @@ internal sealed class SlangCompiler : IDisposable
     private readonly string _directory = Path.Combine(Path.GetTempPath(), "assetviewer-wgsl-" + Guid.NewGuid().ToString("N"));
     private readonly string _executable;
 
-    internal SlangCompiler(string root, CancellationToken cancellation)
+    internal SlangCompiler(string toolchainDirectory, CancellationToken cancellation)
     {
-        var platform = RuntimeInformation.IsOSPlatform(OSPlatform.Windows) ? "windows"
-            : RuntimeInformation.IsOSPlatform(OSPlatform.Linux) ? "linux"
-            : RuntimeInformation.IsOSPlatform(OSPlatform.OSX) ? "macos"
-            : throw new PlatformNotSupportedException("Unsupported Slang build host.");
-        var architecture = RuntimeInformation.ProcessArchitecture switch
-        {
-            Architecture.X64 => "x86_64",
-            Architecture.Arm64 => "aarch64",
-            _ => throw new PlatformNotSupportedException("Slang requires an x64 or ARM64 build host.")
-        };
-        _executable = Path.Combine(root, platform + "-" + architecture, "bin",
-            platform == "windows" ? "slangc.exe" : "slangc");
+        var isWindows = RuntimeInformation.IsOSPlatform(OSPlatform.Windows);
+        _executable = Path.Combine(toolchainDirectory, "bin", isWindows ? "slangc.exe" : "slangc");
         if (!File.Exists(_executable))
             throw new FileNotFoundException("Restored Slang compiler is missing. Restore NuGet packages before building.", _executable);
         // NuGet extraction does not reliably preserve the executable permission on Unix.
-        if (platform != "windows") Run("/bin/chmod", "+x \"" + _executable + "\"", cancellation);
+        if (!isWindows) Run("/bin/chmod", "+x \"" + _executable + "\"", cancellation);
         Directory.CreateDirectory(_directory);
     }
 

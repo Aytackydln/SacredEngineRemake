@@ -35,7 +35,8 @@ internal sealed class ShaderProgram : IEquatable<ShaderProgram>
     {
         var required = name == "SacredSkinning" ? new[] { "SacredSkinning.hlsl", "SacredSkinning.compute.hlsl" }
             : name == "PreviewGroundGrid" ? new[] { "PreviewGroundGrid.hlsl" }
-            : new[] { "HdrCommon.hlsl", "SacredItemTextureAnimation.hlsl", "SacredObjectFocus.hlsl", name + ".hlsl" };
+            : new[] { "HdrCommon.hlsl", "SacredItemTextureAnimation.hlsl", "SacredObjectFocus.hlsl",
+                "SacredResistanceGlow.hlsl", name + ".hlsl" };
         foreach (var file in required)
             if (!files.TryGetValue(file, out var matches) || matches.Length != 1)
                 return new(name, "", $"Expected exactly one AdditionalFile named {file}.");
@@ -44,7 +45,7 @@ internal sealed class ShaderProgram : IEquatable<ShaderProgram>
             source = source.Replace("StructuredBuffer<SkinVertex> skin_vertices", "ByteAddressBuffer skin_vertices")
                 .Replace("skin_vertices[index]", "browser_skin_vertex(index)");
         else
-            source = "Texture2D browser_secondary_glow : register(t3);\n" + source;
+            source = "#define SACRED_WEBGPU\nTexture2D browser_secondary_glow : register(t3);\n" + source;
         source = source.Replace("Texture2D glow = ResourceDescriptorHeap[(uint)descriptor_slot];",
             "Texture2D glow = browser_secondary_glow;");
         source = Regex.Replace(source, @"(?m)^\s*#pragma (vertex|fragment).*$", "");
