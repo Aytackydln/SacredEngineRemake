@@ -13,6 +13,7 @@ internal sealed class FrameTimingLog
     private double _wait;
     private double _update;
     private double _present;
+    private double _intervalTotal;
     private bool _enabled;
     private readonly List<double> _activeTimes = [];
     private readonly List<double> _frameTimes = [];
@@ -36,6 +37,7 @@ internal sealed class FrameTimingLog
             _maximumDispatch = 0;
             _count = 0;
             _wait = _update = _present = 0;
+            _intervalTotal = 0;
             _cpuWait = _driverWait = _slotWait = _fenceWait = 0;
         }
     }
@@ -50,6 +52,7 @@ internal sealed class FrameTimingLog
             _activeTimes.Clear();
             _count = 0;
             _wait = _update = _present = 0;
+            _intervalTotal = 0;
             _cpuWait = _driverWait = _slotWait = _fenceWait = 0;
             return;
         }
@@ -65,7 +68,9 @@ internal sealed class FrameTimingLog
         _slotWait += slotWait;
         _fenceWait += fenceWait;
         _activeTimes.Add(update + present);
-        _frameTimes.Add(wait + update + present);
+        var interval = FrameProfiler.Cadence.Latest.Milliseconds;
+        _frameTimes.Add(interval);
+        _intervalTotal += interval;
         _maximumWait = Math.Max(_maximumWait, wait);
         _maximumDispatch = Math.Max(_maximumDispatch, streamingDispatch);
         var elapsed = Stopwatch.GetElapsedTime(_start).TotalSeconds;
@@ -74,11 +79,11 @@ internal sealed class FrameTimingLog
 
         _activeTimes.Sort();
         _frameTimes.Sort();
-        var median = _activeTimes[_activeTimes.Count / 2];
-        var tail = _activeTimes[Math.Min(_activeTimes.Count - 1, (int)(_activeTimes.Count * .95))];
-        EngineLog.WriteLine($"Frame timing: {_count / elapsed:0.0} FPS; wait {_wait / _count:0.00} ms; update/render {_update / _count:0.00} ms; present {_present / _count:0.00} ms; active median {median:0.000} ms; p95 {tail:0.000} ms; {context}");
+        var median = (_activeTimes[(_count - 1) / 2] + _activeTimes[_count / 2]) * 0.5;
+        var tail = _activeTimes[(95 * _count - 1) / 100];
+        EngineLog.WriteLine($"Frame timing: {_count * 1000.0 / _intervalTotal:0.0} app FPS; frame time {_intervalTotal / _count:0.00} ms avg; wait {_wait / _count:0.00} ms; update/render {_update / _count:0.00} ms; present {_present / _count:0.00} ms; active median {median:0.000} ms; p95 {tail:0.000} ms; {context}");
         EngineLog.WriteLine($"Frame waits: CPU {_cpuWait / _count:0.000} ms; driver {_driverWait / _count:0.000} ms; DXGI slot {_slotWait / _count:0.000} ms; GPU fence {_fenceWait / _count:0.000} ms (averages per frame).");
-        EngineLog.WriteLine($"Frame stalls: total p99 {_frameTimes[Math.Min(_frameTimes.Count - 1, (int)(_frameTimes.Count * .99))]:0.000} ms; max {_frameTimes[^1]:0.000} ms; active max {_activeTimes[^1]:0.000} ms; wait max {_maximumWait:0.000} ms; streaming dispatch max {_maximumDispatch:0.000} ms (included in active work).");
+        EngineLog.WriteLine($"Frame stalls: frame time p99 {_frameTimes[(99 * _count - 1) / 100]:0.000} ms; max {_frameTimes[^1]:0.000} ms; active max {_activeTimes[^1]:0.000} ms; wait max {_maximumWait:0.000} ms; streaming dispatch max {_maximumDispatch:0.000} ms (included in active work).");
         _activeTimes.Clear();
         _frameTimes.Clear();
         _maximumWait = 0;
@@ -86,6 +91,7 @@ internal sealed class FrameTimingLog
         _start = 0;
         _count = 0;
         _wait = _update = _present = 0;
+        _intervalTotal = 0;
         _cpuWait = _driverWait = _slotWait = _fenceWait = 0;
     }
 }

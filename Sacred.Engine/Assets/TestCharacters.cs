@@ -110,6 +110,18 @@ internal static class TestCharacters
             { [ItemSlot.RightHand] = 7219 }),
         new(Seraphim, SacredCharacterClass.Seraphim, "Seraphim Belwen wings", new Dictionary<ItemSlot, uint>(SeraphimItems)
             { [ItemSlot.RightHand] = 3112, [ItemSlot.Wings] = 4018 }),
+        new(Seraphim, SacredCharacterClass.Seraphim, "Seraphim HDR Bellevue", new Dictionary<ItemSlot, uint>
+        {
+            [ItemSlot.RightHand] = 1742, [ItemSlot.LeftHand] = SeraphimGodsShield,
+            [ItemSlot.Head] = 4016, [ItemSlot.Body] = 4011, [ItemSlot.Arms] = 4014, [ItemSlot.Feet] = 4013,
+            [ItemSlot.Belt] = 4012, [ItemSlot.Shoulder] = 4015, [ItemSlot.Wings] = 4018
+        }),
+        new(Seraphim, SacredCharacterClass.Seraphim, "Seraphim HDR Icecreek", new Dictionary<ItemSlot, uint>
+        {
+            [ItemSlot.RightHand] = 4008, [ItemSlot.LeftHand] = 4009,
+            [ItemSlot.Head] = 4000, [ItemSlot.Body] = 4004, [ItemSlot.Arms] = 4001, [ItemSlot.Feet] = 4002,
+            [ItemSlot.Belt] = 4005, [ItemSlot.Shoulder] = 4003, [ItemSlot.Wings] = SeraphimWings
+        }),
     ];
 
     public static uint ResolveEntryId(string? displayName)

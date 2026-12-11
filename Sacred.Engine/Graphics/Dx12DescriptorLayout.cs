@@ -40,5 +40,6 @@ internal static class Dx12DescriptorLayout
     public const int MaximumItemDescriptionTextures = 8;
     public const int FirstWeatherTexture = FirstItemDescriptionTexture + MaximumItemDescriptionTextures;
     public const int FirstGameUiFont = FirstWeatherTexture + 2;
-    public const int TotalCount = FirstGameUiFont + 3;
+    public const int MainMenuImGuiFont = FirstGameUiFont + 3;
+    public const int TotalCount = MainMenuImGuiFont + 1;
 }

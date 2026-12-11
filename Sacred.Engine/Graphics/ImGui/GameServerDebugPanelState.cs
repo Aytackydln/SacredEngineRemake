@@ -10,6 +10,7 @@ namespace Sacred.Engine.Graphics.ImGui;
 internal sealed class GameServerDebugPanelState
 {
     public bool Visible { get; set; }
+    public bool LobbyLayout { get; set; }
     public string Endpoint = "127.0.0.1:2006";
     public int DiscoveryPort = 2005;
     public bool RefreshDiscoveryRequested { get; set; }

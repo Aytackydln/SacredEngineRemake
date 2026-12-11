@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.Numerics;
 using System.Threading.Tasks;
 using Sacred.Core.World.Sector;
+using Sacred.Engine.Diagnostics;
 using Sacred.Engine.Rendering;
 using Sacred.Engine.Scene.InGame;
 using Sacred.Shaders;
@@ -35,9 +36,7 @@ public unsafe class Dx12DebugOverlay : IDisposable
     private ResourceStates _debugOverlayState = ResourceStates.Common;
     private ID3D12Resource? _sceneDimTexture;
 
-    private int _framesSinceTitleUpdate;
-    private double _lastTitleUpdateSeconds;
-    private double _fps;
+    private double _lastRasterUpdateSeconds;
     private Task? _debugRasterTask;
 
     public Dx12DebugOverlay(
@@ -58,7 +57,7 @@ public unsafe class Dx12DebugOverlay : IDisposable
         _sceneDimGpuHandle = sceneDimGpuHandle;
     }
 
-    public double FramesPerSecond => _fps;
+    public double FramesPerSecond => FrameProfiler.Cadence.FramesPerSecond;
 
     public void Update(
         SacredCamera camera,
@@ -220,25 +219,17 @@ public unsafe class Dx12DebugOverlay : IDisposable
         int renderHeight,
         byte surfaceLevel)
     {
-        _framesSinceTitleUpdate++;
         if (_debugRasterTask is not null || _debugOverlayDirty)
             return;
 
         var now = _clock.Elapsed.TotalSeconds;
-        var elapsed = now - _lastTitleUpdateSeconds;
-        if (elapsed < 0.5 && _debugOverlayTexture is not null)
+        if (now - _lastRasterUpdateSeconds < 0.5 && _debugOverlayTexture is not null)
             return;
-
-        if (elapsed >= 0.5)
-        {
-            _fps = _framesSinceTitleUpdate / elapsed;
-            _framesSinceTitleUpdate = 0;
-            _lastTitleUpdateSeconds = now;
-        }
+        _lastRasterUpdateSeconds = now;
 
         var lines = new[]
         {
-            $"FPS {_fps:0.0}  FRAME {rendererStats.FrameTimeMilliseconds:0.00} MS  {rendererStats.FramePacingStatus}",
+            $"APP FPS {FramesPerSecond:0.0}  FRAME {FrameProfiler.Cadence.AverageMilliseconds:0.00} MS  {rendererStats.FramePacingStatus}",
             $"HDR {(hdrEnabled ? "ON" : "OFF")}  RENDER RESOLUTION {renderWidth}x{renderHeight}",
             $"WORLD {camera.WorldCenter.X:0.00}, {camera.WorldCenter.Y:0.00}  FLOOR {surfaceLevel}  SECTOR {world.CenterSector.X}, {world.CenterSector.Y}"
         };

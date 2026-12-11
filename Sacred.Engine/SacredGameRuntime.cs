@@ -105,8 +105,13 @@ internal sealed partial class SacredGameRuntime : IDisposable
             CaptureScreenshot(null);
         if (!_debugUiControls.Terminal.IsOpen)
             _engineInput.Update();
+        ApplyLabSceneRequest();
+        ApplyMainMenuRequests();
+        UpdateLabBackgroundLoad(deltaSeconds);
         var sceneStart = FrameProfiler.Begin();
         _scenes.Update(deltaSeconds);
+        CompleteLabSceneExit();
+        UpdateBenchmark(deltaSeconds);
         FrameProfiler.End(FrameStage.SceneUpdate, sceneStart);
         UpdateGameServerDebugUi();
         ApplyWorldMapRequest();
@@ -135,6 +140,11 @@ internal sealed partial class SacredGameRuntime : IDisposable
 
     private void SynchronizeDebugUiControls()
     {
+        _debugUiControls.CanLaunchLabScene = !_gameServer.IsConnected && _serverJoin is not { IsFinished: false } &&
+            !_campaignReloadPending;
+        _debugUiControls.LabResolutionTourPlaying = _inGameScene?.LabResolutionTourPlaying == true;
+        _debugUiControls.LabResolutionTourSpeed = _labResolutionTourSpeed;
+        _debugUiControls.LabResolutionZoom = _inGameScene?.LabResolutionZoom ?? 1;
         SynchronizeCampaignControls();
         _debugUiControls.SectorLoadMode = _sectorLoadMode;
         _debugUiControls.WaitForSectorGpuUploads = _waitForSectorGpuUploads;
@@ -147,6 +157,8 @@ internal sealed partial class SacredGameRuntime : IDisposable
     public SacredGameSaveState CaptureSaveState()
     {
         var windowedBounds = _window.CaptureWindowedBounds();
+        var savedCampaign = _campaignBeforeLab ?? _campaignLoadState;
+        var liveCampaign = _campaignBeforeLab is null ? _inGameScene : null;
         return new SacredGameSaveState
         {
             BorderlessFullscreen = _window.IsBorderlessFullscreen,
@@ -173,17 +185,18 @@ internal sealed partial class SacredGameRuntime : IDisposable
             WaitForSectorGpuUploads = _waitForSectorGpuUploads,
             StaticCutoutsEnabled = _renderer.StaticCutoutsEnabled,
             StaticCutoutBudgetMiB = _renderer.StaticCutoutBudgetMiB,
-            WorldLightingMode = _inGameScene?.WorldLightingMode ?? _initialSaveState.WorldLightingMode,
-            StairsTilesVisible = _inGameScene?.StairsTilesVisible ?? _initialSaveState.StairsTilesVisible,
-            BlockedTilesVisible = _inGameScene?.BlockedTilesVisible ?? _initialSaveState.BlockedTilesVisible,
+            WorldLightingMode = liveCampaign?.WorldLightingMode ?? savedCampaign.WorldLightingMode,
+            StairsTilesVisible = liveCampaign?.StairsTilesVisible ?? savedCampaign.StairsTilesVisible,
+            BlockedTilesVisible = liveCampaign?.BlockedTilesVisible ?? savedCampaign.BlockedTilesVisible,
             PlayerMovementSpeedMultiplier =
-                _inGameScene?.PlayerMovementSpeedMultiplier ?? _initialSaveState.PlayerMovementSpeedMultiplier,
-            ParticleQuality = _inGameScene?.ParticleQuality ?? _initialSaveState.ParticleQuality,
-            ParticleSimulation = _inGameScene?.ParticleSimulation ?? _initialSaveState.ParticleSimulation,
-            SkinningMode = _renderer.WorldInitialized ? _renderer.SkinningMode : _initialSaveState.SkinningMode,
-            CharacterName = _inGameScene?.SelectedCharacterName ?? _initialSaveState.CharacterName,
+                liveCampaign?.PlayerMovementSpeedMultiplier ?? savedCampaign.PlayerMovementSpeedMultiplier,
+            ParticleQuality = liveCampaign?.ParticleQuality ?? savedCampaign.ParticleQuality,
+            ParticleSimulation = liveCampaign?.ParticleSimulation ?? savedCampaign.ParticleSimulation,
+            SkinningMode = liveCampaign is not null && _renderer.WorldInitialized
+                ? _renderer.SkinningMode : savedCampaign.SkinningMode,
+            CharacterName = liveCampaign?.SelectedCharacterName ?? savedCampaign.CharacterName,
             CampaignScriptsDirectory = _campaignSelection,
-            LastLocation = _inGameScene?.OfflineSavePosition ?? _initialSaveState.LastLocation
+            LastLocation = liveCampaign?.OfflineSavePosition ?? savedCampaign.LastLocation
         };
     }
 
@@ -200,6 +213,7 @@ internal sealed partial class SacredGameRuntime : IDisposable
         _gameServer.Dispose();
         _cheats.Dispose();
         _scenes.Dispose();
+        _labBackgroundLoads?.WaitForActiveStep();
         _resourceLoader.Dispose();
     }
 
@@ -284,7 +298,8 @@ internal sealed partial class SacredGameRuntime : IDisposable
             () => new InitialLoadingScene(
                 _resourceLoader,
                 _gameDirectory,
-                () => _scenes.RequestSwitch(GameSceneId.GameLoading)),
+                () => _scenes.RequestSwitch(_gameServer.IsConnected || _serverJoin is { IsFinished: false }
+                    ? GameSceneId.GameLoading : GameSceneId.MainMenu)),
             preserveInMemory: false);
         _scenes.Register(
             GameSceneId.GameLoading,
@@ -292,11 +307,7 @@ internal sealed partial class SacredGameRuntime : IDisposable
             preserveInMemory: false);
         _scenes.Register(
             GameSceneId.MainMenu,
-            () => new PlaceholderScene(
-                GameSceneId.MainMenu,
-                "MAIN MENU",
-                "MAIN MENU SUPPORT IS READY FOR ITS FUTURE CONTENT",
-                _gameDirectory),
+            () => new MainMenuScene(_gameDirectory) { Window = _window, Gamepad = _gamepad, Controls = _debugUiControls },
             preserveInMemory: true);
         _scenes.Register(
             GameSceneId.CharacterViewer,
@@ -335,10 +346,7 @@ internal sealed partial class SacredGameRuntime : IDisposable
         try
         {
             if (_inGameScene is not null)
-            {
                 _renderer.ResetWorld();
-                _inGameScene.Dispose();
-            }
             _renderer.InitializeWorld(resources.Assets, resources.WorldArchive);
             _renderer.SetSkinningMode(_campaignLoadState.SkinningMode);
             var scene = new InGameScene(
@@ -353,11 +361,18 @@ internal sealed partial class SacredGameRuntime : IDisposable
                 _campaignLoadState with
                 {
                     SectorLoadMode = _sectorLoadMode,
-                    WaitForSectorGpuUploads = _waitForSectorGpuUploads
+                    WaitForSectorGpuUploads = _debugUiControls.ActiveLabScene is not null || _waitForSectorGpuUploads
                 });
+            scene.LabResolutionTourSpeed = _labResolutionTourSpeed;
             scene.GetMapAnnotations(_gameDirectory);
-            _scenes.ReplaceInactiveInstance(scene);
+            if (_debugUiControls.ActiveLabScene is { } lab)
+                scene.PrepareLabScene(lab);
+            if (_scenes.ActiveSceneId == GameSceneId.InGame)
+                _scenes.ReplaceActiveInstance(scene);
+            else
+                _scenes.ReplaceInactiveInstance(scene);
             _inGameScene = scene;
+            _hasLoadedWorld = true;
             _campaignReloadPending = false;
             return scene;
         }
@@ -377,6 +392,7 @@ internal sealed partial class SacredGameRuntime : IDisposable
         switch (command)
         {
             case HelpCheatCommand:
+                EngineLog.WriteLine("Tech Lab and Benchmarks: set lab <scene|action|stop|exit>; set lab tour <play|pause|status|speed 0.5-3.0>; set lab quality <low|medium|high>. Scene commands are listed in docs/tech-lab-and-benchmarks.md.");
                 EngineLog.WriteLine("Weather: set weather <live|clear|rain|fog|snow|storm|status>; set rain <0..1>; set fog <0..1>; set snow <0..1>; set lightning once; set earthquake <0..1>; set stomp <0..1>. Screenshot captures weather without focusing the window.");
                 EngineLog.WriteLine("Lighting preview: set lighting-time <HH:mm[:ss]|live|status>; screenshot [label]. Uses the native dawn/dusk curve without changing network calendar state.");
                 EngineLog.WriteLine("Multiplayer: set server <host:port>; set server status; set server disconnect. TinCat connection and Sacred gameplay admission are reported separately.");
@@ -522,6 +538,12 @@ internal sealed partial class SacredGameRuntime : IDisposable
         if (TrySetServerCompatibilityOption(option, value, out message)) return true;
         if (TrySetServerCharacterOption(option, value, out message)) return true;
         if (TrySetServerDisconnectOption(option, value, out message)) return true;
+        if (_debugUiControls.ActiveLabScene is not null &&
+            option.Equals("server", StringComparison.OrdinalIgnoreCase) && value.Contains(':'))
+        {
+            message = "Exit the local lab scene before connecting to GameServer.";
+            return true;
+        }
         if (_gameServer.TrySetOption(option, value, out message)) return true;
         if (TrySetSectorStreamingOption(option, value, out message)) return true;
         return TrySetLocalCheatOption(option, value, out message);
@@ -541,6 +563,10 @@ internal sealed partial class SacredGameRuntime : IDisposable
 
         switch (option)
         {
+            case "mode":
+                return SetMainMenuMode(value, out message);
+            case "lab":
+                return SetLabScene(value, out message);
             case "campaign":
                 return TrySetCampaign(value, out message);
             case "granny" when TryParseGrannyBackend(value, out var grannyBackend):

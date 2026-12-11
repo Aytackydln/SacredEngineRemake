@@ -34,6 +34,7 @@ public sealed partial class SacredCamera
     private readonly DirectionalPathfindingController _gamepadPathfinding = new();
     private float _viewportZoom;
     private Vector2? _movementTarget;
+    private float? _walkingTargetSpeed;
     internal Vector2? NavigationTarget => _movementTarget;
 
     internal Action<Vector2, Vector2>? ManualMovementSegment { get; set; }
@@ -43,6 +44,7 @@ public sealed partial class SacredCamera
     public Vector2 CharacterFacingUnitVector { get; private set; } = Vector2.Zero;
     public float CurrentMovementSpeed { get; private set; }
     public float LocomotionAnimationSpeed { get; private set; } = 1.0f;
+    internal bool IsWalking { get; private set; }
     public float WalkingSpeed { get; set; } = WalkingBaseSpeed;
     public float RunningSpeed { get; set; } = RunningBaseSpeed;
 
@@ -103,7 +105,17 @@ public sealed partial class SacredCamera
         RebuildMatrices();
     }
 
-    public void MoveTo(Vector2 worldTarget) => _movementTarget = worldTarget;
+    public void MoveTo(Vector2 worldTarget)
+    {
+        _movementTarget = worldTarget;
+        _walkingTargetSpeed = null;
+    }
+
+    internal void WalkTo(Vector2 worldTarget, float tilesPerSecond)
+    {
+        _movementTarget = worldTarget;
+        _walkingTargetSpeed = tilesPerSecond;
+    }
 
     public void RotateToward(Vector2 direction)
     {
@@ -114,6 +126,7 @@ public sealed partial class SacredCamera
     public void StopMoving()
     {
         _movementTarget = null;
+        _walkingTargetSpeed = null;
         _gamepadPathfinding.Reset();
         CameraSpeedUnitVector = Vector2.Zero;
         CurrentMovementSpeed = 0.0f;
@@ -146,7 +159,8 @@ public sealed partial class SacredCamera
         movementSpeedMultiplier = float.IsFinite(movementSpeedMultiplier)
             ? Math.Clamp(movementSpeedMultiplier, 0.25f, 4.0f)
             : 1.0f;
-        var baseSpeed = (input.IsWalkModifierDown ? WalkingSpeed : RunningSpeed) * movementSpeedMultiplier;
+        IsWalking = input.IsWalkModifierDown;
+        var baseSpeed = (IsWalking ? WalkingSpeed : RunningSpeed) * movementSpeedMultiplier;
         var delta = MovementDirection(
             input,
             movementInput,
@@ -206,7 +220,8 @@ public sealed partial class SacredCamera
         else if (_movementTarget is { } target)
         {
             _gamepadPathfinding.Reset();
-            MoveTowardTarget(target, baseSpeed, dt, collision, collisionMode);
+            IsWalking |= _walkingTargetSpeed.HasValue;
+            MoveTowardTarget(target, _walkingTargetSpeed ?? baseSpeed, dt, collision, collisionMode);
         }
         else
         {
@@ -215,8 +230,7 @@ public sealed partial class SacredCamera
         }
 
         if (CurrentMovementSpeed > 0.0f)
-            LocomotionAnimationSpeed = CurrentMovementSpeed /
-                (input.IsWalkModifierDown ? WalkingSpeed : RunningSpeed);
+            LocomotionAnimationSpeed = CurrentMovementSpeed / (IsWalking ? WalkingSpeed : RunningSpeed);
 
         if (input.IsDown(VirtualKey.Q)) Zoom *= MathF.Pow(0.985f, dt * 60f);
         if (input.IsDown(VirtualKey.E)) Zoom *= MathF.Pow(1.015f, dt * 60f);

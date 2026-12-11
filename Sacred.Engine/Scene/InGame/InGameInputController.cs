@@ -254,7 +254,7 @@ internal sealed partial class InGameInputController
             _camera.WorldCenter,
             _camera.CharacterFacingUnitVector,
             _camera.CameraSpeedUnitVector != Vector2.Zero,
-            _input.IsWalkModifierDown,
+            _camera.IsWalking,
             _input.GamepadDefend || (isDefending && !_heldCtrlAttack),
             terrain,
             _camera.LocomotionAnimationSpeed,
@@ -360,6 +360,9 @@ internal sealed partial class InGameInputController
         Portals?.Reset(location);
         _indoors.Reset(location);
     }
+
+    internal void PrepareBenchmarkTransition(byte surfaceLevel) =>
+        _indoors.Reset(_camera.WorldCenter, surfaceLevel);
 
     private static string FormatVisibility(bool visible) => visible ? "visible" : "hidden";
 }

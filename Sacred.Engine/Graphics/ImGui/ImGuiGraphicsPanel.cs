@@ -74,17 +74,28 @@ internal static class ImGuiGraphicsPanel
 
     private static void DrawFramePacing(DebugUiControlState controls)
     {
+        DrawFramePacingAndLimit(controls);
         EnumCombo(
-            "Frame pacing (F5)",
+            "Low latency (F6)",
+            controls.LowLatencyMode,
+            value => controls.RequestedLowLatencyMode = value,
+            FormatLowLatencyMode);
+    }
+
+    internal static void DrawFramePacingAndLimit(DebugUiControlState controls)
+    {
+        const string pacingLabel = "Frame pacing (F5)";
+        EnumCombo(
+            pacingLabel,
             controls.FramePacingMode,
             value => controls.RequestedFramePacingMode = value,
             FormatFramePacingMode);
         if (controls.FramePacingMode == FramePacingMode.Manual)
         {
             var manualFrameRate = controls.ManualFrameRate;
-            DearImGui.SetNextItemWidth(260.0f);
+            SetLabeledControlWidth(pacingLabel);
             if (DearImGui.SliderInt(
-                    "Manual FPS",
+                    "FPS limit",
                     ref manualFrameRate,
                     FramePacingController.MinimumManualFrameRate,
                     FramePacingController.MaximumManualFrameRate,
@@ -96,11 +107,6 @@ internal static class ImGuiGraphicsPanel
             if (DearImGui.IsItemDeactivatedAfterEdit())
                 EngineLog.WriteLine($"Debug input: manual frame rate set to {manualFrameRate} FPS");
         }
-        EnumCombo(
-            "Low latency (F6)",
-            controls.LowLatencyMode,
-            value => controls.RequestedLowLatencyMode = value,
-            FormatLowLatencyMode);
     }
 
     private static void DrawWorldLighting(DebugUiControlState controls)
@@ -199,7 +205,7 @@ internal static class ImGuiGraphicsPanel
         Func<TEnum, string> formatter)
         where TEnum : struct, Enum
     {
-        DearImGui.SetNextItemWidth(260.0f);
+        SetLabeledControlWidth(label);
         if (!DearImGui.BeginCombo(label, formatter(current)))
             return;
 
@@ -215,6 +221,13 @@ internal static class ImGuiGraphicsPanel
                 DearImGui.SetItemDefaultFocus();
         }
         DearImGui.EndCombo();
+    }
+
+    internal static void SetLabeledControlWidth(string label)
+    {
+        var available = DearImGui.GetContentRegionAvail().X;
+        var labelWidth = DearImGui.CalcTextSize(label).X + DearImGui.GetStyle().ItemInnerSpacing.X;
+        DearImGui.SetNextItemWidth(Math.Clamp(available - labelWidth, 1, 260));
     }
 
     private static string FormatFramePacingMode(FramePacingMode mode) => mode switch

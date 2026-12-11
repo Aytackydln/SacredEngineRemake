@@ -116,6 +116,7 @@ public sealed partial class Dx12Renderer : IDisposable
     internal double LastSlotWaitMilliseconds => _graphics.LastSlotWaitMilliseconds;
     internal double LastFenceWaitMilliseconds => _graphics.LastFenceWaitMilliseconds;
     internal double LastPresentMilliseconds => _graphics.LastPresentMilliseconds;
+    internal long LastPresentTimestamp => _graphics.LastPresentTimestamp;
     internal double LastStreamingDispatchMilliseconds { get; private set; }
     public HdrBrightnessSettings HdrBrightnessSettings => _graphics.HdrBrightnessSettings;
     public void SetHdrBrightness(float frameWhiteNits) =>
@@ -363,6 +364,7 @@ public sealed partial class Dx12Renderer : IDisposable
         _fsr2History.Dispose();
         _screenPass.Dispose();
         DisposePipelineResources();
+        _mainMenuImGui?.Dispose();
         _screenshotWriter.Dispose();
         _graphics.Dispose();
     }
@@ -504,6 +506,8 @@ public sealed partial class Dx12Renderer : IDisposable
 
     private void DisposePipelineResources()
     {
+        _mainMenuImGui?.DisposePipeline();
+        _mainMenuPipelineReady = false;
         _areaDownsample?.Dispose();
         _areaDownsample = null;
         _worldPass?.DisposePipelines();
@@ -574,6 +578,7 @@ public sealed partial class Dx12Renderer : IDisposable
 
         if (worldMapOverlay is { } overlay)
             GetWorldPass().RecordWorldMap(overlay, _screenRootSignature, _screenPipeline);
+        _mainMenuImGui?.Record(_graphics.CurrentFrame, _graphics.DisplayProfile.UiWhiteScale);
         Dx12TextureUploader.Transition(
             _graphics.CommandList,
             _graphics.CurrentBackBuffer,

@@ -16,14 +16,32 @@ internal static class ImGuiGameServerPanel
         var viewport = DearImGui.GetMainViewport();
         var size = new Vector2(MathF.Min(610, MathF.Max(300, viewport.WorkSize.X - 24)),
             MathF.Min(720, MathF.Max(200, viewport.WorkSize.Y - 160)));
-        DearImGui.SetNextWindowSize(size, ImGuiCond.FirstUseEver);
-        DearImGui.SetNextWindowPos(viewport.WorkPos + new Vector2(MathF.Max(12, MathF.Min(590, viewport.WorkSize.X - size.X - 12)), 148), ImGuiCond.FirstUseEver);
+        var lobby = panel.LobbyLayout;
+        if (lobby)
+        {
+            DearImGui.SetNextWindowSize(new Vector2(MathF.Min(610, viewport.WorkSize.X - 24),
+                MathF.Min(590, viewport.WorkSize.Y - 24)), ImGuiCond.Always);
+            DearImGui.SetNextWindowPos(viewport.WorkPos + viewport.WorkSize * .5f,
+                ImGuiCond.Always, new Vector2(.5f, .5f));
+        }
+        else
+        {
+            DearImGui.SetNextWindowSize(size, ImGuiCond.FirstUseEver);
+            DearImGui.SetNextWindowPos(viewport.WorkPos + new Vector2(MathF.Max(12, MathF.Min(590, viewport.WorkSize.X - size.X - 12)), 148), ImGuiCond.FirstUseEver);
+        }
         var open = panel.Visible;
-        var contents = DearImGui.Begin("GameServer", ref open);
+        var contents = DearImGui.Begin(lobby ? "Multiplayer lobby" : "GameServer", ref open,
+            lobby ? ImGuiWindowFlags.NoResize | ImGuiWindowFlags.NoMove | ImGuiWindowFlags.NoCollapse : ImGuiWindowFlags.None);
         panel.Visible = open;
         if (!contents) { DearImGui.End(); return; }
 
-        DearImGui.TextWrapped("Join the original GameServer. The first client initializes the world.");
+        if (lobby)
+        {
+            if (DearImGui.Button("Back"))
+                panel.Visible = false;
+        }
+        else
+            DearImGui.TextWrapped("Join the original GameServer. The first client initializes the world.");
         ImGuiGameServerDiscoveryPanel.Draw(panel);
         DearImGui.BeginDisabled(panel.Connected || panel.Joining);
         DearImGui.SetNextItemWidth(-1);
@@ -62,13 +80,14 @@ internal static class ImGuiGameServerPanel
         if (DearImGui.Button(panel.Joining ? "Cancel join" : "Disconnect")) panel.DisconnectRequested = true;
         DearImGui.EndDisabled();
         DearImGui.TextDisabled(panel.HeroStatus);
-        if (DearImGui.CollapsingHeader("Game files")) DearImGui.TextWrapped(panel.GameDirectory);
+        if (!lobby && DearImGui.CollapsingHeader("Game files")) DearImGui.TextWrapped(panel.GameDirectory);
 
         DearImGui.Separator();
         DearImGui.TextColored(panel.WorldReady ? new(0.4f, 1, 0.5f, 1) : new(1, 0.8f, 0.4f, 1),
             panel.WorldReady ? $"World ready - player slot {panel.PlayerSlot}" : panel.Connected ? "Connected - preparing world" : panel.Joining ? "Joining..." : "Disconnected");
         DearImGui.TextWrapped(panel.JoinStatus);
         if (!string.IsNullOrEmpty(panel.ActionStatus)) DearImGui.TextWrapped(panel.ActionStatus);
+        if (lobby) { DearImGui.End(); return; }
         DearImGui.TextWrapped(panel.WorldStatus);
         var world = panel.Replicas;
         if (world is not null)

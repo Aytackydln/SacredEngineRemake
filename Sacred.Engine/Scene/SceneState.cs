@@ -161,6 +161,7 @@ public sealed class MinimapOverlayState
 public sealed class SceneDebugState
 {
     public bool OverlaysVisible { get; set; } = true;
+    public bool SuppressDebugReadout { get; set; }
     public bool PanelVisible { get; set; }
     public bool StairsMapVisible { get; set; }
     public bool BlockedAreasVisible { get; set; }

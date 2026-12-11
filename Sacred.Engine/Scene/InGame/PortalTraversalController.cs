@@ -13,11 +13,13 @@ internal sealed class PortalTraversalController(WorldPortalScriptIndex portals)
     private SacredPortalTrigger? _crossed;
     private SacredPortalTrigger[] _arrivalCells = [];
     public bool UseNativeTileCenters { get; init; }
+    public string? LastTransitionName { get; private set; }
     public void Reset(Vector2 position)
     {
         _previousPosition = position;
         _crossed = null;
         _arrivalCells = [];
+        LastTransitionName = null;
     }
 
     public bool IsPortalAt(Vector2 position, byte level) => portals.Triggers.Any(t => t.Contains(position, level));
@@ -53,6 +55,7 @@ internal sealed class PortalTraversalController(WorldPortalScriptIndex portals)
         camera.StopMoving();
         camera.CenterOnTile(destination.X, destination.Y);
         _previousPosition = destination;
+        LastTransitionName = trigger.Name;
         EngineLog.WriteLine($"Script transition: {trigger.Name}; {current.X:0.##},{current.Y:0.##} level {level} -> {target.X},{target.Y} level {destinationLevel}.");
         return true;
     }

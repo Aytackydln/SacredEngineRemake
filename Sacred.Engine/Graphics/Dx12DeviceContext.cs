@@ -104,6 +104,7 @@ internal sealed partial class Dx12DeviceContext : IDisposable
     public double LastSlotWaitMilliseconds { get; private set; }
     public double LastFenceWaitMilliseconds { get; private set; }
     public double LastPresentMilliseconds { get; private set; }
+    internal long LastPresentTimestamp { get; private set; }
     public bool IsHdrEnabled => _swapChain is Dx12HdrSwapChain;
     // Both HDR formats preserve additive headroom. Packed RGB trades blend precision
     // for smaller targets; source alpha controls coverage without stored frame alpha.
@@ -241,9 +242,13 @@ internal sealed partial class Dx12DeviceContext : IDisposable
         _latency.Mark(LatencyMarker.PresentStart, frameId);
         var presentStart = Stopwatch.GetTimestamp();
         if (_window is null) _offscreenFrameIndex = (_offscreenFrameIndex + 1) % FrameCount;
-        else _swapChain.Present(verticalSyncEnabled, _allowTearing);
-        _latency.Mark(LatencyMarker.PresentEnd, frameId);
+        else
+        {
+            _swapChain.Present(verticalSyncEnabled, _allowTearing);
+            LastPresentTimestamp = presentStart;
+        }
         LastPresentMilliseconds = Stopwatch.GetElapsedTime(presentStart).TotalMilliseconds;
+        _latency.Mark(LatencyMarker.PresentEnd, frameId);
         FrameProfiler.AddMilliseconds(FrameStage.Present, LastPresentMilliseconds);
         // Present can enqueue work on the same queue. Include it in frame retirement.
         var fenceValue = ++_fenceValue;

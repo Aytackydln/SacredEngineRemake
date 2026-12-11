@@ -227,6 +227,31 @@ internal sealed class PlayerCharacterController : IDisposable
 
     internal Sacred.Core.Runtime.SacredResistanceBonus CurrentResistanceBonus => _loadout.Actor.ResistanceBonus;
 
+    internal uint[] CaptureLabEquipment() => _loadout.Actor.EquipmentSlots
+        .Where(slot => slot.Equipment is not null)
+        .Select(slot => slot.Equipment!.Value.IdemId)
+        .ToArray();
+
+    internal void EquipLabLoadout(IReadOnlyList<uint> modelIds)
+    {
+        var actor = _loadout.Actor;
+        foreach (var slot in actor.EquipmentSlots)
+            slot.Unequip();
+
+        foreach (var modelId in modelIds)
+        {
+            if (!_assets.Catalog.TryGetEquipmentDefinition(modelId, out var equipment) ||
+                !EquipmentSlotRules.CanEquip(actor.CharacterClass, equipment))
+                continue;
+            var slot = actor.EquipmentSlots.FirstOrDefault(candidate =>
+                candidate.Equipment is null && EquipmentSlotRules.AcceptsItem(candidate.Type, equipment));
+            if (slot is not null)
+                actor.Equip(actor.EquipmentSlots.IndexOf(slot), SacredItemInstance.FromDefinition(equipment));
+        }
+
+        RequestModel(_loadout);
+    }
+
     public bool EquipItemSet(int setIndex)
     {
         if (!_assets.Catalog.CanEquipItemSet(setIndex, _loadout.Actor.CharacterClass))

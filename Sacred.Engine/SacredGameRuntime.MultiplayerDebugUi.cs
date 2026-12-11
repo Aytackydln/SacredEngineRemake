@@ -56,6 +56,8 @@ internal sealed partial class SacredGameRuntime
             if (TrySetServerJoinOption("server-join", $"{panel.Endpoint.Trim()} {panel.Selection} {GoldConnectionModes.Argument(panel.ConnectionMode)}", out var message))
             {
                 panel.ActionStatus = ReferenceEquals(previousJoin, _serverJoin) ? message : string.Empty;
+                if (!ReferenceEquals(previousJoin, _serverJoin) && _scenes.ActiveSceneId == Sacred.Engine.Scene.GameSceneId.MainMenu)
+                    _debugUiControls.RequestedFreeRoam = true;
                 EngineLog.WriteLine($"Debug input: GameServer join: {message}");
             }
         }

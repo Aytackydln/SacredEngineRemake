@@ -18,9 +18,10 @@ internal static class ImGuiResolutionSettingsPanel
         {
             var minimum = controls.AutoRenderResolutionMinimumPercentage;
             var maximum = controls.AutoRenderResolutionMaximumPercentage;
-            DearImGui.SetNextItemWidth(260.0f);
+            const string minimumLabel = "Auto resolution minimum";
+            SetLabeledControlWidth(minimumLabel);
             if (DearImGui.SliderInt(
-                    "Auto resolution minimum",
+                    minimumLabel,
                     ref minimum,
                     TileResolutionScaling.MinimumPercentage,
                     maximum,
@@ -31,9 +32,10 @@ internal static class ImGuiResolutionSettingsPanel
             if (DearImGui.IsItemDeactivatedAfterEdit())
                 EngineLog.WriteLine($"Debug input: auto render resolution minimum set to {minimum}%");
 
-            DearImGui.SetNextItemWidth(260.0f);
+            const string maximumLabel = "Auto resolution maximum";
+            SetLabeledControlWidth(maximumLabel);
             if (DearImGui.SliderInt(
-                    "Auto resolution maximum",
+                    maximumLabel,
                     ref maximum,
                     minimum,
                     TileResolutionScaling.MaximumPercentage,
@@ -50,9 +52,10 @@ internal static class ImGuiResolutionSettingsPanel
             if (controls.AutoRenderResolutionStepSnapping)
             {
                 var stepPercentage = controls.AutoRenderResolutionStepPercentage;
-                DearImGui.SetNextItemWidth(260.0f);
+                const string stepLabel = "Auto resolution step";
+                SetLabeledControlWidth(stepLabel);
                 if (DearImGui.SliderInt(
-                        "Auto resolution step",
+                        stepLabel,
                         ref stepPercentage,
                         TileResolutionScaling.MinimumStepPercentage,
                         TileResolutionScaling.MaximumStepPercentage,
@@ -63,19 +66,23 @@ internal static class ImGuiResolutionSettingsPanel
                 if (DearImGui.IsItemDeactivatedAfterEdit())
                     EngineLog.WriteLine($"Debug input: auto render resolution step set to {stepPercentage}%");
 
+                DearImGui.PushTextWrapPos(0);
                 DearImGui.TextDisabled("Rounds automatic resolution to percentage multiples to stabilize terrain sampling.");
+                DearImGui.PopTextWrapPos();
             }
         }
         var resolution = controls.RenderResolutionPercentage;
+        const string resolutionLabel = "Render resolution";
+        SetLabeledControlWidth(resolutionLabel);
         if (controls.AutoRenderResolution)
         {
             DearImGui.BeginDisabled();
-            DearImGui.SliderInt("Render resolution", ref resolution, TileResolutionScaling.MinimumPercentage, TileResolutionScaling.MaximumPercentage, "%d%% (auto 1:1)");
+            DearImGui.SliderInt(resolutionLabel, ref resolution, TileResolutionScaling.MinimumPercentage, TileResolutionScaling.MaximumPercentage, "%d%% (auto 1:1)");
             DearImGui.EndDisabled();
         }
         else
         {
-            if (DearImGui.SliderInt("Render resolution", ref resolution, TileResolutionScaling.MinimumPercentage, TileResolutionScaling.MaximumPercentage, "%d%%"))
+            if (DearImGui.SliderInt(resolutionLabel, ref resolution, TileResolutionScaling.MinimumPercentage, TileResolutionScaling.MaximumPercentage, "%d%%"))
             {
                 controls.RequestedRenderResolutionPercentage = resolution;
                 EngineLog.WriteLine($"Debug input: render resolution set to {resolution}%");

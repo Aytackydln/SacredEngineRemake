@@ -256,7 +256,7 @@ internal sealed class Dx12WorldCommandRecorder
         _commandList.SetGraphicsRootDescriptorTable(
             WorldQuadShaderLayout.SurfaceLightMapRootParameter,
             _surfaceLights.ShaderResourceHandle);
-        if (scene.Debug.OverlaysVisible)
+        if (scene.Debug.OverlaysVisible && !scene.Debug.SuppressDebugReadout)
             _debugOverlay.RecordDebugOverlay(outputWidth, outputHeight, displayProfile.UiWhiteScale);
         if (scene.Minimap.IsVisible)
             _minimap.Record(

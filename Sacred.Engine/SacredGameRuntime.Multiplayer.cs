@@ -66,6 +66,11 @@ internal sealed partial class SacredGameRuntime
         }
         if (!option.Equals("server-join",StringComparison.OrdinalIgnoreCase)) return false;
         if (value.Equals("status",StringComparison.OrdinalIgnoreCase)) { message=_serverJoin?.Status ?? "no join requested"; return true; }
+        if (_debugUiControls.ActiveLabScene is not null)
+        {
+            message = "Exit the Tech Lab scene before joining GameServer.";
+            return true;
+        }
         var fields=value.Split(' ',StringSplitOptions.RemoveEmptyEntries);
         try
         {

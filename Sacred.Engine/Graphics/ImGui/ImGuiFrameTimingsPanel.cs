@@ -26,15 +26,13 @@ internal static class ImGuiFrameTimingsPanel
     private static readonly string[] SelfText = new string[StageCount];
     private static readonly string[] ShareText = new string[StageCount];
     private static readonly float[] Share = new float[StageCount];
-    private static string _intervalOverlay = string.Empty;
-    private static string _activeOverlay = string.Empty;
     private static long _lastRefresh;
     private static bool _hideIdle = true;
 
     public static void Draw()
     {
         var enabled = FrameProfiler.Enabled;
-        if (DearImGui.Checkbox("Collect frame timings", ref enabled))
+        if (DearImGui.Checkbox("Collect CPU stage timings", ref enabled))
         {
             FrameProfiler.Enabled = enabled;
             if (!enabled) FrameProfiler.Reset();
@@ -43,11 +41,17 @@ internal static class ImGuiFrameTimingsPanel
         if (DearImGui.Button("Reset history"))
         {
             FrameProfiler.Reset();
+            FrameProfiler.Cadence.ClearHistory();
             _lastRefresh = 0;
         }
+        ImGuiFrameTimeGraph.DrawRangeControl();
+        DearImGui.TextUnformatted("Frame time (Present to Present)");
+        ImGuiFrameTimeGraph.DrawLive("##frameInterval", 44);
+        DearImGui.TextUnformatted("Active frame (main thread elapsed)");
+        ImGuiFrameTimeGraph.DrawLive("##activeFrame", 44, active: true);
         if (!FrameProfiler.Enabled)
         {
-            DearImGui.TextDisabled("Frame timing collection is off.");
+            DearImGui.TextDisabled("CPU stage timing collection is off.");
             return;
         }
         if (FrameProfiler.FramesRecorded == 0)
@@ -57,16 +61,10 @@ internal static class ImGuiFrameTimingsPanel
         }
 
         Refresh();
-        DrawGraph("##frameInterval", FrameStage.FrameInterval, _intervalOverlay);
-        DrawGraph("##activeFrame", FrameStage.Active, _activeOverlay);
         DearImGui.TextDisabled($"Last {FrameProfiler.FramesRecorded} frames. CPU time per region on the main thread; GPU execution is not included.");
         DearImGui.Checkbox("Hide idle stages", ref _hideIdle);
         DrawTable();
     }
-
-    private static void DrawGraph(string id, FrameStage stage, string overlay) =>
-        DearImGui.PlotLines(id, ref FrameProfiler.HistoryRow(stage), FrameProfiler.HistoryLength,
-            FrameProfiler.HistoryOffset, overlay, 0.0f, float.MaxValue, new Vector2(0.0f, 44.0f));
 
     private static void DrawTable()
     {
@@ -144,10 +142,5 @@ internal static class ImGuiFrameTimingsPanel
             SelfText[stage] = $"{Math.Max(0.0f, Self[stage]):0.00}";
             ShareText[stage] = $"{Share[stage] * 100.0f:0}%";
         }
-        _intervalOverlay = Overlay("Frame interval", Stats[(int)FrameStage.FrameInterval]);
-        _activeOverlay = Overlay("Active (CPU, incl. present)", Stats[(int)FrameStage.Active]);
     }
-
-    private static string Overlay(string name, StageStatistics stats) =>
-        $"{name}: avg {stats.AverageMilliseconds:0.00} ms ({(stats.AverageMilliseconds > 0 ? 1000.0f / stats.AverageMilliseconds : 0):0} FPS), max {stats.MaximumMilliseconds:0.00} ms";
 }

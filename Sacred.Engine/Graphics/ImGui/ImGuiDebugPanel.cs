@@ -5,6 +5,7 @@ using ImGuiNET;
 using Sacred.Core.Pak.Items;
 using Sacred.Core.World.Sector;
 using Sacred.Engine.Assets;
+using Sacred.Engine.Diagnostics;
 using Sacred.Engine.Rendering;
 using Sacred.Engine.Scene;
 using Sacred.Engine.Scene.InGame;
@@ -23,6 +24,7 @@ internal sealed class ImGuiDebugPanel(
     private static readonly Vector4 PropertyColour = new(0.94f, 0.55f, 0.20f, 0.95f);
     private static readonly Vector4 EntranceColour = new(1.00f, 1.00f, 1.00f, 0.95f);
     private readonly ImGuiPlayerPanel _playerPanel = new();
+    private readonly SceneDebugState _labSectorBounds = new() { SectorBoundsVisible = true };
 
     public void Build(
         SacredCamera camera,
@@ -36,6 +38,14 @@ internal sealed class ImGuiDebugPanel(
         int outputHeight)
     {
         scene.Debug.HoveredStaticObjectId = null;
+        if (controls.ActiveLabScene is not null)
+        {
+            if (scene.Debug.SectorBoundsVisible)
+                ImGuiWorldDebugRenderer.Draw(camera, world, _labSectorBounds,
+                    assets, staticSprites, worldLights, outputWidth, outputHeight);
+            controls.LabControlsVisible = controls.LabPanel.Draw(framesPerSecond, rendererStats, controls, graphics);
+            return;
+        }
         if (!scene.Debug.OverlaysVisible)
             return;
 
@@ -98,6 +108,11 @@ internal sealed class ImGuiDebugPanel(
             controls.GameServer.Visible = !controls.GameServer.Visible;
             EngineLog.WriteLine($"Debug input: GameServer panel {(controls.GameServer.Visible ? "opened" : "closed")}");
         }
+        DearImGui.SameLine();
+        DearImGui.BeginDisabled(!controls.CanLaunchLabScene);
+        if (DearImGui.Button("Main menu"))
+            controls.RequestedMainMenu = true;
+        DearImGui.EndDisabled();
         DearImGui.End();
     }
 
@@ -182,8 +197,9 @@ internal sealed class ImGuiDebugPanel(
 
     private static void DrawPerformance(Dx12DebugOverlayStats stats, double fps)
     {
-        DearImGui.Text($"Frame rate      {fps:0.0} FPS");
-        DearImGui.Text($"Frame time      {stats.FrameTimeMilliseconds:0.00} ms");
+        DearImGui.Text($"App frame rate  {fps:0.0} FPS");
+        DearImGui.Text($"Frame time      {FrameProfiler.Cadence.AverageMilliseconds:0.00} ms avg");
+        DearImGui.Text($"Active frame    {stats.FrameTimeMilliseconds:0.00} ms");
         DearImGui.Text($"Pacing          {stats.FramePacingStatus}");
         if (DearImGui.TreeNodeEx("Frame timings", ImGuiTreeNodeFlags.DefaultOpen))
         {

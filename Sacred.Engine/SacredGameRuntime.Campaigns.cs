@@ -60,6 +60,7 @@ internal sealed partial class SacredGameRuntime
         _debugUiControls.CampaignDirectoryPath = files?.DirectoryPath;
         _debugUiControls.CampaignDisplayName = files?.Name ?? _campaignSelection;
         _debugUiControls.CampaignChangeAvailable = _inGameScene is not null && !_campaignReloadPending &&
+            _debugUiControls.ActiveLabScene is null &&
             !_gameServer.IsConnected && _serverJoin is not { IsFinished: false } &&
             _scenes.ActiveSceneId != GameSceneId.GameLoading;
     }
@@ -95,6 +96,11 @@ internal sealed partial class SacredGameRuntime
         if (_gameServer.IsConnected || _serverJoin is { IsFinished: false })
         {
             message = "Disconnect from GameServer before changing campaign.";
+            return false;
+        }
+        if (_debugUiControls.ActiveLabScene is not null)
+        {
+            message = "The Tech Lab scene owns the current local world.";
             return false;
         }
         if (_inGameScene is null || _campaignReloadPending || _scenes.ActiveSceneId == GameSceneId.GameLoading)

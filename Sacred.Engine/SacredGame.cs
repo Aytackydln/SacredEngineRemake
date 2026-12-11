@@ -102,10 +102,12 @@ public sealed class SacredGame : IDisposable
     private async Task RunCoreAsync(CancellationToken cancellationToken)
     {
         var frameId = 0UL;
+        var cadence = FrameProfiler.Cadence;
+        cadence.Reset();
+        FrameProfiler.Reset();
         while (!cancellationToken.IsCancellationRequested)
         {
             var waitStart = _renderer.FrameTiming.Enabled ? Stopwatch.GetTimestamp() : 0;
-            var intervalStart = FrameProfiler.Begin();
             WaitForFrameStart(frameId, cancellationToken);
             var frameStartTimestamp = Stopwatch.GetTimestamp();
             var messagesStart = FrameProfiler.Begin();
@@ -118,8 +120,9 @@ public sealed class SacredGame : IDisposable
             _lastCompletedFrameTimeMilliseconds =
                 Stopwatch.GetElapsedTime(frameStartTimestamp).TotalMilliseconds;
             FrameProfiler.AddMilliseconds(FrameStage.Active, _lastCompletedFrameTimeMilliseconds);
-            FrameProfiler.EndFrame(intervalStart == 0 ? 0 : Stopwatch.GetElapsedTime(intervalStart).TotalMilliseconds);
-            if (waitStart != 0 && _renderer.FrameTiming.Enabled)
+            var hasInterval = cadence.Record(_renderer.LastPresentTimestamp, _lastCompletedFrameTimeMilliseconds);
+            FrameProfiler.EndFrame(hasInterval ? cadence.Latest.Milliseconds : 0);
+            if (hasInterval && waitStart != 0 && _renderer.FrameTiming.Enabled)
                 _renderer.FrameTiming.Record(
                     (frameStartTimestamp - waitStart) * 1000.0 / Stopwatch.Frequency,
                     Math.Max(0, _lastCompletedFrameTimeMilliseconds - _renderer.LastPresentMilliseconds),

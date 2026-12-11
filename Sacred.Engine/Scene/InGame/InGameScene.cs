@@ -477,7 +477,7 @@ internal sealed partial class InGameScene : IGameScene
     public void OnActivated()
     {
         _window.Input.ClearTransientEvents();
-        _scene.Hud!.Visible = _scene.EquipmentUi.Actor is not null;
+        _scene.Hud!.Visible = !_scene.Debug.SuppressDebugReadout && _scene.EquipmentUi.Actor is not null;
         _inputController.OnActivated();
         _window.RequestFocus();
     }
@@ -520,6 +520,7 @@ internal sealed partial class InGameScene : IGameScene
         {
             stageStart = FrameProfiler.Begin();
             _player.CombatReady = _combatActions.InFightMode;
+            UpdateLabResolutionTour(deltaSeconds);
             _inputController.Update(deltaSeconds);
             FrameProfiler.End(FrameStage.PlayerInput, stageStart);
             stageStart = FrameProfiler.Begin();

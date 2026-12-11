@@ -14,6 +14,7 @@ internal sealed class AnimatedModelDebugCrowd
     private float _time;
     private float _poseElapsed;
     public int Count { get; set; }
+    public bool IsReady => _models.Count == Count;
 
     public void Update(SceneState scene, float deltaSeconds)
     {

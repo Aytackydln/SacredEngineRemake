@@ -9,6 +9,46 @@ internal sealed partial class InGameScene
 {
     private readonly PlayerCombatActions _combatActions;
 
+    internal void SwitchLabDemo(LabScene scene, SacredGameSaveState state)
+    {
+        _scene.EscapeMenu?.Close();
+        _scene.EquipmentUi.SetOpen(false);
+        _combatActions.Reset();
+        _inputController.SuspendGameplayInput();
+        SetWorldLightingMode(state.WorldLightingMode);
+        SetParticleQuality(state.ParticleQuality);
+        _player.SelectModel(Assets.TestCharacters.ResolveEntryId(state.CharacterName));
+        ResetLocalPosition(scene.StartPosition);
+        _camera.CenterOnTile(scene.StartPosition.X, scene.StartPosition.Y, 0.75f);
+        PrepareLabScene(scene);
+    }
+
+    internal void PrepareLabScene(LabScene scene)
+    {
+        _scene.Debug.SuppressDebugReadout = true;
+        PrepareLabResolutionTour(scene);
+        if (scene.ResistanceMask != 0)
+            _camera.CenterOnTile(scene.StartPosition.X, scene.StartPosition.Y, 1.5f);
+        if (scene.CombatArt is not null)
+            SetAllCombatArtsLevelOne();
+        if (scene.Benchmark is { } benchmark)
+            PrepareBenchmark(benchmark);
+        if (scene.Equipment is not { } equipment)
+            return;
+
+        _player.EquipLabLoadout(equipment);
+        var mask = _player.CurrentResistanceBonus.ActiveMask;
+        EngineLog.WriteLine($"Tech Lab {scene.Name}: resistance mask {mask}, expected {scene.ResistanceMask}, " +
+            $"{_player.CaptureLabEquipment().Length} items equipped.");
+    }
+
+    internal void CastLabCombatArt(ushort code)
+    {
+        var target = _camera.WorldCenter;
+        var accepted = RequestPlayerCombat(new(true, target, true), code);
+        EngineLog.WriteLine($"Tech Lab combat art {code}: {(accepted ? "started" : _combatActions.Status)}");
+    }
+
     internal bool SetPlayerLevel(int level)
     {
         if (_networkPresentation is not null || _scene.EquipmentUi.Actor is not { } actor || level is < 1 or > ushort.MaxValue) return false;

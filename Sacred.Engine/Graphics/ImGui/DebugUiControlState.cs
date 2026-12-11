@@ -3,6 +3,7 @@ using Sacred.Core.GameBin.Scripts;
 using Sacred.Engine.Cheats;
 using Sacred.Engine.Graphics.Skinning;
 using Sacred.Engine.Latency;
+using Sacred.Engine.Scene;
 using Sacred.Engine.Scene.InGame;
 using Sacred.Particles;
 using Sacred.World;
@@ -51,6 +52,27 @@ internal sealed class DebugUiControlState
     public RenderScalingMode RenderScalingMode { get; set; } = RenderScalingMode.Bilinear;
     public PlayerDebugPanelState? Player { get; set; }
     public bool GraphicsPanelVisible { get; set; }
+    public bool LabControlsVisible { get; set; } = true;
+    public ImGuiLabPanel LabPanel { get; } = new("Lab", [.. LabFeature.TechLab, .. LabFeature.Benchmarks]);
+    public bool RequestedFreeRoam { get; set; }
+    public bool RequestedMainMenu { get; set; }
+    public MainMenuPage MenuPage { get; set; }
+    public bool CanLaunchLabScene { get; set; }
+    public LabScene? RequestedLabScene { get; set; }
+    public LabScene? ActiveLabScene { get; set; }
+    public bool RequestedLabExit { get; set; }
+    public bool RequestedLabAction { get; set; }
+    public bool? RequestedLabResolutionTourPlaying { get; set; }
+    public bool LabResolutionTourPlaying { get; set; }
+    public float? RequestedLabResolutionTourSpeed { get; set; }
+    public float LabResolutionTourSpeed { get; set; }
+    public float LabResolutionZoom { get; set; }
+    public bool RequestedLabCacheClear { get; set; }
+    public string? LabBackgroundLoad { get; set; }
+    public string? LabLoadError { get; set; }
+    public bool RequestedBenchmarkStop { get; set; }
+    public LabBenchmarkRun? BenchmarkRun { get; set; }
+    public SacredParticleQuality BenchmarkParticleQuality { get; set; } = SacredParticleQuality.High;
     public bool PlayerPanelVisible { get; set; }
     public PlayerParticlePanelState? PlayerParticles { get; set; }
     public bool? RequestedParticlePanelOpen { get; set; }

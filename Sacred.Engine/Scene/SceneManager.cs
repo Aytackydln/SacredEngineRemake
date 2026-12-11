@@ -70,6 +70,29 @@ internal sealed class SceneManager : IDisposable
             Activate(requested);
     }
 
+    public void RemoveInactiveInstance(GameSceneId id)
+    {
+        if (_activeScene?.Id == id)
+            throw new InvalidOperationException("Switch away from the scene before removing it.");
+        if (_registrations.Remove(id, out var registration))
+            registration.Instance?.Dispose();
+    }
+
+    public void ReplaceActiveInstance(IGameScene replacement)
+    {
+        var previous = ActiveScene;
+        if (previous.Id != replacement.Id)
+            throw new InvalidOperationException("The replacement must have the active scene's ID.");
+
+        previous.OnDeactivated();
+        _registrations[replacement.Id] = new SceneRegistration(() => replacement, true) { Instance = replacement };
+        _activeScene = replacement;
+        _requestedScene = null;
+        replacement.OnActivated();
+        previous.Dispose();
+        SceneChanged?.Invoke();
+    }
+
     private void Activate(GameSceneId id)
     {
         if (!_registrations.TryGetValue(id, out var registration))

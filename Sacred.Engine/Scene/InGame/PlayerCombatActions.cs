@@ -43,6 +43,7 @@ internal sealed class PlayerCombatActions(AssetManager assets, WorldParticleSyst
     public string Status { get; private set; } = "Ready: right-click casts; Ctrl+left-click attacks.";
     public bool Active => _pending is not null || _playing is not null || _attack?.CurrentState == CharacterAnimationStateId.Attack;
     public bool InFightMode => Active || _fightRemaining > 0;
+    internal uint EffectReleaseCount { get; private set; }
     public uint RingAlpha => SacredCreatureHealthDisplay.Alpha(_fightRemaining);
     public string Diagnostics => $"{Status}; active {Active}; combat ready {InFightMode}; ring alpha {RingAlpha}; local FX {_effects.Count}; rendered attachments {particles.ActorEffects.ActiveCount}; " +
         $"form time {_vampireRemaining:0.##}; bloodlust {_context?.Model.Bloodlust:P0}; " +
@@ -110,6 +111,7 @@ internal sealed class PlayerCombatActions(AssetManager assets, WorldParticleSyst
                 (particles.Catalogue.Projection.HeightFactor * particles.Catalogue.Projection.VerticalScale);
             _effects.Release(release.Code, release.Kind, release.Target, height,
                 assets.Catalog.GetItem(current.Asset.ItemId)?.ModelDesc.BlockRadius, -_releaseIn - MathF.Max(0, seconds));
+            EffectReleaseCount++;
             Status = $"CA {release.Code}: released level-1 visual effects.";
             _release = null;
         }

@@ -19,7 +19,9 @@ internal static class FrameProfiler
     private static int _framesRecorded;
 
     public static bool Enabled { get; set; } = true;
+    public static FrameCadence Cadence { get; } = new();
     public static int FramesRecorded => _framesRecorded;
+    public static long CompletedSamples { get; private set; }
     /// <summary>Index the next sample will be written to; pass as the plot offset so the oldest sample is first.</summary>
     public static int HistoryOffset => _writeIndex;
 
@@ -44,7 +46,7 @@ internal static class FrameProfiler
     /// <summary>Closes the frame: publishes this frame's totals into the history and clears the accumulators.</summary>
     public static void EndFrame(double frameIntervalMilliseconds)
     {
-        if (!Enabled)
+        if (!Enabled || frameIntervalMilliseconds <= 0)
         {
             Array.Clear(Current);
             return;
@@ -57,6 +59,7 @@ internal static class FrameProfiler
         }
         _writeIndex = (_writeIndex + 1) % HistoryLength;
         _framesRecorded = Math.Min(_framesRecorded + 1, HistoryLength);
+        CompletedSamples++;
     }
 
     public static void Reset()
@@ -95,7 +98,7 @@ internal static class FrameProfiler
             if (value > max) max = value;
         }
         samples.Sort();
-        return new StageStatistics((float)(sum / count), max, samples[Math.Min(count - 1, (int)(count * 0.95))]);
+        return new StageStatistics((float)(sum / count), max, samples[(95 * count - 1) / 100]);
     }
 
     public readonly struct Scope(FrameStage stage, long start) : IDisposable
