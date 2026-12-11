@@ -19,6 +19,7 @@ internal sealed class NetworkActorModels(SacredNetworkWorldBinding world, AssetM
 
     private readonly Dictionary<uint, PendingModel> _pending = [];
     private readonly Dictionary<uint, NetworkActorModelEntry> _actors = [];
+    private readonly Dictionary<uint, (long Instance, uint ItemType)> _vampiressForms = [];
     private readonly Dictionary<uint, NetworkActorModelKey> _failed = [];
     private readonly List<KeyValuePair<uint, PendingModel>> _completedPending = [];
     private readonly HashSet<uint> _visible = [];
@@ -42,6 +43,8 @@ internal sealed class NetworkActorModels(SacredNetworkWorldBinding world, AssetM
             if (!_visible.Contains(reference) || !IsCurrentInstance(reference, entry.Key.InstanceVersion)) _stale.Add(reference);
         foreach (var reference in _stale) _actors.Remove(reference);
         _appearance.Prune(_visible);
+        foreach (var reference in _vampiressForms.Keys.ToArray())
+            if (!IsCurrentInstance(reference, _vampiressForms[reference].Instance)) _vampiressForms.Remove(reference);
         CompleteActorLoads();
     }
 
@@ -52,7 +55,7 @@ internal sealed class NetworkActorModels(SacredNetworkWorldBinding world, AssetM
         var hasModel = _actors.TryGetValue(reference, out var entry);
         if ((!hasModel || entry.Key != key) && _pending.Count < MaximumPendingLoads &&
             !_pending.ContainsKey(reference) && _failed.GetValueOrDefault(reference) != key &&
-            assets.Catalog.GetItem(creature.BaseState.ObjectType) is { } item)
+            assets.Catalog.GetItem(key.ItemType) is { } item)
         {
             _pending[reference] = new(key, loader.LoadAsync(creature, item, _stop.Token));
         }
@@ -61,8 +64,20 @@ internal sealed class NetworkActorModels(SacredNetworkWorldBinding world, AssetM
         return hasModel && entry.Key.InstanceVersion == key.InstanceVersion ? entry.Actor : null;
     }
 
-    private NetworkActorModelKey ReadModelKey(GoldReplicatedObject creature) =>
-        new(creature.InstanceVersion, _appearance.GetKey(creature, world.Replicas));
+    public void ObserveVampiressForm(GoldReplicatedObject creature, NetworkActorPresentation presentation)
+    {
+        if (creature.IsDead || presentation.VampiressFormChange is not { } itemType) return;
+        var reference = creature.BaseState.ObjectReference;
+        _vampiressForms[reference] = (creature.InstanceVersion, itemType);
+        EngineLog.WriteLine($"Network Vampiress form: ref {reference}; model type {itemType}.");
+    }
+
+    private NetworkActorModelKey ReadModelKey(GoldReplicatedObject creature)
+    {
+        var itemType = _vampiressForms.TryGetValue(creature.BaseState.ObjectReference, out var form) &&
+            form.Instance == creature.InstanceVersion ? form.ItemType : creature.BaseState.ObjectType;
+        return new(creature.InstanceVersion, _appearance.GetKey(creature, world.Replicas), itemType);
+    }
 
     private bool IsCurrentInstance(uint reference, long instanceVersion) =>
         world.Replicas.Objects.TryGetValue(reference, out var current) && current.Creature is not null &&
@@ -117,5 +132,5 @@ internal sealed class NetworkActorModels(SacredNetworkWorldBinding world, AssetM
     }
 }
 
-internal readonly record struct NetworkActorModelKey(long InstanceVersion, string Appearance);
+internal readonly record struct NetworkActorModelKey(long InstanceVersion, string Appearance, uint ItemType);
 internal readonly record struct NetworkActorModelEntry(NetworkActorModelKey Key, NetworkActorPresentation Actor);

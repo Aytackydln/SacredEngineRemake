@@ -856,6 +856,15 @@ internal static class PacketCatalog
                 () => VampireVisualPackets.SpecialPayload(code), PayloadRule.RetainedSuffix,
                 e => Assert.AreEqual(code, ((GoldCreatureSpecialMoveEvent)e).Code), owns: true,
                 shorter: Enumerable.Range(8, 84).ToArray());
+        foreach (var code in new ushort[] { 1022, 1023 })
+            Add<GoldCreatureSpecialMoveEvent>("native peer vampire form action " + code, 0x12D,
+                () => VampireVisualPackets.PeerPayload(code), PayloadRule.RetainedSuffix,
+                verify: e =>
+                {
+                    var action = (GoldCreatureSpecialMoveEvent)e;
+                    Assert.AreEqual(1u, action.ObjectReference);
+                    Assert.AreEqual(code, action.Code);
+                }, owns: true);
         Add<GoldObjectEvent>("native startup Horse equipment before rejected installation", 0x16E, () => StartupHorseChecks.EquipmentWireExample(RepositoryFiles.Root), PayloadRule.Structured,
             verify: e => { var value = (GoldObjectEvent)e; Assert.AreEqual(66u, value.BaseState.ObjectReference);
                 Assert.AreEqual(3201u, value.BaseState.ObjectType); Assert.IsTrue((value.BaseState.Flags & 2) != 0); },

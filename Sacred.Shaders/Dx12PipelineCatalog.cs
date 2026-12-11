@@ -358,6 +358,8 @@ public static class Dx12PipelineCatalog
                 Dx12BlendStates.Opaque, RasterizerDescription.CullClockwise, depth),
             ModelPipeline(Dx12PipelineKind.TransparentModel, shaders.ModelVertexShader, shaders.ModelPixelShader,
                 Dx12BlendStates.StraightAlpha, RasterizerDescription.CullClockwise, depth),
+            ModelPipeline(Dx12PipelineKind.VampireArmor, shaders.ModelVertexShader, shaders.ModelPixelShader,
+                CreateAdditiveModelBlend(), RasterizerDescription.CullClockwise, depth),
             ModelPipeline(Dx12PipelineKind.AnimatedModel, shaders.AnimatedModelVertexShader, shaders.AnimatedModelPixelShader,
                 Dx12BlendStates.StraightAlpha, RasterizerDescription.CullClockwise, depth),
             ModelPipeline(Dx12PipelineKind.EffectModel, shaders.EffectModelVertexShader, shaders.EffectModelPixelShader,
@@ -507,6 +509,16 @@ public static class Dx12PipelineCatalog
         blend.RenderTarget[0].DestinationBlend = Blend.InverseSourceAlpha;
         blend.RenderTarget[0].SourceBlendAlpha = Blend.One;
         blend.RenderTarget[0].DestinationBlendAlpha = Blend.InverseSourceAlpha;
+        return blend;
+    }
+
+    private static BlendDescription CreateAdditiveModelBlend()
+    {
+        var blend = BlendDescription.AlphaBlend;
+        blend.RenderTarget[0].SourceBlend = Blend.One;
+        blend.RenderTarget[0].DestinationBlend = Blend.One;
+        blend.RenderTarget[0].SourceBlendAlpha = Blend.Zero;
+        blend.RenderTarget[0].DestinationBlendAlpha = Blend.One;
         return blend;
     }
 

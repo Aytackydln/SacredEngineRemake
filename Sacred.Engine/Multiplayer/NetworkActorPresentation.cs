@@ -40,6 +40,7 @@ internal sealed class NetworkActorPresentation
     private NetworkHitReaction? _hitReaction;
     private NetworkDeathAnimation? _death;
     public bool DeathPoseReady => _death?.PoseReady == true;
+    public uint? VampiressFormChange => _combat?.VampiressFormChange;
     public void ReceiveDeath(GoldReplicatedObject actor, float age, bool corpse)
     {
         if (_animation is null || CombatMotionLoader is null) return;
@@ -71,6 +72,7 @@ internal sealed class NetworkActorPresentation
     public void ContinueCombatFrom(NetworkActorPresentation previous)
     {
         _fightRemaining = previous._fightRemaining;
+        Model.ContinueVampirePresentation(previous.Model);
         if (previous._combat is null || _animation is null || CombatMotionLoader is null) return;
         _combat = new(_animation, CombatMotionLoader) { MotionSource = _motionSource };
         _combat.ContinueFrom(previous._combat);
@@ -192,7 +194,10 @@ internal sealed class NetworkActorPresentation
         Model = new($"Network ref {reference}, resource {item.ItemIndex}", mesh, new(position, 0),
             new(0, 0, _rotation), WorldModelPose.Scale, asset.TextureAliases, asset.EquipmentEffects,
             sourceOriginOffset: asset.Model.Diagnostics?.SourceOriginOffset ?? Vector3.Zero,
-            blockRadius: item.ModelDesc.BlockRadius);
+            blockRadius: item.ModelDesc.BlockRadius)
+        {
+            VampireArmor = item.ItemIndex == VampiressForm.Vampire
+        };
         CreatureModelPlacement.Apply(Model, asset.Model);
         if (animations is not null)
         {
@@ -210,6 +215,7 @@ internal sealed class NetworkActorPresentation
     {
         if (actor.IsDead)
         {
+            Model.ClearBloodlust();
             CombatReady = false;
             _fightRemaining = 0;
             if (_lastInstanceVersion != actor.InstanceVersion)

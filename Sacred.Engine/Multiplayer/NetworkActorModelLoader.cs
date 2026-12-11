@@ -5,6 +5,7 @@ using Sacred.Core.Pak.Items;
 using Sacred.Core.Pak.Creature;
 using Sacred.Engine.Assets;
 using Sacred.Engine.Scene;
+using Sacred.Engine.Scene.InGame;
 using Sacred.Network.Gameplay;
 using Sacred.World.Networking;
 
@@ -34,7 +35,16 @@ internal sealed class NetworkActorModelLoader(SacredNetworkWorldBinding world, A
                     : NetworkLocomotionSpeed.Resolve(assets.MovementCalculator, current.Values?.MovementSpeedPercent,
                         current.Creature!.AnimationSpeedMultiplier, template, current.Creature.BehaviorFlags, action, pathSpeed),
                 GlobalAnimationScale = assets.MovementCalculator?.GlobalAnimationScale ?? 1,
-                CombatArtSelector = current => NetworkCombatArtSelection.Resolve(assets, world.Replicas, current),
+                CombatArtSelector = current => NetworkCombatArtSelection.Resolve(assets, world.Replicas,
+                    item.ItemIndex is VampiressForm.Knight or VampiressForm.Vampire
+                        ? current with { BaseState = current.BaseState with
+                        {
+                            ObjectType = item.ItemIndex,
+                            Flags = item.ItemIndex == VampiressForm.Vampire
+                                ? current.BaseState.Flags | VampiressForm.ActiveFlag
+                                : current.BaseState.Flags & ~VampiressForm.ActiveFlag
+                        } }
+                        : current),
                 CombatArtTiming = combatArtTiming,
                 CombatTargetPosition = target => world.Replicas.Objects.TryGetValue(target, out var found) &&
                     (found.BaseState.Flags & GoldObjectLifecycleLayout.InactiveFlag) == 0

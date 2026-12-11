@@ -286,7 +286,8 @@ public sealed class ModelsPakArchive : IDisposable
                 attachment.SourceAttachBoneName,
                 ReadModelPayloadMetadata(attachmentPayload).Scale)
             {
-                IsEquippedItem = attachment.IsEquippedItem
+                IsEquippedItem = attachment.IsEquippedItem,
+                IsArmor = attachment.IsArmor
             };
         }
 
@@ -432,6 +433,7 @@ public readonly record struct ModelAttachmentReference(
     string? SourceAttachBoneName = null)
 {
     public bool IsEquippedItem { get; init; }
+    public bool IsArmor { get; init; }
 }
 
 internal readonly record struct ModelPayloadMetadata(Vector3 Scale, uint? DefaultMotionIndex);

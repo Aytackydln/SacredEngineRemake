@@ -196,7 +196,7 @@ internal sealed partial class OfflineCreatureCombat(AssetManager assets, DoorSce
 
     public bool RequestGroundAttack(PlayerCombatContext hero, Vector2 target, Func<PlayerCombatRequest, bool>? play)
     {
-        if (Projectiles is not { } projectiles || !hero.Actor.EquipmentSlots.Any(slot =>
+        if (hero.IsVampire || Projectiles is not { } projectiles || !hero.Actor.EquipmentSlots.Any(slot =>
                 slot.Type is EquipmentSlotType.LeftHand or EquipmentSlotType.RightHand && slot.Equipment?.IsRangedAttackWeapon == true))
             return false;
         var floor = surface();
@@ -218,8 +218,8 @@ internal sealed partial class OfflineCreatureCombat(AssetManager assets, DoorSce
     {
         var left = hero.Actor.EquipmentSlots.FirstOrDefault(slot => slot.Type == EquipmentSlotType.LeftHand)?.Equipment;
         var right = hero.Actor.EquipmentSlots.FirstOrDefault(slot => slot.Type == EquipmentSlotType.RightHand)?.Equipment;
-        var ranged = left?.IsRangedAttackWeapon == true || right?.IsRangedAttackWeapon == true;
-        var stance = SacredAttackSpeedCalculator.WeaponStance(left, right);
+        var ranged = !hero.IsVampire && (left?.IsRangedAttackWeapon == true || right?.IsRangedAttackWeapon == true);
+        var stance = hero.IsVampire ? (ushort)0 : SacredAttackSpeedCalculator.WeaponStance(left, right);
         var targetArmed = creature.Placement.ScriptEquipmentTypes?.Any(type =>
             assets.Catalog.TryGetEquipmentDefinition(type, out var item) && item.UsageIdentifier != 0) == true;
         var reach = ranged ? 800 : (assets.MeleeReach?.Pair(PlayerCombatArtRules.CreatureType(assets, hero),
@@ -306,7 +306,7 @@ internal sealed partial class OfflineCreatureCombat(AssetManager assets, DoorSce
 
     private void Resolve(Attack attack)
     {
-        if (assets.OrdinaryAttackBalance is not { } balance || _stats.Hero(attack.Hero.Actor) is not { } hero)
+        if (assets.OrdinaryAttackBalance is not { } balance || _stats.Hero(attack.Hero) is not { } hero)
         { Report($"Offline attack {attack.Reference}: original fighting stats unavailable."); return; }
         if (FindVitals(attack.Creature, attack.Hero.Actor.Progression.Level) is not { } target)
         { Report($"Offline attack {attack.Reference}: original creature values unavailable."); return; }
@@ -316,6 +316,7 @@ internal sealed partial class OfflineCreatureCombat(AssetManager assets, DoorSce
             target.Resistance, _random);
         if (result.Hit)
         {
+            attack.Hero.Model.RecordVampireHit();
             target.Current = Math.Max(0, target.Current - result.Damage);
             _damage.Add(new(attack.Model, (ushort)Math.Min(result.Damage, ushort.MaxValue), 0));
             if (target.Current == 0)

@@ -3,6 +3,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Sacred.Core.Pak.Weapon;
 using Sacred.Engine.Assets;
+using Sacred.Engine.Scene.InGame;
 using Sacred.Granny.Animation;
 using Sacred.Inventory.Stats;
 using Sacred.Network.Gameplay;
@@ -23,13 +24,14 @@ internal sealed record NetworkMeleeProfile(int Reach, uint Motion, float Rate, f
 
         var leftRef = creature.EquipmentReferences[GoldCreatureStateLayout.LeftHandEquipmentIndex];
         var rightRef = creature.EquipmentReferences[GoldCreatureStateLayout.RightHandEquipmentIndex];
-        var left = Equipment(leftRef);
-        var right = Equipment(rightRef);
-        if ((leftRef != 0 && left is null) || (rightRef != 0 && right is null) ||
-            left?.IsRangedAttackWeapon == true || right?.IsRangedAttackWeapon == true)
+        var vampire = hero.BaseState.ObjectType == VampiressForm.Vampire;
+        var left = vampire ? null : Equipment(leftRef);
+        var right = vampire ? null : Equipment(rightRef);
+        if (!vampire && ((leftRef != 0 && left is null) || (rightRef != 0 && right is null) ||
+            left?.IsRangedAttackWeapon == true || right?.IsRangedAttackWeapon == true))
             return null;
         if (leftRef == rightRef) left = null;
-        var stance = (hero.BaseState.Flags & 0x2000) != 0 ? (ushort)0 : SacredAttackSpeedCalculator.WeaponStance(left, right);
+        var stance = SacredAttackSpeedCalculator.WeaponStance(left, right);
         // Gold 0x546BC4 selects the first authored swing in the stance table at 0x956F80.
         if (stance > 12) return null;
         var motion = 79u + stance * 5u;
@@ -39,7 +41,7 @@ internal sealed record NetworkMeleeProfile(int Reach, uint Motion, float Rate, f
             !assets.HasNetworkCombatMotion(item.ModelName, motion)) return null;
 
         var defender = target.Creature!;
-        var defenderArmed = SacredAttackSpeedCalculator.WeaponStance(
+        var defenderArmed = target.BaseState.ObjectType != VampiressForm.Vampire && SacredAttackSpeedCalculator.WeaponStance(
             Equipment(defender.EquipmentReferences[GoldCreatureStateLayout.LeftHandEquipmentIndex]),
             Equipment(defender.EquipmentReferences[GoldCreatureStateLayout.RightHandEquipmentIndex])) != 0;
         var reach = (assets.MeleeReach?.Pair(hero.BaseState.ObjectType, stance != 0,

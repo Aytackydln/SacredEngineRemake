@@ -49,6 +49,7 @@ struct vs_output
     float2 tex_coord : TEXCOORD0;
     float3 world_position : TEXCOORD1;
     float3 normal : TEXCOORD2;
+    float2 vampire_shade_coord : TEXCOORD3;
 };
 
 float3 safe_normalize(float3 value, float3 fallback)
@@ -157,11 +158,28 @@ vs_output vs_main(vs_input input
     output.tex_coord = input.tex_coord;
     output.world_position = world_position.xyz;
     output.normal = safe_normalize(mul(float4(input.normal, 0.0f), world).xyz, float3(0.0f, 0.0f, 1.0f));
+    output.vampire_shade_coord = input.normal.xy;
     return output;
+}
+
+// Gold 0x40C320, selector 0. Stage 1 uses the deformed normal stream as UVs.
+// The framebuffer uses ONE/ONE. Texture alpha only gates covered fragments.
+float4 vampire_armor(float2 uv, float2 shade_uv)
+{
+    float4 armor = model_texture.Sample(model_sampler, uv);
+    float4 shade = model_overlay_texture.Sample(model_sampler, shade_uv);
+    float coverage = armor.a * shade.a;
+    if (coverage <= 64.0f / 255.0f) discard;
+    float milliseconds = floor(scene_elapsed_seconds * 1000.0f);
+    float diffuse = trunc((1.75f - 0.25f * sin(milliseconds * 0.004f)) * 127.9f) / 255.0f;
+    return float4(saturate(2.0f * diffuse * armor.rgb * shade.rgb), coverage);
 }
 
 float4 ps_sdr(vs_output input) : SV_Target
 {
+    if (focused_texture_mode(texture_flags.x) == 4.0f)
+        return vampire_armor(input.tex_coord, input.vampire_shade_coord);
+
     float4 base_color = model_color;
     if (has_texture())
     {
@@ -194,6 +212,9 @@ float4 ps_sdr(vs_output input) : SV_Target
 
 float4 ps_hdr(vs_output input) : SV_Target
 {
+    if (focused_texture_mode(texture_flags.x) == 4.0f)
+        return vampire_armor(input.tex_coord, input.vampire_shade_coord);
+
     float4 base_color = model_color;
     if (has_texture())
     {

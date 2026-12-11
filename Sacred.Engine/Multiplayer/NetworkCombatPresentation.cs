@@ -34,6 +34,11 @@ internal sealed class NetworkCombatPresentation
                     EngineLog.WriteLine($"Network combat attack: ref {attack.ObjectReference}; {(attack.IsBow ? "bow" : "battle")}; motion {attack.Motion}; rate {attack.Speed:0.###}.");
                     break;
                 case GoldCreatureDamageEvent hit:
+                    if (hit.Damage > 0 && world.Objects.TryGetValue(hit.AttackerReference, out var attacker) &&
+                        !attacker.IsDead &&
+                        actors.TryGetValue(hit.AttackerReference, out var presenter) &&
+                        presenter.Key.InstanceVersion == attacker.InstanceVersion)
+                        presenter.Actor.Model.RecordVampireHit();
                     EngineLog.WriteLine($"Network combat damage: ref {hit.ObjectReference}; {hit.Damage}; attacker {hit.AttackerReference}; resource {hit.Resource}; impact FX {hit.ImpactEffectEnabled}/{hit.ImpactEffectData}.");
                     break;
                 case GoldCreatureHealthEvent health:

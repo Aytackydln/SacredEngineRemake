@@ -20,8 +20,9 @@ namespace Sacred.Engine.Scene.InGame;
 
 internal sealed class OfflineCreatureFightStats(AssetManager assets, uint difficulty)
 {
-    public SacredAttackValues? Hero(SacredGameActor actor)
+    public SacredAttackValues? Hero(PlayerCombatContext context)
     {
+        var actor = context.Actor;
         if (actor.Progression.Template is not { } template || assets.OfflineCombatResults?.Value is not { } results)
             return null;
         var level = actor.Progression.Level;
@@ -42,7 +43,7 @@ internal sealed class OfflineCreatureFightStats(AssetManager assets, uint diffic
         }
         var left = actor.EquipmentSlots.FirstOrDefault(slot => slot.Type == EquipmentSlotType.LeftHand)?.Equipment;
         var right = actor.EquipmentSlots.FirstOrDefault(slot => slot.Type == EquipmentSlotType.RightHand)?.Equipment;
-        return results.CalculateOrdinaryCombat(inputs, template, Weapon(left, right),
+        return results.CalculateOrdinaryCombat(inputs, template, context.IsVampire ? Weapon(null, null) : Weapon(left, right),
             Records(actor.Inventory.EquippedItems), difficulty).Fight;
     }
 

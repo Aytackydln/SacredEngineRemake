@@ -4,6 +4,7 @@ using System.Threading.Tasks;
 using Sacred.Core.Pak.Creature;
 using Sacred.Engine.Animation;
 using Sacred.GameplayHost.World;
+using Sacred.Engine.Scene.InGame;
 using Sacred.Granny.Animation;
 using Sacred.Network.Gameplay;
 
@@ -23,10 +24,12 @@ internal sealed class NetworkCombatAnimation(CharacterAnimationState animation,
     private long _version = -1;
     private float _elapsed;
     private bool _playing, _finished, _needsStart, _selectionReported, _sleeping;
+    private bool _formChangeReported;
     public float GlobalPlaybackScale { get; set; } = 1;
     public string? MotionSource { get; init; }
     public Func<GoldReplicatedObject, GameplayCombatArtAnimation?>? SelectArtAnimation { get; set; }
     public Action<GoldReplicatedObject, float>? ArtTiming { get; set; }
+    public uint? VampiressFormChange { get; private set; }
     public bool Active => (_sleeping || _attack is not null || _artAnimation is not null) && !_finished;
     public (GoldCreatureAttackEvent Attack, float Seconds)? MeleeImpactTime { get; private set; }
     public (GoldCreatureAttackEvent Attack, GrnAnimationClip Clip, float SampleTime, float Age)? BowRelease { get; private set; }
@@ -38,6 +41,7 @@ internal sealed class NetworkCombatAnimation(CharacterAnimationState animation,
         _sleeping = previous._sleeping;
         _version = previous._version; _elapsed = previous._elapsed; _finished = previous._finished;
         _needsStart = true; BowRelease = previous.BowRelease;
+        _formChangeReported = previous._formChangeReported;
         MeleeImpactTime = previous.MeleeImpactTime;
         // Equipment/form rebuilding can change the model's motion archive. Retain
         // action time, but load clips through this presentation's own model.
@@ -47,6 +51,7 @@ internal sealed class NetworkCombatAnimation(CharacterAnimationState animation,
 
     public void Update(GoldReplicatedObject actor, float seconds)
     {
+        VampiressFormChange = null;
         var sleeping = actor.Creature?.IsSleeping == true;
         if (_sleeping != sleeping || _version != actor.AttackVersion || !ReferenceEquals(_attack, actor.Attack) ||
             !ReferenceEquals(_special, actor.SpecialMove) || !ReferenceEquals(_cast, actor.Cast))
@@ -57,6 +62,7 @@ internal sealed class NetworkCombatAnimation(CharacterAnimationState animation,
             _cast = actor.Cast;
             _sleeping = sleeping;
             _artAnimation = null; _selectionReported = false;
+            _formChangeReported = false;
             BowRelease = null;
             MeleeImpactTime = null;
             if (!_sleeping && _attack is null && _special is null && _cast is null) { _playing = false; return; }
@@ -107,6 +113,16 @@ internal sealed class NetworkCombatAnimation(CharacterAnimationState animation,
         }
         if (!_sleeping && _attack is { IsBow: true } && float.IsFinite(releaseTime) && _elapsed * timing.PlaybackSpeed >= releaseTime)
             BowRelease = (_attack, clip, releaseTime, _elapsed - releaseTime / timing.PlaybackSpeed);
+        // Gold 0x512827 / 0x512935 dispatch the form event at the half-motion boundary.
+        // Keep this separate from model snapshots: an observing peer may receive only the action.
+        if (!_formChangeReported && _artAnimation is not null &&
+            actor.BaseState.ObjectType is VampiressForm.Knight or VampiressForm.Vampire &&
+            _elapsed * timing.PlaybackSpeed >= clip.DurationSeconds * .5f &&
+            _special?.Code is VampiressForm.Transform or VampiressForm.Revert)
+        {
+            _formChangeReported = true;
+            VampiressFormChange = _special.Code == VampiressForm.Transform ? VampiressForm.Vampire : VampiressForm.Knight;
+        }
         // Sleep has no verified packet duration. Retain its final pose until native
         // state clears the sleep flag; clip completion must not invent a wake event.
         if (!_sleeping && _elapsed >= clip.DurationSeconds / timing.PlaybackSpeed) { Finish(); return; }

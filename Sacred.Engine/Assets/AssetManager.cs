@@ -17,6 +17,7 @@ using Sacred.Core.GameRes;
 using Sacred.Core.Pak.Items;
 using Sacred.Core.Pak.Weapon;
 using Sacred.Engine.Graphics.Sprites;
+using Sacred.Engine.Scene.InGame;
 using Sacred.GameplayHost.World;
 using Sacred.GameplayHost.Scripting;
 using Sacred.Granny.Abstractions;
@@ -239,7 +240,7 @@ public sealed partial class AssetManager : IDisposable, IGameplayResourceCatalog
         cancellationToken.ThrowIfCancellationRequested();
         var definition = loadout.Definition;
         var item = ResolvePlayerCharacterItem(definition.BaseItemId);
-        var attachmentItems = ResolvePlayerCharacterItems(loadout.Actor);
+        var attachmentItems = ResolvePlayerCharacterItems(loadout.Actor, item.ItemIndex == VampiressForm.Vampire);
         var modelName = item.ModelName;
 
         var model = await _modelsPak.LoadCharacterBaseModelAsync(
@@ -269,7 +270,7 @@ public sealed partial class AssetManager : IDisposable, IGameplayResourceCatalog
             model,
             textureAliases,
             equipmentEffects,
-            CharacterWeaponStyleResolver.Resolve(loadout.Actor));
+            item.ItemIndex == VampiressForm.Vampire ? CharacterMotionWeaponStyle.BareHanded : CharacterWeaponStyleResolver.Resolve(loadout.Actor));
     }
 
     public Task<PlayerCharacterAnimations?> LoadPlayerCharacterAnimationsAsync(PlayerCharacterAsset player,
@@ -312,12 +313,13 @@ public sealed partial class AssetManager : IDisposable, IGameplayResourceCatalog
         return item;
     }
 
-    private PlayerCharacterAttachmentItem[] ResolvePlayerCharacterItems(SacredGameActor actor)
+    private PlayerCharacterAttachmentItem[] ResolvePlayerCharacterItems(SacredGameActor actor, bool bareHands)
     {
         var occurrences = new Dictionary<EquipmentSlotType, int>();
         var attachments = new List<PlayerCharacterAttachmentItem>();
         foreach (var slot in actor.EquipmentSlots)
         {
+            if (bareHands && slot.Type is EquipmentSlotType.LeftHand or EquipmentSlotType.RightHand) continue;
             var occurrence = occurrences.GetValueOrDefault(slot.Type);
             occurrences[slot.Type] = occurrence + 1;
             if (slot.VisualEquipment is { Item.ModelName.Length: > 0 } equipment)
@@ -396,7 +398,11 @@ public sealed partial class AssetManager : IDisposable, IGameplayResourceCatalog
             var placement = EquipmentModelPlacement.Resolve(attachment.SlotType, attachment.Equipment.EquipmentType, attachment.SlotOccurrence);
             return new ModelAttachmentReference(attachment.Item.ModelName, placement.TargetBone, placement.SourceBone)
             {
-                IsEquippedItem = attachment.Instance is not null
+                IsEquippedItem = attachment.Instance is not null,
+                IsArmor = !attachment.Item.ModelDesc.IsEquipmentFallback &&
+                    attachment.Item.ModelDesc.Category is SacredItemCategory.ChestArmor or SacredItemCategory.Helmet or
+                        SacredItemCategory.FootArmor or SacredItemCategory.Belt or SacredItemCategory.ShoulderArmor or
+                        SacredItemCategory.ArmArmor or SacredItemCategory.LegArmor or SacredItemCategory.Gloves
             };
         }).ToArray();
 

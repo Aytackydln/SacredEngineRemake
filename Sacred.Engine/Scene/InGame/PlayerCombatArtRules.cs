@@ -1,6 +1,7 @@
 using System;
 using System.Linq;
 using Sacred.Core.CombatArts;
+using Sacred.Core.Pak.Items;
 using Sacred.Engine.Assets;
 using Sacred.GameplayHost.World;
 using Sacred.Inventory.Actors;
@@ -17,7 +18,19 @@ internal static class PlayerCombatArtRules
         return template?.ItemType ?? context.Actor.Progression.Template?.ItemType ?? 0;
     }
 
-    public static uint ObjectFlags(uint type) => type == 7 ? 0x2000U : 0;
+    public static uint ObjectFlags(uint type) => type == VampiressForm.Vampire ? VampiressForm.ActiveFlag : 0;
+
+    public static short? AttackSpeed(AssetManager assets, PlayerCombatContext context)
+    {
+        var actor = context.Actor;
+        if (!context.IsVampire || assets.AttackSpeedCalculator is not { } calculator)
+            return actor.AttackSpeedPercent;
+        var skills = actor.Progression.Template?.StartingSkills.Concat(actor.TotalStats.Skills.Keys).Distinct().ToArray() ?? [];
+        var highestWeapon = actor.Inventory.EquippedItems.Where(item => item.Definition.Item.ModelDesc.Category is
+            SacredItemCategory.Weapon or SacredItemCategory.Projectile).Select(item => (int)item.Level).DefaultIfEmpty().Max();
+        return calculator.Calculate(VampiressForm.Vampire, VampiressForm.ActiveFlag, 0, actor.Progression.Level,
+            skills, actor.TotalStats, 0, null, null, highestWeapon);
+    }
 
     public static GameplayCombatArtAnimation? Select(AssetManager assets, PlayerCombatContext context,
         ushort code, SacredCombatArtKind kind, bool selfTarget, out short castSpeed)
@@ -34,7 +47,7 @@ internal static class PlayerCombatArtRules
         }
         var left = actor.EquipmentSlots.FirstOrDefault(slot => slot.Type == EquipmentSlotType.LeftHand)?.Equipment;
         var right = actor.EquipmentSlots.FirstOrDefault(slot => slot.Type == EquipmentSlotType.RightHand)?.Equipment;
-        var stance = SacredAttackSpeedCalculator.WeaponStance(left, right);
+        var stance = context.IsVampire ? (ushort)0 : SacredAttackSpeedCalculator.WeaponStance(left, right);
         GameplayCombatArtAnimation? selected;
         if (type is 6 or 7 && code is >= 1030 and <= 1037)
             selected = GameplayVampiressArtMotion.Select(code, flags, false);
@@ -48,7 +61,7 @@ internal static class PlayerCombatArtRules
         if (selected is not { } art || art.RateSource == GameplayCombatArtRateSource.Fixed) return selected;
         if (art.RateSource == GameplayCombatArtRateSource.CastSpeed)
             return castSpeed > 0 ? art with { Speed = art.Speed * castSpeed * .01f } : null;
-        return actor.AttackSpeedPercent is > 0 and var speed
+        return AttackSpeed(assets, context) is > 0 and var speed
             ? art with { Speed = art.Speed * Math.Min(220, (int)speed) * .01f } : null;
     }
 }

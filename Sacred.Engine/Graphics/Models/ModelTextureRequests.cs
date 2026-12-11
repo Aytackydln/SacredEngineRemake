@@ -8,10 +8,12 @@ namespace Sacred.Engine.Graphics.Models;
 /// <summary>Resolves scene materials and reserves capacity for equipment effects before ordinary materials.</summary>
 internal sealed class ModelTextureRequests
 {
+    public const string VampireArmorShadeTexture = "GRN_SHADETEXTURE04.TGA";
     public const string ResistanceGlowTexture = "FX_RESSKIN.TGA";
 
     private readonly HashSet<string> _activeNames = new(StringComparer.OrdinalIgnoreCase);
     private readonly List<string> _baseNames = [];
+    private readonly List<string> _vampireBaseNames = [];
     private readonly List<string> _overlayNames = [];
     private readonly List<string> _effectNames = [];
 
@@ -29,6 +31,7 @@ internal sealed class ModelTextureRequests
         // ordinary model textures filled the cache. Reconciliation can then evict
         // lower-priority materials instead of leaving the effect queued forever.
         Retain(_effectNames);
+        Retain(_vampireBaseNames);
         Retain(_baseNames);
         Retain(_overlayNames);
         _baseNames.RemoveAll(name => !_activeNames.Contains(name));
@@ -50,11 +53,14 @@ internal sealed class ModelTextureRequests
     {
         _activeNames.Clear();
         _baseNames.Clear();
+        _vampireBaseNames.Clear();
         _overlayNames.Clear();
         _effectNames.Clear();
 
         foreach (var model in models)
         {
+            if (model.VampireArmor && _activeNames.Add(VampireArmorShadeTexture))
+                _effectNames.Add(VampireArmorShadeTexture);
             if (model.EquipmentActor is not null && _activeNames.Add(ResistanceGlowTexture))
                 _effectNames.Add(ResistanceGlowTexture);
 
@@ -65,6 +71,10 @@ internal sealed class ModelTextureRequests
                 {
                     _activeNames.Add(reference.TextureName);
                     _baseNames.Add(reference.TextureName);
+                    // The vampire material requires both textures to draw. Reserve its
+                    // base textures alongside the shade in crowded multiplayer scenes.
+                    if (model.VampireArmor)
+                        _vampireBaseNames.Add(reference.TextureName);
                 }
 
                 if (!string.IsNullOrWhiteSpace(reference.OverlayTextureName))

@@ -14,6 +14,7 @@ public static partial class Granny1MeshExtractor
         GrannySkeleton? Skeleton)
     {
         public bool IsEquippedItem { get; init; }
+        public bool IsArmor { get; init; }
         public BoneAttachment[]? RetargetedAttachments { get; init; }
     }
 

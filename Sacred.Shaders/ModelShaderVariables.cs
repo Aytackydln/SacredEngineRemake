@@ -23,6 +23,7 @@ public static class ModelShaderVariables
 
     public static float PackNativeItemTextureAnimation(byte selector) => 16.0f + selector;
 
+    public const float VampireArmorTextureMode = 4.0f;
     public const float TextureAnimationNone = 1.0f;
     public const float TextureAnimationScrollBlackKey = 1.5f;
     public const float TextureAnimationRadialSweepBlackKey = 1.75f;

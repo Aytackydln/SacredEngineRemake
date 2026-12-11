@@ -7,6 +7,7 @@ using Sacred.Core.Pak.Creature;
 using Sacred.Core.Pak.Items;
 using Sacred.Inventory.Actors;
 using Sacred.Inventory.Effects;
+using Sacred.Engine.Scene.InGame;
 
 namespace Sacred.Engine.Assets;
 
@@ -15,7 +16,8 @@ public sealed partial class AssetManager
     internal async Task<PlayerCharacterAsset> LoadNetworkActorAsync(ItemsPakEntry item, SacredGameActor actor,
         CancellationToken cancellationToken)
     {
-        var attachments = ResolvePlayerCharacterItems(actor);
+        var vampire = item.ItemIndex == VampiressForm.Vampire;
+        var attachments = ResolvePlayerCharacterItems(actor, vampire);
         var model = await _modelsPak.LoadCharacterBaseModelAsync(item.ModelName,
             CreateModelAttachmentReferences(attachments), cancellationToken).ConfigureAwait(false);
         var attachedModels = await Task.WhenAll(attachments.Select(attachment =>
@@ -23,7 +25,7 @@ public sealed partial class AssetManager
         return new(item.ItemIndex, item.ModelName, item.ModelName, model,
             CreatePlayerCharacterTextureAliases(model, item, attachments, attachedModels),
             EquipmentEffectSceneFactory.Create(model, CreateEquipmentEffectAttachments(attachments, attachedModels), true),
-            CharacterWeaponStyleResolver.Resolve(actor));
+            vampire ? CharacterMotionWeaponStyle.BareHanded : CharacterWeaponStyleResolver.Resolve(actor));
     }
 
     internal async Task<PlayerCharacterAnimations?> LoadNetworkAnimationsAsync(PlayerCharacterAsset asset,

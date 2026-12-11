@@ -9,5 +9,6 @@ public readonly record struct GrnCharacterAttachment(
     Vector3? ModelScale = null)
 {
     public bool IsEquippedItem { get; init; }
+    public bool IsArmor { get; init; }
     public Vector3 Scale => ModelScale ?? Vector3.One;
 }

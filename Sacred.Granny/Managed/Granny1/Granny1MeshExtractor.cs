@@ -127,7 +127,7 @@ public static partial class Granny1MeshExtractor
                     attachmentSpec.RigidAttachBoneName,
                     attachmentSpec.SourceAttachBoneName);
             if (attachment is not null)
-                slices.Add(attachment with { IsEquippedItem = attachmentSpec.IsEquippedItem });
+                slices.Add(attachment with { IsEquippedItem = attachmentSpec.IsEquippedItem, IsArmor = attachmentSpec.IsArmor });
         }
 
         var result = BuildMesh(slices, baseSlice.Parts, baseSlice.Skeleton);

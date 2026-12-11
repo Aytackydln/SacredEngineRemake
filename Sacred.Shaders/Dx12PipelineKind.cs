@@ -44,5 +44,6 @@ public enum Dx12PipelineKind
     ImGui,
     SolidModel,
     FxParticle,
-    FxParticleLine
+    FxParticleLine,
+    VampireArmor
 }

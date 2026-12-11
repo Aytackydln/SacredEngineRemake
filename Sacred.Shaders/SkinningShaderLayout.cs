@@ -19,7 +19,7 @@ public static class SkinningShaderLayout
         for (var register = 3; register <= 7; register++)
             roots.Add(new(RootParameterType.ShaderResourceView, new RootDescriptor((uint)register, 0), ShaderVisibility.Vertex));
         var kinds = new[] { Dx12PipelineKind.StaticModel, Dx12PipelineKind.SolidModel, Dx12PipelineKind.TransparentModel, Dx12PipelineKind.AnimatedModel,
-            Dx12PipelineKind.EffectModel, Dx12PipelineKind.TransparentEffectModel, Dx12PipelineKind.ModelShadow };
+            Dx12PipelineKind.EffectModel, Dx12PipelineKind.TransparentEffectModel, Dx12PipelineKind.ModelShadow, Dx12PipelineKind.VampireArmor };
         var variants = new Dictionary<Dx12ShaderSource, Dx12ShaderSource>();
         var pipelines = kinds.Select(kind => {
             var p = original.Pipelines[kind];

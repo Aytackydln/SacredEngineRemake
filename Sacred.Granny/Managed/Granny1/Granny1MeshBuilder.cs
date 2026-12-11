@@ -66,9 +66,9 @@ public static partial class Granny1MeshExtractor
                 }
             }
 
-            if (slice.IsEquippedItem)
+            if (slice.IsEquippedItem || slice.IsArmor)
                 foreach (var surface in sliceSurfaces)
-                    surfaces.Add(surface with { IsEquippedItem = true });
+                    surfaces.Add(surface with { IsEquippedItem = slice.IsEquippedItem, IsArmor = slice.IsArmor });
             else
                 surfaces.AddRange(sliceSurfaces);
         }

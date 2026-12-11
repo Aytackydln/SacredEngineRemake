@@ -114,6 +114,7 @@ internal sealed class NetworkScenePresentation : IDisposable
             {
                 presentation.LocallyThreatened = presentation.IsLocal && threatened;
                 presentation.Update(creature, _visibility.HeightAt(creature.BaseState.ObjectReference, SacredNetworkPosition.ToTiles(creature.BaseState)), deltaSeconds);
+                _models.ObserveVampiressForm(creature, presentation);
                 presentation.QueueAnimation(_animationBatch);
             }
         }

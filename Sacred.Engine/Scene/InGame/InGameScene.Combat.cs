@@ -26,6 +26,12 @@ internal sealed partial class InGameScene
         return true;
     }
 
+    private void ChangePlayerVampireForm(bool vampire)
+    {
+        _inputController.OfflineCombat?.Cancel();
+        _player.SetVampireForm(vampire);
+    }
+
     private bool RequestPlayerCombat(PlayerCombatRequest request, ushort? code = null)
     {
         if (_networkPresentation is not null) return false;
@@ -34,6 +40,8 @@ internal sealed partial class InGameScene
         var visibleSlots = _scene.Hud.Layout?.QuickSlots.CombatArtSlots.Count ?? 0;
         code ??= (uint)selected < (uint)slots.Count && selected < visibleSlots ? slots[selected] : null;
         code ??= _scene.EquipmentUi.CombatArts.SelectedCode;
+        if (code == VampiressForm.Transform && _player.CombatContext is { IsVampire: true })
+            code = VampiressForm.Revert;
         var accepted = request.Cast ? _combatActions.Cast(_player.CombatContext, code, request.SelfTarget, request.Target)
             : request.Contact is not null ? _combatActions.Attack(_player.CombatContext, request) :
                 _combatActions.Attack(_player.CombatContext);

@@ -63,6 +63,19 @@ public sealed class SceneModel : ISceneModelBounds
     public Vector2 DepthAnchor { get; private set; }
     /// <summary>World props use their authored tile ordering without the character occlusion bias.</summary>
     public bool IsWorldObject { get; init; }
+    internal bool VampireArmor { get; init; }
+    internal float Bloodlust { get; private set; }
+    internal void ClearBloodlust() => Bloodlust = 0;
+
+    internal void RecordVampireHit()
+    {
+        if (VampireArmor) Bloodlust = MathF.Min(1, Bloodlust + .125f);
+    }
+
+    internal void ContinueVampirePresentation(SceneModel previous)
+    {
+        if (VampireArmor && previous.VampireArmor) Bloodlust = previous.Bloodlust;
+    }
     /// <summary>World focus changes lighting without invalidating geometry or material caches.</summary>
     public bool IsFocused { get; internal set; }
     public Vector3 Rotation { get; private set; }

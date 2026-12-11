@@ -40,6 +40,7 @@ internal sealed class Dx12ModelPass
     private ID3D12PipelineState? _staticPipeline;
     private ID3D12PipelineState? _solidPipeline;
     private ID3D12PipelineState? _transparentModelPipeline;
+    private ID3D12PipelineState? _vampireArmorPipeline;
     private ID3D12PipelineState? _animatedPipeline;
     private ID3D12PipelineState? _effectPipeline;
     private ID3D12PipelineState? _transparentEffectPipeline;
@@ -82,6 +83,7 @@ internal sealed class Dx12ModelPass
         _staticPipeline = pipeline[Dx12PipelineKind.StaticModel];
         _solidPipeline = pipeline[Dx12PipelineKind.SolidModel];
         _transparentModelPipeline = pipeline[Dx12PipelineKind.TransparentModel];
+        _vampireArmorPipeline = pipeline[Dx12PipelineKind.VampireArmor];
         _animatedPipeline = pipeline[Dx12PipelineKind.AnimatedModel];
         _effectPipeline = pipeline[Dx12PipelineKind.EffectModel];
         _transparentEffectPipeline = pipeline[Dx12PipelineKind.TransparentEffectModel];
@@ -97,6 +99,8 @@ internal sealed class Dx12ModelPass
         _shadowPass.DisposePipeline();
         _transparentModelPipeline?.Dispose();
         _transparentModelPipeline = null;
+        _vampireArmorPipeline?.Dispose();
+        _vampireArmorPipeline = null;
         _animatedPipeline?.Dispose();
         _animatedPipeline = null;
         _effectPipeline?.Dispose();
@@ -223,6 +227,8 @@ internal sealed class Dx12ModelPass
                             (pass == ModelSurfacePass.ResistanceAura && !surface.IsEquippedItem))
                             continue;
 
+                        var vampireArmor = model.VampireArmor && surface.IsArmor && surface.IsEquippedItem;
+                        if (vampireArmor && pass != ModelSurfacePass.Static) continue;
                         var textureReference = model.ResolveTextureReference(surface.TextureName);
                         var animatesBase = textureReference.Animation.IsAnimated;
                         var animatesOverlay = textureReference.HasOverlay && textureReference.OverlayAnimation.IsAnimated;
@@ -231,26 +237,34 @@ internal sealed class Dx12ModelPass
                         var hasTexture = texture is { Resource: not null, SrvSlot: >= 0 };
                         Dx12ModelTextureCache.ModelTexture? overlayTexture = null;
                         var hasOverlayResource = false;
-                        if (textureReference.HasOverlay)
+                        if (vampireArmor)
+                        {
+                            overlayTexture = _textureCache.Get(ModelTextureRequests.VampireArmorShadeTexture);
+                            if (!hasTexture || overlayTexture is not { Resource: not null, SrvSlot: >= 0 }) continue;
+                        }
+                        else if (textureReference.HasOverlay)
                         {
                             overlayTexture = _textureCache.Get(textureReference.OverlayTextureName);
                             hasOverlayResource = overlayTexture is { Resource: not null, SrvSlot: >= 0 } &&
                                                  textureReference.OverlayMode != TextureOverlayMode.None;
                         }
 
-                        if (!ModelSurfacePassSelector.TrySelect(
+                        var textureMode = ModelShaderVariables.VampireArmorTextureMode;
+                        var animation = TextureAnimation.None;
+                        var hasOverlay = vampireArmor;
+                        if (!vampireArmor && !ModelSurfacePassSelector.TrySelect(
                                 pass,
                                 textureReference,
                                 animatesBase,
                                 animatesOverlay,
                                 hasTexture,
                                 hasOverlayResource,
-                                out var textureMode,
-                                out var animation,
-                                out var hasOverlay))
+                                out textureMode,
+                                out animation,
+                                out hasOverlay))
                             continue;
 
-                        var pipelineKind = pass switch
+                        var pipelineKind = vampireArmor ? Dx12PipelineKind.VampireArmor : pass switch
                         {
                             ModelSurfacePass.ResistanceAura => Dx12PipelineKind.TransparentEffectModel,
                             ModelSurfacePass.AnimatedBase => Dx12PipelineKind.AnimatedModel,
@@ -263,6 +277,7 @@ internal sealed class Dx12ModelPass
                         _commandList.SetPipelineState(skinned ? SkinDraw!.Pipeline(pipelineKind) : pipelineKind switch {
                             Dx12PipelineKind.AnimatedModel => _animatedPipeline!, Dx12PipelineKind.EffectModel => _effectPipeline!,
                             Dx12PipelineKind.TransparentEffectModel => _transparentEffectPipeline!, Dx12PipelineKind.TransparentModel => _transparentModelPipeline!,
+                            Dx12PipelineKind.VampireArmor => _vampireArmorPipeline!,
                             Dx12PipelineKind.SolidModel => _solidPipeline!, _ => _staticPipeline });
 
                         var modelColor = animation.Mode == TextureAnimationMode.RadialSweepBlackKey &&
@@ -278,7 +293,7 @@ internal sealed class Dx12ModelPass
                             4,
                             32);
 
-                        var surfaceGlow = surface.IsEquippedItem ? glow : 0;
+                        var surfaceGlow = surface.IsEquippedItem && !vampireArmor ? glow : 0;
                         if (pass == ModelSurfacePass.ResistanceAura)
                             surfaceGlow |= ModelShaderVariables.ResistanceAuraShellFlag;
                         _shaderConstants.WriteTextureFlags(

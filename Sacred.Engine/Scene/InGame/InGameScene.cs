@@ -107,6 +107,8 @@ internal sealed partial class InGameScene : IGameScene
         _doors = new DoorSceneController(_assets, _scene, offlineWorld, () => _camera.WorldCenter)
             { OfflineParticles = _particles };
         _worldLighting = new WorldLightingController(saveState.WorldLightingMode, resources.NightDarkness);
+        _combatActions.ChangeVampireForm = ChangePlayerVampireForm;
+        _combatActions.DayFraction = () => _worldLighting.DayFraction;
         var hud = new BottomHudState { Visible = false, DayFraction = _worldLighting.DayFraction };
         _scene.Hud = hud;
         var menu = new EscapeMenuState(_assets.Resources);
@@ -555,17 +557,22 @@ internal sealed partial class InGameScene : IGameScene
         UpdateRegionDisplayName();
     }
 
-    public ValueTask RenderAsync(SceneRenderContext context) =>
-        context.Renderer.RenderFrameAsync(
+    private readonly VampiressHandGlow _vampiressHandGlow = new();
+
+    public ValueTask RenderAsync(SceneRenderContext context)
+    {
+        var particles = _vampiressHandGlow.Collect(_scene.Models, _particles.Particles, _particles.Catalogue);
+        return context.Renderer.RenderFrameAsync(
             _camera,
             PresentedWorld,
             _scene,
-            _particles.Particles,
-            _particles.Revision,
+            particles,
+            ReferenceEquals(particles, _particles.Particles) ? _particles.Revision : context.FrameId | (1UL << 63),
             context.VerticalSyncEnabled,
             context.FramePacingStatus,
             context.FrameId,
             context.CancellationToken);
+    }
 
     public WorldPreloadRequest CreatePreloadRequest()
     {

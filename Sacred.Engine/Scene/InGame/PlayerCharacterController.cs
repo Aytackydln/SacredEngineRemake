@@ -42,6 +42,7 @@ internal sealed class PlayerCharacterController : IDisposable
     private PendingPlayerAnimation? _pendingAnimation;
     private long _requestVersion;
     private bool _transitionPending;
+    private uint? _formItemId;
     private bool _disposed;
 
     public PlayerCharacterController(
@@ -115,6 +116,12 @@ internal sealed class PlayerCharacterController : IDisposable
                 GroundPlaneZ,
                 cameraWorldMovement);
         _animation?.Update(deltaSeconds, locomotionAnimationSpeed * _loadout.Actor.LocomotionPlaybackSpeed);
+    }
+
+    internal void SetVampireForm(bool vampire)
+    {
+        _formItemId = vampire ? VampiressForm.Vampire : VampiressForm.Knight;
+        RequestModel(_loadout);
     }
 
     public void PlayAttack() => _animation?.PlayAttack();
@@ -241,6 +248,7 @@ internal sealed class PlayerCharacterController : IDisposable
     public bool SelectModel(uint entryId)
     {
         if (entryId < 1 || entryId > _assets.PlayerCharacterCount) return false;
+        _formItemId = null;
         _loadout = _assets.CreatePlayerCharacterLoadout(entryId);
         RequestModel(_loadout);
         EngineLog.WriteLine($"Debug input: selected character {TestCharacters.GetDisplayName(entryId)}");
@@ -253,6 +261,7 @@ internal sealed class PlayerCharacterController : IDisposable
             ? FirstModelSlotId
             : _requestedModelEntryId + 1;
 
+        _formItemId = null;
         _loadout = _assets.CreatePlayerCharacterLoadout(next);
         RequestModel(_loadout);
         EngineLog.WriteLine($"Debug input: selected character {TestCharacters.GetDisplayName(next)}");
@@ -304,7 +313,10 @@ internal sealed class PlayerCharacterController : IDisposable
             _transitionPending = true;
             Interlocked.Exchange(ref _pendingModel, null);
             Interlocked.Exchange(ref _pendingAnimation, null);
-            request = new PlayerModelRequest(entryId, ++_requestVersion, loadout.Snapshot());
+            var snapshot = loadout.Snapshot();
+            if (_formItemId is { } formItemId)
+                snapshot = new(entryId, snapshot.Definition with { BaseItemId = formItemId }, snapshot.Actor);
+            request = new PlayerModelRequest(entryId, ++_requestVersion, snapshot);
             _currentRequest = request;
             _requests.Add(request);
         }
@@ -467,8 +479,13 @@ internal sealed class PlayerCharacterController : IDisposable
             player.EquipmentEffects,
             GroundPlaneZ,
             sourceOriginOffset: player.Model.Diagnostics?.SourceOriginOffset ?? Vector3.Zero,
-            blockRadius: _assets.Catalog.GetItem(player.ItemId)?.ModelDesc.BlockRadius ?? 0);
+            blockRadius: _assets.Catalog.GetItem(player.ItemId)?.ModelDesc.BlockRadius ?? 0)
+        {
+            VampireArmor = player.ItemId == VampiressForm.Vampire
+        };
         sceneModel.EquipmentActor = _loadout.Actor;
+        if (_scene.Models.Count > 0 && ReferenceEquals(_scene.Models[0].EquipmentActor, _loadout.Actor))
+            sceneModel.ContinueVampirePresentation(_scene.Models[0]);
         CreatureModelPlacement.Apply(sceneModel, player.Model);
 
         if (_scene.Models.Count == 0)

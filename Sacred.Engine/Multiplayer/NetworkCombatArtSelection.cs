@@ -2,6 +2,7 @@ using System;
 using Sacred.Core.Pak.Creature;
 using Sacred.Core.Pak.Weapon;
 using Sacred.Engine.Assets;
+using Sacred.Engine.Scene.InGame;
 using Sacred.GameplayHost.World;
 using Sacred.Inventory.Stats;
 using Sacred.Network.Gameplay;
@@ -28,8 +29,9 @@ internal static class NetworkCombatArtSelection
             (equipped.BaseState.Flags & GoldObjectLifecycleLayout.InactiveFlag) == 0 && equipped.Item is not null &&
             assets.Catalog.TryGetEquipmentDefinition(equipped.BaseState.ObjectType, out var definition) && !definition.IsAppearanceFallback
                 ? definition : null;
-        var left = Equipment(GoldCreatureStateLayout.LeftHandEquipmentIndex);
-        var right = Equipment(GoldCreatureStateLayout.RightHandEquipmentIndex);
+        var vampire = actor.BaseState.ObjectType == VampiressForm.Vampire;
+        var left = vampire ? null : Equipment(GoldCreatureStateLayout.LeftHandEquipmentIndex);
+        var right = vampire ? null : Equipment(GoldCreatureStateLayout.RightHandEquipmentIndex);
         var stance = SacredAttackSpeedCalculator.WeaponStance(left, right);
         var specialMounted = (actor.BaseState.Flags & 2) != 0 && actor.MountPartnerReference is > 0;
         if (actor.BaseState.ObjectType is 6 or 7 && special.Code is >= 1030 and <= 1037)
